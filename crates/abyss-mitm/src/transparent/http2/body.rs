@@ -6,7 +6,9 @@ use bytes::Bytes;
 use h2::{RecvStream, SendStream};
 use http::HeaderMap;
 
-use super::super::{CapturedBody, content_encoding::ContentDecoder};
+use super::super::{
+    CapturedBody, content_encoding::ContentDecoder, response_observation::ResponseObservation,
+};
 
 /// Retains only a prefix while all DATA and trailing headers continue on the wire.
 pub(super) struct BodyCapture {
@@ -75,9 +77,14 @@ impl BodyCapture {
         mut source: RecvStream,
         mut destination: SendStream<Bytes>,
         headers: &HeaderMap,
+        observation: Option<ResponseObservation>,
     ) -> CapturedBody {
-        if let Err(error) =
-            Self::forward(&mut source, &mut destination, |bytes| self.append(bytes)).await
+        let mut observation = observation;
+        if let Err(error) = Self::forward(&mut source, &mut destination, |bytes| {
+            self.append(bytes);
+            ResponseObservation::push_if_active(&mut observation, bytes);
+        })
+        .await
         {
             self.truncated |= !source.is_end_stream();
             tracing::debug!(%error, captured_bytes = self.bytes.len(), incomplete = self.truncated, "HTTP/2 response forwarding ended early");
@@ -134,6 +141,7 @@ impl RetainedResponse {
         limit: usize,
         flow: &super::super::FlowContext,
         headers: &HeaderMap,
+        mut observation: Option<ResponseObservation>,
     ) -> (
         CapturedBody,
         Result<Self, super::super::TransparentFlowError>,
@@ -152,6 +160,7 @@ impl RetainedResponse {
             .await
             {
                 let chunk = chunk.map_err(super::error)?;
+                ResponseObservation::push_if_active(&mut observation, &chunk);
                 let available = limit.saturating_sub(bytes.len());
                 bytes.extend_from_slice(&chunk[..chunk.len().min(available)]);
                 if chunk.len() > available {
