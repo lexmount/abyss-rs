@@ -1,8 +1,13 @@
 //! Single coordinator for Harness detection, protocol parsing, and delivery.
 
+mod claude_code_session;
+
 use std::sync::Arc;
 
-use abyss_mitm::{FlowContext, HookError, HookFuture, HttpExchange, MitmHook, WebSocketMessage};
+use abyss_mitm::{
+    FlowContext, HookError, HookFuture, HttpExchange, HttpResponseObserver, MitmHook,
+    WebSocketMessage,
+};
 use abyss_plugin_protocol::event::LlmProvider;
 use http::{HeaderMap, header::HOST};
 
@@ -29,7 +34,7 @@ where
     S: AgentEventSink,
 {
     parser: Arc<AgentResponseParser>,
-    delivery: EventDelivery<S>,
+    delivery: Arc<EventDelivery<S>>,
     openai_websocket: OpenAiWebSocketAccumulator,
 }
 
@@ -61,7 +66,7 @@ where
     pub fn with_parser(parser: Arc<AgentResponseParser>, sink: S) -> Self {
         Self {
             parser,
-            delivery: EventDelivery::new(sink),
+            delivery: Arc::new(EventDelivery::new(sink)),
             openai_websocket: OpenAiWebSocketAccumulator::default(),
         }
     }
@@ -233,6 +238,8 @@ impl AgentResponseParser {
                     &passthrough(),
                 )
             }),
+            // Code session calls are observed only while the response is streaming.
+            LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
         }
         .unwrap_or_default()
     }
@@ -345,7 +352,7 @@ impl ResponseTurn {
 }
 impl<S> MitmHook for HarnessUsageHook<S>
 where
-    S: AgentEventSink,
+    S: AgentEventSink + 'static,
 {
     fn enabled(&self) -> bool {
         self.parser.runtime_config.snapshot().harness_usage.enabled
@@ -353,6 +360,20 @@ where
 
     fn matches(&self, _flow: &FlowContext) -> bool {
         self.enabled()
+    }
+
+    fn observe_http_response(
+        &self,
+        flow: &FlowContext,
+        request: &http::Request<()>,
+        response: &http::Response<()>,
+    ) -> Option<Box<dyn HttpResponseObserver>> {
+        match ProtocolDetector::detect_request(flow, request, None)? {
+            LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
+                self.observe_claude_code_session(flow, request, response)
+            }
+            _ => None,
+        }
     }
 
     fn on_http_exchange<'a>(&'a self, exchange: &'a HttpExchange) -> HookFuture<'a> {
