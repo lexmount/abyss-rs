@@ -9,14 +9,16 @@ use ratatui::{
     widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Sparkline, Wrap},
 };
 
-const BG: Color = Color::Rgb(13, 19, 28);
-const PANEL: Color = Color::Rgb(20, 30, 42);
-const EDGE: Color = Color::Rgb(57, 78, 97);
-const TEXT: Color = Color::Rgb(226, 238, 244);
-const SOFT: Color = Color::Rgb(159, 180, 197);
-const MINT: Color = Color::Rgb(107, 236, 202);
-const BLUE: Color = Color::Rgb(117, 177, 255);
-const AMBER: Color = Color::Rgb(255, 192, 123);
+// Opaque terminal equivalents of the Abyss homepage's dark surfaces and accents.
+const BG: Color = Color::Rgb(8, 5, 15);
+const PANEL: Color = Color::Rgb(13, 8, 23);
+const EDGE: Color = Color::Rgb(71, 66, 88);
+const TEXT: Color = Color::Rgb(255, 255, 255);
+const SOFT: Color = Color::Rgb(169, 165, 180);
+const ACCENT: Color = Color::Rgb(196, 181, 253);
+const HIGHLIGHT: Color = Color::Rgb(240, 171, 252);
+const SELECTION: Color = Color::Rgb(33, 16, 63);
+const WARNING: Color = Color::Rgb(212, 144, 15);
 
 fn panel(title: &str) -> Block<'_> {
     Block::bordered()
@@ -26,7 +28,7 @@ fn panel(title: &str) -> Block<'_> {
         .title(Line::from(format!(" {} ", clean(title))).fg(TEXT).bold())
 }
 
-// Terminal labels can include external host, model and file names.
+// Terminal labels can include external agent, model and file names.
 fn clean(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
@@ -41,7 +43,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     if !controls_visible(area) {
         frame.render_widget(
             Paragraph::new("Enlarge terminal to 44 × 13")
-                .fg(AMBER)
+                .fg(WARNING)
                 .wrap(Wrap::default()),
             area,
         );
@@ -61,24 +63,26 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     let [left, right] =
         Layout::horizontal([Constraint::Min(12), Constraint::Length(18)]).areas(brand);
     frame.render_widget(
-        Paragraph::new(Line::from(vec!["◢◤ ".fg(MINT), "ABYSS".fg(TEXT).bold()])),
+        Paragraph::new(Line::from(vec!["◢◤ ".fg(ACCENT), "ABYSS".fg(TEXT).bold()])),
         left,
     );
     let status = app.status();
     frame.render_widget(
         Paragraph::new(format!("● {status}"))
             .right_aligned()
-            .fg(if status == "Online" { MINT } else { AMBER }),
+            .fg(if status == "Online" { ACCENT } else { WARNING }),
         right,
     );
     let mut tabs = Vec::new();
-    for (page, label) in Page::ALL
-        .into_iter()
-        .zip(["Home", "Traffic", "Routes", "Settings"])
-    {
+    for page in Page::ALL {
+        let label = match page {
+            Page::Home => "Home",
+            Page::Routes => "Routes",
+            Page::Settings => "Settings",
+        };
         let tab = Span::raw(format!(" {label} "));
         tabs.push(if app.page == page {
-            tab.bg(MINT).fg(BG).bold()
+            tab.bg(ACCENT).fg(BG).bold()
         } else {
             tab.fg(SOFT)
         });
@@ -86,7 +90,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     }
     frame.render_widget(Paragraph::new(Line::from(tabs)), nav);
     match app.page {
-        Page::Home | Page::Traffic => live(frame, content, app),
+        Page::Home => home(frame, content, app),
         Page::Routes => routes(frame, content, app),
         Page::Settings => {
             list(
@@ -105,7 +109,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     }
     if let Some(error) = error {
         frame.render_widget(
-            Paragraph::new(clean(error)).fg(AMBER).wrap(Wrap::default()),
+            Paragraph::new(clean(error))
+                .fg(WARNING)
+                .wrap(Wrap::default()),
             message,
         );
     }
@@ -127,7 +133,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     frame.render_widget(Paragraph::new(hints).fg(SOFT), keys);
 }
 
-fn live(frame: &mut Frame<'_>, area: Rect, app: &App) {
+fn home(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let sample = app.live();
     let [metrics, rest] = Layout::vertical([Constraint::Length(3), Constraint::Min(3)]).areas(area);
     let [up, down, total] = Layout::horizontal([Constraint::Fill(1); 3]).areas(metrics);
@@ -137,7 +143,7 @@ fn live(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "↑ Upload",
         sample.map(|s| s.traffic.upload_bytes_per_second),
         true,
-        MINT,
+        ACCENT,
     );
     metric(
         frame,
@@ -145,7 +151,7 @@ fn live(frame: &mut Frame<'_>, area: Rect, app: &App) {
         "↓ Download",
         sample.map(|s| s.traffic.download_bytes_per_second),
         true,
-        BLUE,
+        HIGHLIGHT,
     );
     metric(
         frame,
@@ -159,61 +165,23 @@ fn live(frame: &mut Frame<'_>, area: Rect, app: &App) {
         false,
         TEXT,
     );
-    if app.page == Page::Home {
-        let (agents, charts) = if rest.width >= 80 {
-            let [a, b] =
-                Layout::horizontal([Constraint::Percentage(44), Constraint::Fill(1)]).areas(rest);
-            (a, Some(b))
-        } else {
-            (rest, None)
-        };
-        let names = sample.and_then(|s| s.traffic.observed_agents.as_deref());
-        let rows = names.unwrap_or_default();
-        let empty = match (sample, names) {
-            (Some(_), None) => "Update broker for Agent activity",
-            (Some(_), Some(_)) => "No Agent activity",
-            _ => "Awaiting live data",
-        };
-        list(frame, agents, "Observed agents · 60s", rows, app.row, empty);
-        if let Some(charts) = charts {
-            graphs(frame, charts, app);
-        }
+    let (agents, charts) = if rest.width >= 80 {
+        let [a, b] =
+            Layout::horizontal([Constraint::Percentage(44), Constraint::Fill(1)]).areas(rest);
+        (a, Some(b))
     } else {
-        let chart_height = if rest.height >= 14 { 8 } else { 0 };
-        let [charts, flows] =
-            Layout::vertical([Constraint::Length(chart_height), Constraint::Min(3)]).areas(rest);
-        if chart_height > 0 {
-            graphs(frame, charts, app);
-        }
-        let rows: Box<[String]> = sample
-            .into_iter()
-            .flat_map(|s| &s.traffic.active_flows)
-            .map(|flow| {
-                format!(
-                    "{}   {}   ↑ {}   ↓ {}",
-                    flow.host,
-                    flow.process.as_deref().unwrap_or(""),
-                    bytes(flow.upload_bytes),
-                    bytes(flow.download_bytes)
-                )
-            })
-            .collect();
-        let title = sample.and_then(|s| s.status.listen_addr).map_or_else(
-            || "Connections".into(),
-            |addr| format!("Connections · {addr}"),
-        );
-        list(
-            frame,
-            flows,
-            &title,
-            &rows,
-            app.row,
-            if sample.is_some() {
-                "No open connections"
-            } else {
-                "Awaiting live data"
-            },
-        );
+        (rest, None)
+    };
+    let names = sample.and_then(|s| s.traffic.observed_agents.as_deref());
+    let rows = names.unwrap_or_default();
+    let empty = match (sample, names) {
+        (Some(_), None) => "Update broker for Agent activity",
+        (Some(_), Some(_)) => "No Agent activity",
+        _ => "Awaiting live data",
+    };
+    list(frame, agents, "Observed agents · 60s", rows, app.row, empty);
+    if let Some(charts) = charts {
+        graphs(frame, charts, app);
     }
 }
 
@@ -265,8 +233,8 @@ fn metric(
 fn graphs(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let [up, down] = Layout::vertical([Constraint::Fill(1); 2]).areas(area);
     for (area, title, color, upload) in [
-        (up, "↑ Upload / s", MINT, true),
-        (down, "↓ Download / s", BLUE, false),
+        (up, "↑ Upload / s", ACCENT, true),
+        (down, "↓ Download / s", HIGHLIGHT, false),
     ] {
         let width = usize::from(area.width.saturating_sub(2));
         let samples: Vec<_> = app
@@ -335,7 +303,7 @@ fn list(
     let list = List::new(items)
         .block(panel(title))
         .highlight_symbol("▸ ")
-        .highlight_style(Style::default().fg(MINT).bg(Color::Rgb(32, 52, 62)).bold());
+        .highlight_style(Style::default().fg(ACCENT).bg(SELECTION).bold());
     frame.render_stateful_widget(
         list,
         area,
@@ -351,7 +319,7 @@ fn routes(frame: &mut Frame<'_>, area: Rect, app: &App) {
         };
         frame.render_widget(
             Paragraph::new(format!(" {}▏", clean(text)))
-                .fg(MINT)
+                .fg(ACCENT)
                 .block(panel(title))
                 .wrap(Wrap::default()),
             area,

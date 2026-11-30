@@ -29,20 +29,18 @@ use settings::{Setting, Toggle};
 enum Page {
     #[default]
     Home,
-    Traffic,
     Routes,
     Settings,
 }
 
 impl Page {
-    const ALL: [Self; 4] = [Self::Home, Self::Traffic, Self::Routes, Self::Settings];
+    const ALL: [Self; 3] = [Self::Home, Self::Routes, Self::Settings];
 
     const fn next(self, reverse: bool) -> Self {
         match (self, reverse) {
-            (Self::Home, false) | (Self::Routes, true) => Self::Traffic,
-            (Self::Traffic, false) | (Self::Settings, true) => Self::Routes,
+            (Self::Home, false) | (Self::Settings, true) => Self::Routes,
             (Self::Routes, false) | (Self::Home, true) => Self::Settings,
-            (Self::Settings, false) | (Self::Traffic, true) => Self::Home,
+            (Self::Settings, false) | (Self::Routes, true) => Self::Home,
         }
     }
 }
@@ -227,7 +225,6 @@ impl App {
         match self.page {
             Page::Routes => self.routes.rows.len(),
             Page::Settings => self.settings.len(),
-            Page::Traffic => self.live().map_or(0, |s| s.traffic.active_flows.len()),
             Page::Home => self
                 .live()
                 .and_then(|s| s.traffic.observed_agents.as_deref())
@@ -311,7 +308,7 @@ impl App {
         let target = match key.code {
             KeyCode::Tab | KeyCode::Right => Some(self.page.next(false)),
             KeyCode::BackTab | KeyCode::Left => Some(self.page.next(true)),
-            KeyCode::Char(c @ '1'..='4') => Self::numbered_page(c),
+            KeyCode::Char(c) => Self::numbered_page(c),
             _ => None,
         };
         if let Some(page) = target {
@@ -437,6 +434,19 @@ mod tests {
                 active_flows: Vec::new(),
             },
         })))
+    }
+
+    #[test]
+    fn navigation_cycles_through_the_numbered_pages() {
+        let successors = Page::ALL.into_iter().cycle().skip(1);
+        for (page, next) in Page::ALL.into_iter().zip(successors) {
+            assert!(page.next(false) == next);
+            assert!(next.next(true) == page);
+        }
+        assert!(App::numbered_page('1') == Some(Page::Home));
+        assert!(App::numbered_page('2') == Some(Page::Routes));
+        assert!(App::numbered_page('3') == Some(Page::Settings));
+        assert!(App::numbered_page('4').is_none());
     }
 
     #[test]

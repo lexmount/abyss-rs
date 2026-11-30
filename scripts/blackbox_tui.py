@@ -162,7 +162,7 @@ def legacy_settings(binary, root, env):
         try:
             with terminal(binary, {**env, "HOME": str(user_home)}) as term:
                 term.wait("Online")
-                term.key("4")
+                term.key("3")
                 term.wait("claude-code")
                 term.key("jjj ")
                 term.wait("405")
@@ -178,6 +178,7 @@ def legacy_settings(binary, root, env):
 
 def verify(distribution, root):
     binaries, env, catalog = prepare(distribution, root)
+    env.pop("NO_COLOR", None)  # Verify the true-color terminal palette.
     (root / "runtime-policy.toml").write_text(
         "schema_version = 1\n[hooks.harness_usage.config.content]\n"
         "conversation_text = false\ntool_calls = false\nimages = false\n"
@@ -193,24 +194,28 @@ def verify(distribution, root):
         term.wait("Broker offline")
     with terminal(binary, env) as term:
         term.wait("Broker offline")
-        term.key("3")
+        term.key("2")
         term.wait("Routes unavailable")
         assert "i import" not in "\n".join(term.screen.display)
-        term.key("i2")
-        term.wait("Connections")
-        term.key("1")
+        term.key("i\t")
+        term.wait("Capture settings")
+        term.key("\t")
         term.wait("Observed agents")
         with running_broker(binaries, root, env):
             term.wait("Online")
             term.wait("No Agent activity")
-            term.key("2")
-            term.wait("Connections")
-            term.wait("No open connections")
+            nav = next(i for i, row in enumerate(term.screen.display) if "Home" in row)
+            labels = term.screen.display[nav]
+            assert labels.split() == ["Home", "Routes", "Settings"], labels
+            active = term.screen.buffer[nav][labels.index("Home")]
+            assert (active.fg, active.bg) == ("08050f", "c4b5fd"), active
+            term.wait("Upload / s")
+            term.wait("Download / s")
             term.resize(39, 10)
             term.wait("Enlarge terminal")
             term.resize(100, 28)
-            term.wait("Connections")
-            term.key("4")
+            term.wait("Observed agents")
+            term.key("3")
             term.wait("Mixed")
             startup = json.loads((root / "runtime/startup-info.json").read_text())
             url = f"http://{startup['api_addr']}/v1/hooks/config"
@@ -260,7 +265,7 @@ def verify(distribution, root):
                 term.read()
                 assert monotonic() < until, "Space did not disable capture"
             term.wait("Space toggle")
-            term.key("3")
+            term.key("2")
             term.wait("No routes")
             assert not (root / "runtime/model-route.routes").exists(), (
                 "browsing started a routing worker"
@@ -311,14 +316,14 @@ def verify(distribution, root):
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 with terminal(binary, env) as reading:
                     reading.wait("Online")
-                    reading.key("3")
-                    reading.wait("Working")
                     reading.key("2")
-                    reading.wait("Connections")
+                    reading.wait("Working")
+                    reading.key("1")
+                    reading.wait("Observed agents")
             with (root / "runtime/model-route.start.lock").open("a") as lock:
                 with terminal(binary, env) as writing:
                     writing.wait("Online")
-                    writing.key("3")
+                    writing.key("2")
                     writing.wait("Original model")
                     writing.key("i")
                     writing.wait("Catalog file")
@@ -328,7 +333,7 @@ def verify(distribution, root):
                     writing.key("\x03")
 
     print(
-        "PASS interactive terminal, offline/reconnect, live traffic, resize, hidden controls, mixed capture update, "
+        "PASS interactive terminal, offline/reconnect, three-page navigation, homepage palette, live rates, resize, hidden controls, mixed capture update, "
         "catalog import, offline draft retention, model selection, disable, SIGTERM restoration, quit during read and contended import"
     )
 
