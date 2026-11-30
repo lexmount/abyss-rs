@@ -248,10 +248,12 @@ def verify(distribution, root):
                 assert not any(
                     policy[k] for k in ("conversation_text", "tool_calls", "images")
                 )
+            term.wait("Space toggle")
             term.key("k")
+            term.wait("▸ Agent capture")
             term.resize(39, 10)
-            term.key(" ")
             term.wait("Enlarge terminal")
+            term.key(" ")
             # Allow the event loop to consume Space before the next resize.
             until = monotonic() + 0.3
             while monotonic() < until:
