@@ -20,6 +20,70 @@ pub struct HooksConfig {
     pub harness_usage: HookConfig<HarnessUsageConfig>,
 }
 
+/// A single capture-policy edit, applied to the current broker policy under its write lock.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "setting", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum CaptureChange {
+    /// Enable or disable the harness usage hook.
+    Capture { enabled: bool },
+    /// Set content retention across the default policy and existing overrides.
+    Context { enabled: bool },
+    /// Enable or disable capture for one harness.
+    Harness {
+        harness: crate::HarnessId,
+        enabled: bool,
+    },
+}
+
+impl CaptureChange {
+    /// Edits only the requested setting, preserving other operators' changes.
+    ///
+    /// # Errors
+    ///
+    /// A removed custom harness must be reconfigured with matchers before it can be enabled.
+    pub fn apply(self, hooks: &mut HooksConfig) -> Result<(), String> {
+        let usage = &mut hooks.harness_usage;
+        match self {
+            Self::Capture { enabled } => usage.enabled = enabled,
+            Self::Harness { harness, enabled } => {
+                use std::collections::btree_map::Entry;
+                let entry = match usage.config.harnesses.entry(harness) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) if entry.key().is_reserved() => {
+                        entry.insert(HarnessConfig::default())
+                    }
+                    Entry::Vacant(entry) => {
+                        return Err(format!(
+                            "Unknown custom harness `{}`. Refresh the capture settings.",
+                            entry.key()
+                        ));
+                    }
+                };
+                entry.enabled = Some(enabled);
+            }
+            Self::Context { enabled } => {
+                let content = HarnessUsageContentConfig {
+                    token_usage: true,
+                    conversation_text: enabled,
+                    tool_calls: enabled,
+                    images: enabled,
+                };
+                for entry in usage
+                    .config
+                    .harnesses
+                    .values_mut()
+                    .filter_map(|h| h.content.as_mut())
+                {
+                    entry.clone_from(&content);
+                }
+                usage.config.content = content;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Common envelope for one compiled-in hook.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

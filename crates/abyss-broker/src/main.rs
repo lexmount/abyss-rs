@@ -101,7 +101,8 @@ async fn run(
     );
     let proxy_plan = broker_config.proxy.plan()?;
     let abyss_home = platform.abyss_home();
-    let plugin_server = PluginServer::bind(&abyss_home).await?;
+    let traffic = traffic::TrafficMonitor::new();
+    let plugin_server = PluginServer::bind(&abyss_home, traffic.observed_agents.clone()).await?;
     let plugin_event_sink = plugin_server.client();
     let runtime_policy_path = RuntimePolicies::default_path(&abyss_home);
     let runtime_policies = RuntimePolicies::load(&runtime_policy_path).await?;
@@ -145,6 +146,7 @@ async fn run(
                     broker_logs,
                     network_observations,
                     plugin_server,
+                    traffic,
                 },
             )
             .await

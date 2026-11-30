@@ -73,13 +73,40 @@ impl Worker {
     /// Serializes startup across simultaneous CLI commands. The worker publishes
     /// its control socket only after the inspector handshake completes.
     pub fn ensure(paths: &CliPaths, broker: &BrokerEndpoint) -> Result<Self, CliError> {
+        Self::ensure_while(paths, broker, || true)
+    }
+
+    /// An interactive caller can abandon its wait for another launcher to release
+    /// the startup lock. Once acquired, normal worker readiness rules apply.
+    pub(crate) fn ensure_while(
+        paths: &CliPaths,
+        broker: &BrokerEndpoint,
+        active: impl Fn() -> bool,
+    ) -> Result<Self, CliError> {
         let worker = Self::new(paths)?;
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(worker.profile.with_extension("start.lock"))?;
-        lock.lock()?;
+        let mut contended = false;
+        loop {
+            let acquired = lock.try_lock();
+            // A competing launcher may release the lock while the UI is quitting.
+            if contended && !active() {
+                return Err(CliError::InvalidConfiguration(
+                    "Routing request cancelled before startup.".into(),
+                ));
+            }
+            match acquired {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    contended = true;
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         let current = || {
             let value = worker
                 .client
@@ -136,6 +163,16 @@ impl Worker {
     }
 
     pub fn run(&self, paths: &CliPaths, command: ModelRouteCommand) -> Result<(), CliError> {
+        serde_json::to_writer(io::stdout().lock(), &self.execute(paths, command)?)?;
+        Ok(())
+    }
+
+    /// Returns the same secret-free control response to terminal and JSON clients.
+    pub fn execute(
+        &self,
+        paths: &CliPaths,
+        command: ModelRouteCommand,
+    ) -> Result<serde_json::Value, CliError> {
         let (method, path, body) = match command {
             ModelRouteCommand::State => (Method::GET, "/v1/model-route", None),
             ModelRouteCommand::Clear => (Method::DELETE, "/v1/model-route", None),
@@ -177,8 +214,7 @@ impl Worker {
                 Some(json!({"harness":harness, "selection":null})),
             ),
         };
-        let value = self
-            .client
+        self.client
             .request(
                 method,
                 path,
@@ -187,8 +223,6 @@ impl Worker {
                     .transpose()?
                     .unwrap_or_default(),
             )
-            .map_err(CliError::InvalidConfiguration)?;
-        serde_json::to_writer(io::stdout().lock(), &value)?;
-        Ok(())
+            .map_err(CliError::InvalidConfiguration)
     }
 }

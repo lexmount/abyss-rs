@@ -189,6 +189,10 @@ pub struct BrokerClient {
 impl BrokerClient {
     /// Creates a client for a typed loopback endpoint and token file.
     pub fn from_addr_and_token(api_addr: SocketAddr, token_file: &Path) -> Result<Self, CliError> {
+        Self::from_addr(api_addr)?.with_token_file(token_file)
+    }
+
+    fn with_token_file(mut self, token_file: &Path) -> Result<Self, CliError> {
         let token = fs::read_to_string(token_file)
             .map_err(|source| CliError::filesystem("read broker token", token_file, source))?
             .trim()
@@ -198,12 +202,13 @@ impl BrokerClient {
                 "broker token file is empty".to_owned(),
             ));
         }
-        Self::new(api_addr, Some(token))
+        self.token = Some(token);
+        Ok(self)
     }
 
     /// Creates a client for a typed public loopback endpoint.
     pub fn from_addr(api_addr: SocketAddr) -> Result<Self, CliError> {
-        Self::new(api_addr, None)
+        Ok(Self::new(Self::transport()?, api_addr))
     }
 
     /// Returns the current broker proxy status.
@@ -232,18 +237,34 @@ impl BrokerClient {
     }
 
     /// Replaces the broker's hook policy for future flows.
-    pub fn set_hooks_config(&self, config: &HooksConfig) -> Result<(), CliError> {
-        let _response: Value = self.request_json(
+    pub fn set_hooks_config(&self, config: &HooksConfig) -> Result<HooksConfig, CliError> {
+        self.request_json(
             "PUT",
             "/v1/hooks/config",
             Some(serde_json::to_value(config).map_err(CliError::Json)?),
-        )?;
-        Ok(())
+        )
+    }
+
+    /// Atomically edits a single capture setting through the broker's policy transaction.
+    pub fn patch_hooks_config(
+        &self,
+        change: &abyss_agent_hook::CaptureChange,
+    ) -> Result<HooksConfig, CliError> {
+        self.request_json(
+            "PATCH",
+            "/v1/hooks/config",
+            Some(serde_json::to_value(change)?),
+        )
     }
 
     /// Returns metadata-only broker diagnostics.
     pub fn diagnostics(&self) -> Result<Value, CliError> {
         self.request_json("GET", "/v1/support/diagnostics", None)
+    }
+
+    /// Reads the authenticated metadata-only live traffic snapshot.
+    pub fn traffic(&self) -> Result<abyss_sdk::broker::TrafficSnapshot, CliError> {
+        self.request_json("GET", "/v1/traffic/snapshot", None)
     }
 
     /// Returns the five latest technical network observations.
@@ -293,15 +314,20 @@ impl BrokerClient {
         Ok(address)
     }
 
-    fn new(address: SocketAddr, token: Option<String>) -> Result<Self, CliError> {
-        Ok(Self {
-            client: Client::builder()
-                .no_proxy()
-                .build()
-                .map_err(CliError::BrokerRequest)?,
+    /// Creates the loopback-only HTTP transport. A polling service owns one for its lifetime.
+    pub(crate) fn transport() -> Result<Client, CliError> {
+        Client::builder()
+            .no_proxy()
+            .build()
+            .map_err(CliError::BrokerRequest)
+    }
+
+    fn new(client: Client, address: SocketAddr) -> Self {
+        Self {
+            client,
             base_url: format!("http://{address}"),
-            token,
-        })
+            token: None,
+        }
     }
 
     fn request_json<T>(
@@ -331,6 +357,7 @@ impl BrokerClient {
             "GET" => self.client.get(url),
             "POST" => self.client.post(url),
             "PUT" => self.client.put(url),
+            "PATCH" => self.client.patch(url),
             _ => {
                 return Err(CliError::InvalidConfiguration(format!(
                     "unsupported broker HTTP method `{method}`"

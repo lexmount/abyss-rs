@@ -274,6 +274,8 @@ pub struct TrafficSnapshot {
     pub total_upload_bytes: u64,
     /// Total download bytes since broker startup.
     pub total_download_bytes: u64,
+    /// Recently observed harnesses, newest first. Older brokers omit this field.
+    pub observed_agents: Option<Box<[String]>>,
     /// Bounded active-flow list.
     pub active_flows: Vec<ActiveFlow>,
 }

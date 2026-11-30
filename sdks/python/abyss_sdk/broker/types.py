@@ -112,13 +112,17 @@ class BrokerLogResponse(TypedDict):
     errors: list[BrokerLogError]
 
 
-class TrafficSnapshot(TypedDict):
+class _TrafficSnapshotRequired(TypedDict):
     sampled_at_unix_ms: int
     upload_bytes_per_second: int
     download_bytes_per_second: int
     total_upload_bytes: int
     total_download_bytes: int
     active_flows: list[dict[str, Any]]
+
+
+class TrafficSnapshot(_TrafficSnapshotRequired, total=False):
+    observed_agents: list[str]
 
 
 class DiagnosticsSnapshot(TypedDict):

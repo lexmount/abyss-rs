@@ -68,6 +68,8 @@ pub struct RuntimeServices {
     pub network_observations: Arc<crate::network_diagnostics::NetworkObservationStore>,
     /// Bound local plugin listener and live Agent event source.
     pub plugin_server: PluginServer,
+    /// Traffic and observed harnesses shared by the proxy and dashboard.
+    pub traffic: crate::traffic::TrafficMonitor,
 }
 
 /// Runs the broker REST server until an operating-system signal or REST shutdown.
@@ -101,6 +103,7 @@ pub async fn serve(
         broker_logs,
         network_observations,
         plugin_server,
+        traffic,
     } = runtime;
     let plugin_endpoint = plugin_server.endpoint_label();
     let mitm = Arc::new(mitm);
@@ -112,7 +115,6 @@ pub async fn serve(
         .map_err(|source| BrokerError::io("read broker REST API address", source))?;
     let flow_diagnostics =
         FlowDiagnostics::with_network_observation_store(network_observations.clone());
-    let traffic = crate::traffic::TrafficMonitor::new();
     let proxy = ProxyService::new(
         mitm.clone(),
         flow_diagnostics.clone(),
@@ -225,7 +227,9 @@ fn router(state: AppState) -> Router {
         .route("/v1/mitm/config", get(mitm_config).put(update_mitm_config))
         .route(
             "/v1/hooks/config",
-            get(hooks_config).put(update_hooks_config),
+            get(hooks_config)
+                .put(update_hooks_config)
+                .patch(patch_hooks_config),
         )
         .route("/v1/support/logs/broker", post(broker_logs))
         .route("/v1/support/diagnostics", get(broker_diagnostics))
@@ -303,6 +307,13 @@ async fn update_hooks_config(
 ) -> Result<Json<HooksConfig>, BrokerError> {
     let updated = state.runtime_config.update_hooks_config(config).await?;
     Ok(Json(updated))
+}
+
+async fn patch_hooks_config(
+    State(state): State<AppState>,
+    Json(change): Json<abyss_agent_hook::CaptureChange>,
+) -> Result<Json<HooksConfig>, BrokerError> {
+    Ok(Json(state.runtime_config.patch_hooks_config(change).await?))
 }
 
 async fn broker_logs(

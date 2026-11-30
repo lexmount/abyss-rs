@@ -131,6 +131,28 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+    patch:
+      operationId: patchHooksConfig
+      summary: Apply one capture setting to the latest persisted policy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureChange"
+      responses:
+        "200":
+          description: Durably committed Harness usage policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HooksConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: Invalid capture setting.
   /v1/support/logs/broker:
     post:
       operationId: collectBrokerLogs
@@ -420,6 +442,21 @@ components:
           items:
             type: string
             minLength: 1
+    CaptureChange:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [setting, enabled]
+          properties:
+            setting: {type: string, enum: [capture, context]}
+            enabled: {type: boolean}
+        - type: object
+          additionalProperties: false
+          required: [setting, harness, enabled]
+          properties:
+            setting: {type: string, const: harness}
+            harness: {type: string, minLength: 1, maxLength: 64, pattern: "^[a-z0-9._-]+$"}
+            enabled: {type: boolean}
     HooksConfig:
       type: object
       additionalProperties: false
@@ -610,6 +647,11 @@ components:
         total_download_bytes:
           type: integer
           minimum: 0
+        observed_agents:
+          description: Up to 64 harness identities observed in the last 60 seconds, newest first.
+          type: array
+          items:
+            type: string
         active_flows:
           type: array
           items:

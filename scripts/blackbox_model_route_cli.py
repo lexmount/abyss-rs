@@ -46,7 +46,7 @@ def running_broker(binaries, root, env):
             broker.wait(timeout=10)
 
 
-def verify(distribution, root):
+def prepare(distribution, root):
     binaries = root / "bin"
     binaries.mkdir()
     shutil.copy2(distribution / "abyss", binaries / "abyss")
@@ -77,6 +77,14 @@ def verify(distribution, root):
         "providers": {"test": {"base_url": "https://provider.example/v1", "models": ["a"],
                                "credentials": {"team": {"kind": "api_key", "api_key": "fixture-private"}}}},
     }))
+
+    return binaries, env, path
+
+
+def verify(distribution, root):
+    binaries, env, path = prepare(distribution, root)
+    runtime = root / "runtime"
+    fixtures = path.parent
 
     def cli(*args):
         result = subprocess.run(

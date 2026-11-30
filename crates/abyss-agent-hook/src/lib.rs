@@ -20,7 +20,7 @@ pub(crate) mod provider;
 mod request;
 
 pub use config::{
-    DeviceIdentity, HarnessConfig, HarnessMatcherConfig, HarnessUsageConfig,
+    CaptureChange, DeviceIdentity, HarnessConfig, HarnessMatcherConfig, HarnessUsageConfig,
     HarnessUsageContentConfig, HarnessUsageHookConfig, HookConfig, HooksConfig, HooksRuntimeConfig,
     platform_device_identity,
 };

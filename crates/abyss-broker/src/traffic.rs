@@ -10,7 +10,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use abyss_mitm::{SourceProcess, TrafficDirection, TrafficObserver};
@@ -28,6 +28,8 @@ const MAX_VISIBLE_FLOWS: usize = 24;
 /// Shared live traffic recorder owned by the broker runtime.
 #[derive(Clone)]
 pub struct TrafficMonitor {
+    /// Agent identities shared with the hook publication boundary.
+    pub observed_agents: ObservedAgents,
     inner: Arc<Mutex<TrafficState>>,
 }
 
@@ -46,6 +48,44 @@ struct TrafficState {
     buckets: VecDeque<RateBucket>,
     total_upload_bytes: u64,
     total_download_bytes: u64,
+}
+
+/// A compact, shared snapshot of recently seen harness identities.
+#[derive(Debug, Clone, Default)]
+pub struct ObservedAgents(Arc<Mutex<RecentAgents>>);
+
+impl ObservedAgents {
+    /// Records a normalized harness before best-effort event delivery.
+    pub fn observe(&self, name: &str) {
+        self.0.lock().observe(name, Instant::now());
+    }
+
+    /// Returns unexpired names in last-seen order.
+    pub fn names(&self) -> Box<[String]> {
+        self.0.lock().names(Instant::now())
+    }
+}
+
+#[derive(Debug, Default)]
+struct RecentAgents(VecDeque<(String, Instant)>);
+
+impl RecentAgents {
+    fn observe(&mut self, name: &str, now: Instant) {
+        let entry = self
+            .0
+            .iter()
+            .position(|(agent, _)| agent == name)
+            .and_then(|index| self.0.remove(index))
+            .map_or_else(|| name.to_owned(), |(agent, _)| agent);
+        self.0.push_front((entry, now));
+        self.0.truncate(64);
+    }
+
+    fn names(&mut self, now: Instant) -> Box<[String]> {
+        self.0
+            .retain(|(_, seen)| now.saturating_duration_since(*seen) < Duration::from_secs(60));
+        self.0.iter().map(|(name, _)| name.clone()).collect()
+    }
 }
 
 struct ActiveFlow {
@@ -83,6 +123,8 @@ pub struct TrafficSnapshot {
     pub total_upload_bytes: u64,
     /// Total upstream-to-client bytes observed since broker startup.
     pub total_download_bytes: u64,
+    /// Harness identities seen in parsed events in the last minute, newest first.
+    pub observed_agents: Box<[String]>,
     /// Currently active flows, bounded for predictable dashboard payload size.
     pub active_flows: Vec<ActiveFlowSnapshot>,
 }
@@ -115,6 +157,7 @@ impl TrafficMonitor {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(TrafficState::default())),
+            observed_agents: ObservedAgents::default(),
         }
     }
 
@@ -172,6 +215,7 @@ impl TrafficMonitor {
 
         TrafficSnapshot {
             sampled_at_unix_ms: now,
+            observed_agents: self.observed_agents.names(),
             upload_bytes_per_second: bytes_per_second(upload_bytes, elapsed_ms),
             download_bytes_per_second: bytes_per_second(download_bytes, elapsed_ms),
             total_upload_bytes: state.total_upload_bytes,
@@ -372,6 +416,21 @@ mod tests {
     use abyss_mitm::{SourceProcess, TrafficDirection, TrafficObserver};
 
     use super::{TrafficFlowMetadata, TrafficMonitor};
+
+    #[test]
+    fn recent_agents_deduplicate_expire_and_bound_custom_names() {
+        let mut agents = super::RecentAgents::default();
+        let start = std::time::Instant::now();
+        let later = start
+            .checked_add(std::time::Duration::from_secs(60))
+            .unwrap();
+        for i in 0_u16..70 {
+            agents.observe(&format!("custom-{i}"), start);
+        }
+        agents.observe("custom-7", later);
+        assert_eq!(agents.0.len(), 64);
+        assert_eq!(&*agents.names(later), &["custom-7"]);
+    }
 
     #[test]
     fn snapshot_reports_flow_bytes_and_metadata() {

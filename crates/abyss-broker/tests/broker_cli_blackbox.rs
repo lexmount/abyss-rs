@@ -280,6 +280,7 @@ fn broker_traffic_snapshot_requires_auth_and_returns_live_shape() {
     assert!(snapshot["upload_bytes_per_second"].is_number());
     assert!(snapshot["download_bytes_per_second"].is_number());
     assert!(snapshot["active_flows"].is_array());
+    assert_eq!(snapshot["observed_agents"], serde_json::json!([]));
 
     let stopped = broker.shutdown();
     assert_eq!(stopped.lifecycle, ProxyLifecycle::Stopped);
@@ -524,6 +525,16 @@ fn custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries() 
     }
     assert_eq!(request_event["side"], "request");
     assert_eq!(response_event["side"], "response");
+    let traffic: serde_json::Value = client()
+        .get(url(broker.api_addr, "/v1/traffic/snapshot"))
+        .bearer_auth(token)
+        .send()
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .unwrap();
+    assert_eq!(traffic["observed_agents"], json!(["acme-agent"]));
 
     let stopped = broker.shutdown();
     assert_eq!(stopped.lifecycle, ProxyLifecycle::Stopped);

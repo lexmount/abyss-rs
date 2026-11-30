@@ -4,7 +4,7 @@ use std::{fs, io, net::SocketAddr, path::Path, path::PathBuf};
 
 use serde::Deserialize;
 
-use super::{BrokerClient, ProxyMode};
+use super::{BrokerClient, ProxyLifecycle, ProxyMode, ProxyStatusResponse};
 use crate::{error::CliError, paths::CliPaths, platform::PlatformAdapter};
 
 /// Resolved REST connection used by one CLI invocation.
@@ -174,13 +174,46 @@ impl BrokerEndpoint {
     }
 
     /// Verifies public identity fields and builds the authenticated client.
-    fn owned_explicit_client(&self) -> Result<BrokerClient, CliError> {
-        let public = self.public_client()?;
+    pub(crate) fn owned_explicit_client(&self) -> Result<BrokerClient, CliError> {
+        self.connect(self.public_client()?, false)
+            .map(|(client, _status)| client)
+    }
+
+    /// A stopped ingress has no active mode. The dashboard still reads its
+    /// authenticated traffic snapshot after verifying the process identity.
+    pub(crate) fn observe(
+        &self,
+        transport: &reqwest::blocking::Client,
+    ) -> Result<(BrokerClient, ProxyStatusResponse), CliError> {
+        self.connect(BrokerClient::new(transport.clone(), self.api_addr), true)
+    }
+
+    fn connect(
+        &self,
+        public: BrokerClient,
+        allow_stopped: bool,
+    ) -> Result<(BrokerClient, ProxyStatusResponse), CliError> {
         let status = public.proxy_status().map_err(|error| {
             self.identity_error(&format!("broker status could not be read: {error}"))
         })?;
+        self.verify_status(&status, allow_stopped)?;
+        let broker = public
+            .with_token_file(&self.auth_token_file)
+            .map_err(|error| {
+                self.identity_error(&format!("the broker token could not be loaded: {error}"))
+            })?;
+        Ok((broker, status))
+    }
+
+    fn verify_status(
+        &self,
+        status: &ProxyStatusResponse,
+        allow_stopped: bool,
+    ) -> Result<(), CliError> {
         let mode = status.mode.as_ref();
-        if !matches!(mode, Some(ProxyMode::Explicit)) {
+        let stopped =
+            allow_stopped && mode.is_none() && matches!(status.lifecycle, ProxyLifecycle::Stopped);
+        if !matches!(mode, Some(ProxyMode::Explicit)) && !stopped {
             return Err(self.identity_error(&format!(
                 "the endpoint is serving mode={}",
                 mode.map_or("unknown", ProxyMode::as_str)
@@ -191,10 +224,7 @@ impl BrokerEndpoint {
                 self.identity_error("the responding broker process does not match startup-info")
             );
         }
-        let broker = self.authenticated_client().map_err(|error| {
-            self.identity_error(&format!("the broker token could not be loaded: {error}"))
-        })?;
-        Ok(broker)
+        Ok(())
     }
 
     fn validate(identity: StartupInfoFile, paths: &CliPaths) -> Result<Self, CliError> {
@@ -238,6 +268,22 @@ mod tests {
 
     use super::BrokerEndpoint;
     use crate::paths::CliPaths;
+
+    #[test]
+    fn only_observations_accept_a_stopped_ingress_with_the_right_identity() {
+        let endpoint = BrokerEndpoint {
+            api_addr: "127.0.0.1:29401".parse().unwrap(),
+            auth_token_file: "broker.token".into(),
+            pid: 42,
+        };
+        let mut status = serde_json::from_value::<super::ProxyStatusResponse>(json!({
+            "lifecycle": "stopped", "mode": null, "process_id": endpoint.pid, "ingresses": [], "listen_addr": null
+        })).unwrap();
+        assert!(endpoint.verify_status(&status, true).is_ok());
+        assert!(endpoint.verify_status(&status, false).is_err());
+        status.process_id = 43;
+        assert!(endpoint.verify_status(&status, true).is_err());
+    }
 
     #[test]
     fn discovers_dynamic_loopback_endpoint() {
