@@ -10,6 +10,8 @@ Explicit HTTP proxy flows can lack source process metadata. The broker already i
 
 Terminal input and drawing run on the foreground thread. A background sampler reads the live broker. A separate command worker handles settings and model discovery, which can involve provider I/O. Imported catalog credentials stay inside the existing worker and import boundary. Browsing an empty catalog leaves the routing worker stopped. The UI uses the same commands as the noninteractive CLI for catalog import, selection and disable. A broker change invalidates in-flight replies and reloads the visible control page. Settings displays mixed context retention across the default policy and harness overrides as `Mixed`. Toggling it disables context retention across those scopes. Capture changes read current policy before updating a setting and use the existing broker persistence path.
 
+Route controls become available when the broker is reachable. A catalog path entered before a disconnect stays in the editor until the user submits or cancels it. Manual model entry belongs to the selected route and closes if its broker changes.
+
 ## Verification
 
 Unit tests check expiration, bounded recency, credential filtering and model choice. Run the CLI in a pseudoterminal against an isolated broker and model-route worker to exercise discovery, changing pages, capture settings, model selection, terminal resizing and exit. Run the repository Rust, SDK and broker checks plus real Codex and DSH traffic through the local runtime. Use the [Rust workflow](../.github/workflows/rust.yml) and [terminal black-box test](../scripts/blackbox_tui.py) to reproduce validation. The PR records the tested revision and live results.

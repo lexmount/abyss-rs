@@ -75,7 +75,10 @@ impl App {
                     self.message = None;
                     self.settings = Box::default();
                     self.routes = RouteMenu::default();
-                    self.input = None;
+                    if matches!(self.input, Some(Input::Model(_))) {
+                        self.input = None;
+                        self.message = Some("Broker changed. Select the model route again.".into());
+                    }
                     self.row = 0;
                     if pid.is_some() && self.pending.is_none() {
                         self.refresh(actions);
@@ -156,22 +159,25 @@ impl App {
     }
 
     fn refresh(&mut self, actions: &ActionSender) {
-        match self.page {
-            Page::Routes => self.submit(Action::Routes(ModelRouteCommand::State), actions),
-            Page::Settings => self.submit(Action::Settings, actions),
-            _ => {}
-        }
+        let action = match self.page {
+            Page::Routes => Action::Routes(ModelRouteCommand::State),
+            Page::Settings => Action::Settings,
+            _ => return,
+        };
+        self.submit(action, actions);
     }
 
-    fn submit(&mut self, action: Action, actions: &ActionSender) {
-        self.message = None;
-        let Some(sample) = self.live() else {
-            return;
+    fn submit(&mut self, action: Action, actions: &ActionSender) -> bool {
+        let Some(pid) = self.live().map(|sample| sample.status.process_id) else {
+            return false;
         };
-        if actions.send((sample.status.process_id, action)).is_ok() {
+        self.message = None;
+        if actions.send((pid, action)).is_ok() {
             self.pending = Some(self.generation);
+            true
         } else {
             self.message = Some("Control worker unavailable".into());
+            false
         }
     }
 
@@ -222,16 +228,17 @@ impl App {
             KeyCode::Backspace => {
                 text.pop();
             }
-            KeyCode::Enter if !text.trim().is_empty() => {
-                let command = match self.input.take() {
-                    Some(Input::Catalog(path)) => {
-                        Some(ModelRouteCommand::ImportFile { file: path.into() })
-                    }
-                    Some(Input::Model(model)) => self.routes.picker.selection(model),
-                    None => None,
+            KeyCode::Enter if !text.trim().is_empty() && self.pending.is_none() => {
+                let command = match input {
+                    Input::Catalog(path) => Some(ModelRouteCommand::ImportFile {
+                        file: path.as_str().into(),
+                    }),
+                    Input::Model(model) => self.routes.picker.selection(model.clone()),
                 };
-                if let Some(command) = command {
-                    self.submit(Action::Routes(command), actions);
+                if let Some(command) = command
+                    && self.submit(Action::Routes(command), actions)
+                {
+                    self.input = None;
                 }
             }
             _ => {}
@@ -269,6 +276,9 @@ impl App {
             self.row = 0;
             self.message = None;
             self.refresh(actions);
+            return true;
+        }
+        if self.live().is_none() {
             return true;
         }
         match key.code {
@@ -368,6 +378,26 @@ mod tests {
                 active_flows: Vec::new(),
             },
         })))
+    }
+
+    #[test]
+    fn stale_sample_keeps_catalog_draft_until_submission_succeeds() {
+        let (actions, inbox) = mpsc::channel();
+        let mut app = App::default();
+        app.update(sample(41), &actions);
+        app.page = Page::Routes;
+        app.input = Some(Input::Catalog("catalog.json".into()));
+        app.sample.as_mut().unwrap().received -= Duration::from_secs(6);
+        app.edit(KeyCode::Enter, &actions);
+        assert!(matches!(&app.input, Some(Input::Catalog(path)) if path == "catalog.json"));
+        assert!(inbox.try_recv().is_err());
+        app.update(sample(41), &actions);
+        app.edit(KeyCode::Enter, &actions);
+        assert!(app.input.is_none());
+        assert!(matches!(
+            inbox.try_recv(),
+            Ok((41, Action::Routes(ModelRouteCommand::ImportFile { file }))) if file.to_str() == Some("catalog.json")
+        ));
     }
 
     #[test]

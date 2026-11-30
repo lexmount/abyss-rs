@@ -96,6 +96,13 @@ def verify(distribution, root):
     assert redirected.returncode and b"interactive terminal" in redirected.stderr
     with terminal(binary, env) as term:
         term.wait("Broker offline")
+        term.key("3")
+        term.wait("Routes unavailable")
+        assert "i import" not in "\n".join(term.screen.display)
+        term.key("i2")
+        term.wait("Connections")
+        term.key("1")
+        term.wait("Observed agents")
         with running_broker(binaries, root, env):
             term.wait("Online")
             term.wait("No Agent activity")
@@ -173,15 +180,23 @@ def verify(distribution, root):
             assert not json.loads(
                 subprocess.check_output([binary, "model-route", "state"], env=env)
             )["selections"]
+            term.key("i")
+            term.wait("Catalog file")
+            term.key("catalog-draft.json")
+            term.wait("catalog-draft.json")
         term.wait("Offline")
+        term.key("\r")
         with running_broker(binaries, root, env):
             term.wait("Online")
+            term.wait("Enter save")
+            term.wait("catalog-draft.json")
+            term.key("\x1b")
             term.wait("Original model")
             term.key("1")
             term.wait("Observed agents")
     print(
         "PASS interactive terminal, offline/reconnect, live traffic, resize, hidden controls, mixed capture update, "
-        "catalog import, model selection, disable, terminal restoration"
+        "catalog import, offline draft retention, model selection, disable, terminal restoration"
     )
 
 
