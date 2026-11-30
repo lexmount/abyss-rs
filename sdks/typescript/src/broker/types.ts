@@ -123,6 +123,7 @@ export interface TrafficSnapshot {
   download_bytes_per_second: number;
   total_upload_bytes: number;
   total_download_bytes: number;
+  observed_agents?: string[];
   active_flows: ActiveFlow[];
 }
 

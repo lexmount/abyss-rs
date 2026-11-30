@@ -1,0 +1,144 @@
+//! Background sampling and serialized control operations for the terminal dashboard.
+
+use std::{
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+    time::{Duration, Instant},
+};
+
+use abyss_sdk::broker::TrafficSnapshot;
+
+use crate::{
+    broker::{BrokerEndpoint, ProxyStatusResponse},
+    error::CliError,
+    model_route::{ModelRouteCommand, Worker},
+    paths::CliPaths,
+};
+
+use super::{
+    routes::{Model, Routes},
+    settings::Setting,
+};
+
+pub(super) struct Sample {
+    pub status: ProxyStatusResponse,
+    pub traffic: TrafficSnapshot,
+    pub received: Instant,
+}
+
+impl Sample {
+    fn read(paths: &CliPaths) -> Result<Option<Self>, CliError> {
+        let Some(endpoint) = BrokerEndpoint::discover(paths)? else {
+            return Ok(None);
+        };
+        let (broker, status) = endpoint.connect()?;
+        let traffic = broker.traffic()?;
+        Ok(Some(Self {
+            status,
+            traffic,
+            received: Instant::now(),
+        }))
+    }
+}
+
+pub(super) enum Action {
+    Routes(ModelRouteCommand),
+    Settings,
+    Set(Setting, bool),
+}
+
+pub(super) enum Reply {
+    Routes(Routes),
+    Models(Box<[Model]>),
+    Settings(Box<[(Setting, bool)]>),
+}
+
+impl Action {
+    fn run(self, paths: &CliPaths) -> Result<Reply, CliError> {
+        let endpoint = BrokerEndpoint::discover(paths)?.ok_or_else(|| {
+            CliError::InvalidConfiguration("Broker offline. Run abyss proxy start.".into())
+        })?;
+        match self {
+            Self::Routes(command) => {
+                endpoint.require_owned_explicit()?;
+                if matches!(command, ModelRouteCommand::State) && !Worker::configured(paths) {
+                    return Ok(Reply::Routes(Routes::default()));
+                }
+                let is_models = matches!(command, ModelRouteCommand::Models { .. });
+                let value = Worker::ensure(paths, &endpoint)?.execute(paths, command)?;
+                if is_models {
+                    Ok(Reply::Models(serde_json::from_value(value)?))
+                } else {
+                    Ok(Reply::Routes(serde_json::from_value(value)?))
+                }
+            }
+            Self::Settings => {
+                let (broker, _) = endpoint.connect()?;
+                Ok(Reply::Settings(Setting::rows(&broker.hooks_config()?)))
+            }
+            Self::Set(setting, enabled) => {
+                let (broker, _) = endpoint.connect()?;
+                Ok(Reply::Settings(Setting::rows(
+                    &setting.apply(&broker, enabled)?,
+                )))
+            }
+        }
+    }
+}
+
+pub(super) enum Update {
+    Sample(Result<Option<Sample>, CliError>),
+    Reply(Result<Reply, CliError>),
+}
+
+pub(super) struct Service {
+    pub actions: Sender<Action>,
+    pub updates: Receiver<Update>,
+    stop: Sender<()>,
+    control: thread::JoinHandle<()>,
+}
+
+impl Service {
+    pub(super) fn start(paths: CliPaths) -> Self {
+        let (updates, inbox) = mpsc::sync_channel(2);
+        let (stop, shutdown) = mpsc::channel();
+        let (actions, commands) = mpsc::channel::<Action>();
+        let sample_updates = updates.clone();
+        let sample_paths = paths.clone();
+        thread::spawn(move || {
+            loop {
+                if sample_updates
+                    .send(Update::Sample(Sample::read(&sample_paths)))
+                    .is_err()
+                    || !matches!(
+                        shutdown.recv_timeout(Duration::from_secs(1)),
+                        Err(mpsc::RecvTimeoutError::Timeout)
+                    )
+                {
+                    break;
+                }
+            }
+        });
+        let control = thread::spawn(move || {
+            for command in commands {
+                if updates.send(Update::Reply(command.run(&paths))).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            actions,
+            updates: inbox,
+            stop,
+            control,
+        }
+    }
+
+    /// Finish any explicitly requested write before the process exits.
+    pub(super) fn finish(self) {
+        drop(self.stop);
+        drop(self.actions);
+        drop(self.updates);
+        drop(self.control.join());
+    }
+}

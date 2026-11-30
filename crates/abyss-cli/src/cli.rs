@@ -47,6 +47,8 @@ pub enum Command {
     },
     /// Show the combined endpoint and broker status.
     Status(StatusArgs),
+    /// Open the interactive terminal dashboard.
+    Tui,
     /// Open the configured dashboard in the default browser.
     Dashboard,
     /// Deploy and manage the local SQLite+FTS environment.

@@ -175,6 +175,11 @@ impl BrokerEndpoint {
 
     /// Verifies public identity fields and builds the authenticated client.
     fn owned_explicit_client(&self) -> Result<BrokerClient, CliError> {
+        self.connect().map(|(client, _status)| client)
+    }
+
+    /// Opens the authenticated client and returns the status used to verify its owner.
+    pub fn connect(&self) -> Result<(BrokerClient, super::ProxyStatusResponse), CliError> {
         let public = self.public_client()?;
         let status = public.proxy_status().map_err(|error| {
             self.identity_error(&format!("broker status could not be read: {error}"))
@@ -194,7 +199,7 @@ impl BrokerEndpoint {
         let broker = self.authenticated_client().map_err(|error| {
             self.identity_error(&format!("the broker token could not be loaded: {error}"))
         })?;
-        Ok(broker)
+        Ok((broker, status))
     }
 
     fn validate(identity: StartupInfoFile, paths: &CliPaths) -> Result<Self, CliError> {

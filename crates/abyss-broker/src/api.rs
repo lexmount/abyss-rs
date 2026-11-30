@@ -132,7 +132,7 @@ pub async fn serve(
         runtime_config: RuntimeConfigService::new(mitm, hooks, network, runtime_policy_path),
         diagnostics,
         network_observations,
-        traffic,
+        traffic: traffic.clone(),
         shutdown: shutdown_handle.clone(),
         auth: AuthState {
             bearer_token: Arc::from(bearer_token),
@@ -167,7 +167,7 @@ pub async fn serve(
             .with_graceful_shutdown(shutdown)
             .await
     };
-    let plugin_service = plugin_server.run(plugin_shutdown_rx);
+    let plugin_service = plugin_server.run(plugin_shutdown_rx, traffic);
     let service_result = coordinate_servers(
         http_server,
         plugin_service,

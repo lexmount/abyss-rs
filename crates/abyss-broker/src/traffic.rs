@@ -10,7 +10,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use abyss_mitm::{SourceProcess, TrafficDirection, TrafficObserver};
@@ -44,8 +44,29 @@ pub struct TrafficFlowMetadata {
 struct TrafficState {
     flows: HashMap<Uuid, ActiveFlow>,
     buckets: VecDeque<RateBucket>,
+    recent_agents: RecentAgents,
     total_upload_bytes: u64,
     total_download_bytes: u64,
+}
+
+/// Recency order also bounds the cost of pruning and eviction.
+#[derive(Default)]
+struct RecentAgents(VecDeque<(String, Instant)>);
+
+impl RecentAgents {
+    fn observe(&mut self, name: &str, now: Instant) {
+        if let Some(index) = self.0.iter().position(|(agent, _)| agent == name) {
+            self.0.remove(index);
+        }
+        self.0.push_front((name.to_owned(), now));
+        self.0.truncate(64);
+    }
+
+    fn names(&mut self, now: Instant) -> Box<[String]> {
+        self.0
+            .retain(|(_, seen)| now.saturating_duration_since(*seen) < Duration::from_secs(60));
+        self.0.iter().map(|(name, _)| name.clone()).collect()
+    }
 }
 
 struct ActiveFlow {
@@ -83,6 +104,8 @@ pub struct TrafficSnapshot {
     pub total_upload_bytes: u64,
     /// Total upstream-to-client bytes observed since broker startup.
     pub total_download_bytes: u64,
+    /// Harness identities seen in parsed events in the last minute, newest first.
+    pub observed_agents: Box<[String]>,
     /// Currently active flows, bounded for predictable dashboard payload size.
     pub active_flows: Vec<ActiveFlowSnapshot>,
 }
@@ -140,6 +163,14 @@ impl TrafficMonitor {
         }
     }
 
+    /// Records only the harness identity from a normalized Agent event.
+    pub fn observe_agent(&self, name: &str) {
+        self.inner
+            .lock()
+            .recent_agents
+            .observe(name, Instant::now());
+    }
+
     /// Builds the current live snapshot and prunes expired rate buckets.
     #[must_use]
     pub fn snapshot(&self) -> TrafficSnapshot {
@@ -172,6 +203,7 @@ impl TrafficMonitor {
 
         TrafficSnapshot {
             sampled_at_unix_ms: now,
+            observed_agents: state.recent_agents.names(Instant::now()),
             upload_bytes_per_second: bytes_per_second(upload_bytes, elapsed_ms),
             download_bytes_per_second: bytes_per_second(download_bytes, elapsed_ms),
             total_upload_bytes: state.total_upload_bytes,
@@ -372,6 +404,21 @@ mod tests {
     use abyss_mitm::{SourceProcess, TrafficDirection, TrafficObserver};
 
     use super::{TrafficFlowMetadata, TrafficMonitor};
+
+    #[test]
+    fn recent_agents_deduplicate_expire_and_bound_custom_names() {
+        let mut agents = super::RecentAgents::default();
+        let start = std::time::Instant::now();
+        let later = start
+            .checked_add(std::time::Duration::from_secs(60))
+            .unwrap();
+        for i in 0_u16..70 {
+            agents.observe(&format!("custom-{i}"), start);
+        }
+        agents.observe("custom-7", later);
+        assert_eq!(agents.0.len(), 64);
+        assert_eq!(&*agents.names(later), &["custom-7"]);
+    }
 
     #[test]
     fn snapshot_reports_flow_bytes_and_metadata() {

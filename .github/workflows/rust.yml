@@ -164,6 +164,9 @@ jobs:
         run: |
           cargo build --locked -p abyss-cli -p abyss-broker -p abyss-model-route
           python3 scripts/blackbox_model_route_cli.py --bin-dir target/debug
+          python3 -m venv "$RUNNER_TEMP/tui-test"
+          "$RUNNER_TEMP/tui-test/bin/python" -m pip install pyte==0.8.2
+          "$RUNNER_TEMP/tui-test/bin/python" scripts/blackbox_tui.py --bin-dir target/debug
 
       - name: Run broker explicit proxy black-box
         if: runner.os == 'Linux'

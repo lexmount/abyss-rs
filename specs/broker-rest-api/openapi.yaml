@@ -610,6 +610,11 @@ components:
         total_download_bytes:
           type: integer
           minimum: 0
+        observed_agents:
+          description: Up to 64 harness identities observed in the last 60 seconds, newest first.
+          type: array
+          items:
+            type: string
         active_flows:
           type: array
           items:

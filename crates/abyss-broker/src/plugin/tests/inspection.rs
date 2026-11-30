@@ -31,7 +31,7 @@ impl Server {
         let endpoint = server.endpoint_label().into();
         let client = server.client();
         let (shutdown, receiver) = watch::channel(false);
-        let task = tokio::spawn(server.run(receiver));
+        let task = tokio::spawn(server.run(receiver, crate::traffic::TrafficMonitor::new()));
         Self {
             root,
             endpoint,

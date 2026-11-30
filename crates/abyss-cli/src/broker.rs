@@ -232,18 +232,22 @@ impl BrokerClient {
     }
 
     /// Replaces the broker's hook policy for future flows.
-    pub fn set_hooks_config(&self, config: &HooksConfig) -> Result<(), CliError> {
-        let _response: Value = self.request_json(
+    pub fn set_hooks_config(&self, config: &HooksConfig) -> Result<HooksConfig, CliError> {
+        self.request_json(
             "PUT",
             "/v1/hooks/config",
             Some(serde_json::to_value(config).map_err(CliError::Json)?),
-        )?;
-        Ok(())
+        )
     }
 
     /// Returns metadata-only broker diagnostics.
     pub fn diagnostics(&self) -> Result<Value, CliError> {
         self.request_json("GET", "/v1/support/diagnostics", None)
+    }
+
+    /// Reads the authenticated metadata-only live traffic snapshot.
+    pub fn traffic(&self) -> Result<abyss_sdk::broker::TrafficSnapshot, CliError> {
+        self.request_json("GET", "/v1/traffic/snapshot", None)
     }
 
     /// Returns the five latest technical network observations.

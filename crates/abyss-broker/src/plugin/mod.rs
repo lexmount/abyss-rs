@@ -103,6 +103,7 @@ impl PluginServer {
     pub async fn run(
         mut self,
         mut shutdown: watch::Receiver<bool>,
+        traffic: crate::traffic::TrafficMonitor,
     ) -> Result<(), PluginServerError> {
         let mut sessions = JoinSet::new();
         let mut inspections = JoinSet::new();
@@ -131,6 +132,7 @@ impl PluginServer {
                 command = self.commands.recv() => {
                     match command {
                         Some(PluginCommand::PublishEvent(event)) => {
+                            traffic.observe_agent(&event.agent.name);
                             // A live event has no receipt or replay if nobody subscribes.
                             drop(self.events.send(event));
                         }

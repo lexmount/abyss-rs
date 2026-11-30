@@ -136,6 +136,16 @@ impl Worker {
     }
 
     pub fn run(&self, paths: &CliPaths, command: ModelRouteCommand) -> Result<(), CliError> {
+        serde_json::to_writer(io::stdout().lock(), &self.execute(paths, command)?)?;
+        Ok(())
+    }
+
+    /// Returns the same secret-free control response to terminal and JSON clients.
+    pub fn execute(
+        &self,
+        paths: &CliPaths,
+        command: ModelRouteCommand,
+    ) -> Result<serde_json::Value, CliError> {
         let (method, path, body) = match command {
             ModelRouteCommand::State => (Method::GET, "/v1/model-route", None),
             ModelRouteCommand::Clear => (Method::DELETE, "/v1/model-route", None),
@@ -177,8 +187,7 @@ impl Worker {
                 Some(json!({"harness":harness, "selection":null})),
             ),
         };
-        let value = self
-            .client
+        self.client
             .request(
                 method,
                 path,
@@ -187,8 +196,6 @@ impl Worker {
                     .transpose()?
                     .unwrap_or_default(),
             )
-            .map_err(CliError::InvalidConfiguration)?;
-        serde_json::to_writer(io::stdout().lock(), &value)?;
-        Ok(())
+            .map_err(CliError::InvalidConfiguration)
     }
 }

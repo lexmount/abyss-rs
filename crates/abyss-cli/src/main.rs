@@ -25,6 +25,7 @@ mod platform;
 mod product_config;
 mod runtime;
 mod support_bundle;
+mod tui;
 
 use std::process::ExitCode;
 
