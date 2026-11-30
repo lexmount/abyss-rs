@@ -455,7 +455,7 @@ components:
           required: [setting, harness, enabled]
           properties:
             setting: {type: string, const: harness}
-            harness: {type: string, minLength: 1}
+            harness: {type: string, minLength: 1, maxLength: 64, pattern: "^[a-z0-9._-]+$"}
             enabled: {type: boolean}
     HooksConfig:
       type: object

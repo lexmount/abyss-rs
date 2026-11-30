@@ -5,6 +5,7 @@ import argparse
 import codecs
 from contextlib import contextmanager
 import fcntl
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import struct
 import subprocess
 import termios
 from tempfile import TemporaryDirectory
+from threading import Thread
 from time import monotonic
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -94,6 +96,86 @@ def terminal(binary, env, *, terminate=False):
         os.close(slave)
 
 
+def legacy_settings(binary, root, env):
+    """An older broker serves capture policy but rejects individual edits."""
+
+    class LegacyBroker(BaseHTTPRequestHandler):
+        def do_GET(self):
+            routes = {
+                "/v1/proxy/status": {
+                    "lifecycle": "running",
+                    "mode": "explicit",
+                    "process_id": os.getpid(),
+                    "ingresses": [],
+                },
+                "/v1/traffic/snapshot": {
+                    "sampled_at_unix_ms": 1,
+                    "upload_bytes_per_second": 0,
+                    "download_bytes_per_second": 0,
+                    "total_upload_bytes": 0,
+                    "total_download_bytes": 0,
+                    "active_flows": [],
+                },
+                "/v1/hooks/config": {
+                    "harness_usage": {
+                        "config": {"harnesses": {"claude-code": {"enabled": False}}}
+                    }
+                },
+            }
+            body = json.dumps(routes[self.path]).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_PATCH(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert body == {
+                "setting": "harness",
+                "harness": "claude-code",
+                "enabled": True,
+            }
+            self.send_response(405)
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    runtime = root / "runtime"
+    token_file = runtime / "broker.token"
+    token_file.write_text("fixture-token")
+    startup = runtime / "startup-info.json"
+    user_home = root / "legacy-user"
+    user_home.mkdir()
+    with ThreadingHTTPServer(("127.0.0.1", 0), LegacyBroker) as server:
+        startup.write_text(
+            json.dumps(
+                {
+                    "api_addr": f"127.0.0.1:{server.server_port}",
+                    "auth_token_file": str(token_file),
+                    "pid": os.getpid(),
+                }
+            )
+        )
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with terminal(binary, {**env, "HOME": str(user_home)}) as term:
+                term.wait("Online")
+                term.key("4")
+                term.wait("claude-code")
+                term.key("jjj ")
+                term.wait("405")
+                assert not (user_home / ".claude").exists(), (
+                    "rejected edit changed Claude Code setup"
+                )
+        finally:
+            server.shutdown()
+            thread.join()
+            startup.unlink()
+            token_file.unlink()
+
+
 def verify(distribution, root):
     binaries, env, catalog = prepare(distribution, root)
     (root / "runtime-policy.toml").write_text(
@@ -106,6 +188,7 @@ def verify(distribution, root):
         [binary, "tui"], env=env, capture_output=True, stdin=subprocess.DEVNULL
     )
     assert redirected.returncode and b"interactive terminal" in redirected.stderr
+    legacy_settings(binary, root, env)
     with terminal(binary, env, terminate=True) as term:
         term.wait("Broker offline")
     with terminal(binary, env) as term:

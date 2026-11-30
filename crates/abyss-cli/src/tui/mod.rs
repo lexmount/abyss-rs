@@ -112,7 +112,8 @@ impl App {
                     return;
                 }
                 match result {
-                    Ok(Reply::Settings(rows)) => {
+                    Ok(Reply::Settings { rows, notice }) => {
+                        self.message = notice;
                         self.row = self.row.min(rows.len().saturating_sub(1));
                         self.settings = rows;
                     }
@@ -503,7 +504,10 @@ mod tests {
         let _read = inbox.recv().unwrap();
         app.row = 2;
         let rows = vec![(Setting::Capture, Toggle::On)].into_boxed_slice();
-        app.update(Update::Reply(Ok(Reply::Settings(rows))), &actions);
+        app.update(
+            Update::Reply(Ok(Reply::Settings { rows, notice: None })),
+            &actions,
+        );
         app.activate(&actions);
         assert!(matches!(
             inbox.try_recv(),
@@ -523,7 +527,13 @@ mod tests {
         app.update(sample(42), &actions);
         assert!(inbox.try_recv().is_err());
         let stale = vec![(Setting::Capture, Toggle::On)].into_boxed_slice();
-        app.update(Update::Reply(Ok(Reply::Settings(stale))), &actions);
+        app.update(
+            Update::Reply(Ok(Reply::Settings {
+                rows: stale,
+                notice: None,
+            })),
+            &actions,
+        );
         assert!(app.settings.is_empty());
         assert!(matches!(inbox.try_recv(), Ok((42, Action::Settings))));
     }

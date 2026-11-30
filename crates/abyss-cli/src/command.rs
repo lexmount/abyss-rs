@@ -291,7 +291,6 @@ impl ConfigCommandRunner {
                     HarnessCommand::Enable(args) => (parse_harness(&args.harness, &hooks)?, true),
                     HarnessCommand::Disable(args) => (parse_harness(&args.harness, &hooks)?, false),
                 };
-                let claude_code_configuration = Self::configure_harness(&harness, enabled)?;
                 Self::update_capture(
                     &broker,
                     CaptureChange::Harness {
@@ -304,7 +303,13 @@ impl ConfigCommandRunner {
                     harness,
                     if enabled { "enabled" } else { "disabled" }
                 );
-                if let Some(configuration) = claude_code_configuration {
+                if let Some(configuration) =
+                    Self::configure_harness(&harness, enabled).map_err(|error| {
+                        CliError::InvalidConfiguration(format!(
+                            "Capture saved. Local setup failed: {error}"
+                        ))
+                    })?
+                {
                     println!(
                         "Claude Code environment configured in {} (CA bundle: {}).",
                         configuration.settings_path().display(),

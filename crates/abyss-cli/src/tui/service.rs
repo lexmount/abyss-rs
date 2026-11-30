@@ -61,7 +61,10 @@ pub(super) enum Action {
 pub(super) enum Reply {
     Routes(Routes),
     Models(Box<[Model]>),
-    Settings(Box<[(Setting, Toggle)]>),
+    Settings {
+        rows: Box<[(Setting, Toggle)]>,
+        notice: Option<String>,
+    },
 }
 
 impl Action {
@@ -106,13 +109,18 @@ impl Action {
             }
             Self::Settings => {
                 let broker = endpoint.owned_explicit_client()?;
-                Ok(Reply::Settings(Setting::rows(&broker.hooks_config()?)))
+                Ok(Reply::Settings {
+                    rows: Setting::rows(&broker.hooks_config()?),
+                    notice: None,
+                })
             }
             Self::Set(setting, enabled) => {
                 let broker = endpoint.owned_explicit_client()?;
-                Ok(Reply::Settings(Setting::rows(
-                    &setting.apply(&broker, enabled)?,
-                )))
+                let (committed, notice) = setting.apply(&broker, enabled)?;
+                Ok(Reply::Settings {
+                    rows: Setting::rows(&committed),
+                    notice,
+                })
             }
         }
     }

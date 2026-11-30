@@ -101,19 +101,24 @@ impl Setting {
         &self,
         broker: &BrokerClient,
         enabled: bool,
-    ) -> Result<HooksConfig, CliError> {
+    ) -> Result<(HooksConfig, Option<String>), CliError> {
         let change = match self {
             Self::Capture => CaptureChange::Capture { enabled },
             Self::Context => CaptureChange::Context { enabled },
-            Self::Harness(id) => {
-                ConfigCommandRunner::configure_harness(id, enabled)?;
-                CaptureChange::Harness {
-                    harness: id.clone(),
-                    enabled,
-                }
-            }
+            Self::Harness(id) => CaptureChange::Harness {
+                harness: id.clone(),
+                enabled,
+            },
         };
-        broker.patch_hooks_config(&change)
+        let committed = broker.patch_hooks_config(&change)?;
+        // Local setup may write trust settings. Only perform it after the broker accepts the edit.
+        let notice = match self {
+            Self::Harness(id) => ConfigCommandRunner::configure_harness(id, enabled)
+                .err()
+                .map(|error| format!("Capture saved. Local setup failed: {error}")),
+            _ => None,
+        };
+        Ok((committed, notice))
     }
 }
 
