@@ -497,7 +497,7 @@ mod tests {
         let mut app = App::default();
         app.update(sample(41), &actions);
         app.sample.as_mut().unwrap().received -= Duration::from_secs(6);
-        app.key(KeyEvent::from(KeyCode::Char('4')), true, &actions);
+        app.key(KeyEvent::from(KeyCode::Char('3')), true, &actions);
         assert!(inbox.try_recv().is_err());
         app.update(sample(41), &actions);
         assert!(matches!(inbox.try_recv(), Ok((41, Action::Settings))));
