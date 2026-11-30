@@ -35,11 +35,14 @@ impl Sample {
         matches!(self.status.lifecycle, ProxyLifecycle::Running).then_some(self.status.process_id)
     }
 
-    fn read(paths: &CliPaths) -> Result<Option<Self>, CliError> {
+    fn read(
+        paths: &CliPaths,
+        transport: &reqwest::blocking::Client,
+    ) -> Result<Option<Self>, CliError> {
         let Some(endpoint) = BrokerEndpoint::discover(paths)? else {
             return Ok(None);
         };
-        let (broker, status) = endpoint.observe()?;
+        let (broker, status) = endpoint.observe(transport)?;
         let traffic = broker.traffic()?;
         Ok(Some(Self {
             status,
@@ -131,7 +134,7 @@ pub(super) struct Service {
 }
 
 impl Service {
-    pub(super) fn start(paths: CliPaths) -> Self {
+    pub(super) fn start(paths: CliPaths, transport: reqwest::blocking::Client) -> Self {
         let (updates, inbox) = mpsc::sync_channel(2);
         let (stop, shutdown) = mpsc::channel();
         let (actions, commands) = mpsc::channel::<(u32, Action)>();
@@ -140,7 +143,7 @@ impl Service {
         thread::spawn(move || {
             loop {
                 if sample_updates
-                    .send(Update::Sample(Sample::read(&sample_paths)))
+                    .send(Update::Sample(Sample::read(&sample_paths, &transport)))
                     .is_err()
                     || !matches!(
                         shutdown.recv_timeout(Duration::from_secs(1)),

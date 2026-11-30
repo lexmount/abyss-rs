@@ -175,27 +175,33 @@ impl BrokerEndpoint {
 
     /// Verifies public identity fields and builds the authenticated client.
     pub(crate) fn owned_explicit_client(&self) -> Result<BrokerClient, CliError> {
-        self.connect(false).map(|(client, _status)| client)
+        self.connect(self.public_client()?, false)
+            .map(|(client, _status)| client)
     }
 
     /// A stopped ingress has no active mode. The dashboard still reads its
     /// authenticated traffic snapshot after verifying the process identity.
-    pub(crate) fn observe(&self) -> Result<(BrokerClient, ProxyStatusResponse), CliError> {
-        self.connect(true)
+    pub(crate) fn observe(
+        &self,
+        transport: &reqwest::blocking::Client,
+    ) -> Result<(BrokerClient, ProxyStatusResponse), CliError> {
+        self.connect(BrokerClient::new(transport.clone(), self.api_addr), true)
     }
 
     fn connect(
         &self,
+        public: BrokerClient,
         allow_stopped: bool,
     ) -> Result<(BrokerClient, ProxyStatusResponse), CliError> {
-        let public = self.public_client()?;
         let status = public.proxy_status().map_err(|error| {
             self.identity_error(&format!("broker status could not be read: {error}"))
         })?;
         self.verify_status(&status, allow_stopped)?;
-        let broker = self.authenticated_client().map_err(|error| {
-            self.identity_error(&format!("the broker token could not be loaded: {error}"))
-        })?;
+        let broker = public
+            .with_token_file(&self.auth_token_file)
+            .map_err(|error| {
+                self.identity_error(&format!("the broker token could not be loaded: {error}"))
+            })?;
         Ok((broker, status))
     }
 

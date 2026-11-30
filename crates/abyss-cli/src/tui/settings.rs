@@ -124,7 +124,9 @@ mod tests {
     #[test]
     fn context_toggle_includes_independent_categories_and_harness_overrides() {
         let mut hooks = HooksConfig::default();
-        CaptureChange::Context { enabled: false }.apply(&mut hooks);
+        CaptureChange::Context { enabled: false }
+            .apply(&mut hooks)
+            .unwrap();
         assert!(Toggle::context(&hooks.harness_usage.config).enable_on_toggle());
         let policy = &mut hooks.harness_usage.config;
         let mut content = policy.content.clone();
@@ -136,9 +138,13 @@ mod tests {
             .content = Some(content);
         assert_eq!(Toggle::context(policy).label(), "Mixed");
         assert!(!Toggle::context(policy).enable_on_toggle());
-        CaptureChange::Context { enabled: false }.apply(&mut hooks);
+        CaptureChange::Context { enabled: false }
+            .apply(&mut hooks)
+            .unwrap();
         assert_eq!(Toggle::context(&hooks.harness_usage.config).label(), "Off");
-        CaptureChange::Context { enabled: true }.apply(&mut hooks);
+        CaptureChange::Context { enabled: true }
+            .apply(&mut hooks)
+            .unwrap();
         assert_eq!(Toggle::context(&hooks.harness_usage.config).label(), "On");
     }
 }

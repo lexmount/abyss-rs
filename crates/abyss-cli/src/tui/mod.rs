@@ -112,7 +112,10 @@ impl App {
                     return;
                 }
                 match result {
-                    Ok(Reply::Settings(rows)) => self.settings = rows,
+                    Ok(Reply::Settings(rows)) => {
+                        self.row = self.row.min(rows.len().saturating_sub(1));
+                        self.settings = rows;
+                    }
                     Ok(Reply::Routes(routes)) => {
                         if pending.write {
                             self.input = None;
@@ -367,9 +370,10 @@ pub fn run() -> Result<(), CliError> {
         ));
     }
     let paths = CliPaths::from_env()?;
+    let transport = crate::broker::BrokerClient::transport()?;
     let mut signals = Signals::new([SIGTERM, SIGHUP, SIGINT])?;
     let mut terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;
-    let service = Service::start(paths);
+    let service = Service::start(paths, transport);
     let mut app = App::default();
     let result = event_loop(&mut terminal, &service, &mut app, &mut signals);
     let restored = ratatui::try_restore();
@@ -486,6 +490,25 @@ mod tests {
         assert!(inbox.try_recv().is_err());
         app.update(sample(41), &actions);
         assert!(matches!(inbox.try_recv(), Ok((41, Action::Settings))));
+    }
+
+    #[test]
+    fn refreshing_a_shorter_settings_list_keeps_the_highlight_actionable() {
+        let (actions, inbox) = mpsc::channel();
+        let mut app = App {
+            page: Page::Settings,
+            ..App::default()
+        };
+        app.update(sample(41), &actions);
+        let _read = inbox.recv().unwrap();
+        app.row = 2;
+        let rows = vec![(Setting::Capture, Toggle::On)].into_boxed_slice();
+        app.update(Update::Reply(Ok(Reply::Settings(rows))), &actions);
+        app.activate(&actions);
+        assert!(matches!(
+            inbox.try_recv(),
+            Ok((41, Action::Set(Setting::Capture, false)))
+        ));
     }
 
     #[test]

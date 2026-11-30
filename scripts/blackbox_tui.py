@@ -15,6 +15,7 @@ import subprocess
 import termios
 from tempfile import TemporaryDirectory
 from time import monotonic
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pyte
@@ -137,6 +138,20 @@ def verify(distribution, root):
                     Request(url, headers={"Authorization": auth}), timeout=3
                 ) as response:
                     return json.load(response)["harness_usage"]
+
+            original_policy = read_policy()
+            missing = Request(
+                url,
+                method="PATCH",
+                data=b'{"setting":"harness","harness":"removed-agent","enabled":true}',
+                headers={"Authorization": auth, "Content-Type": "application/json"},
+            )
+            try:
+                with urlopen(missing, timeout=3):
+                    raise AssertionError("a removed custom harness was recreated")
+            except HTTPError as error:
+                assert error.code == 400
+            assert read_policy() == original_policy
 
             term.key("j ")
             term.wait("Off")

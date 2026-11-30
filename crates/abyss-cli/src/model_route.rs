@@ -89,16 +89,20 @@ impl Worker {
             .truncate(false)
             .write(true)
             .open(worker.profile.with_extension("start.lock"))?;
+        let mut contended = false;
         loop {
-            match lock.try_lock() {
+            let acquired = lock.try_lock();
+            // A competing launcher may release the lock while the UI is quitting.
+            if contended && !active() {
+                return Err(CliError::InvalidConfiguration(
+                    "Routing request cancelled before startup.".into(),
+                ));
+            }
+            match acquired {
                 Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) if active() => {
-                    std::thread::sleep(Duration::from_millis(40));
-                }
                 Err(std::fs::TryLockError::WouldBlock) => {
-                    return Err(CliError::InvalidConfiguration(
-                        "Routing request cancelled before startup.".into(),
-                    ));
+                    contended = true;
+                    std::thread::sleep(Duration::from_millis(40));
                 }
                 Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
             }

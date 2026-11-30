@@ -340,7 +340,9 @@ impl ConfigCommandRunner {
                 ..
             }) => {
                 let mut current = broker.hooks_config()?;
-                change.apply(&mut current);
+                change
+                    .apply(&mut current)
+                    .map_err(CliError::InvalidConfiguration)?;
                 broker.set_hooks_config(&current)?;
                 Ok(())
             }
@@ -740,7 +742,9 @@ mod tests {
         .expect("mixed content overrides should parse");
 
         for enabled in [false, true, false] {
-            CaptureChange::Context { enabled }.apply(&mut hooks);
+            CaptureChange::Context { enabled }
+                .apply(&mut hooks)
+                .unwrap();
 
             let config = &hooks.harness_usage.config;
             for harness in [

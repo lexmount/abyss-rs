@@ -189,6 +189,10 @@ pub struct BrokerClient {
 impl BrokerClient {
     /// Creates a client for a typed loopback endpoint and token file.
     pub fn from_addr_and_token(api_addr: SocketAddr, token_file: &Path) -> Result<Self, CliError> {
+        Self::from_addr(api_addr)?.with_token_file(token_file)
+    }
+
+    fn with_token_file(mut self, token_file: &Path) -> Result<Self, CliError> {
         let token = fs::read_to_string(token_file)
             .map_err(|source| CliError::filesystem("read broker token", token_file, source))?
             .trim()
@@ -198,12 +202,13 @@ impl BrokerClient {
                 "broker token file is empty".to_owned(),
             ));
         }
-        Self::new(api_addr, Some(token))
+        self.token = Some(token);
+        Ok(self)
     }
 
     /// Creates a client for a typed public loopback endpoint.
     pub fn from_addr(api_addr: SocketAddr) -> Result<Self, CliError> {
-        Self::new(api_addr, None)
+        Ok(Self::new(Self::transport()?, api_addr))
     }
 
     /// Returns the current broker proxy status.
@@ -309,18 +314,20 @@ impl BrokerClient {
         Ok(address)
     }
 
-    fn new(address: SocketAddr, token: Option<String>) -> Result<Self, CliError> {
-        // Requests attach the current endpoint and token individually. All local
-        // broker connections can share the transport and its blocking runtime.
-        static TRANSPORT: once_cell::sync::OnceCell<Client> = once_cell::sync::OnceCell::new();
-        let transport = TRANSPORT
-            .get_or_try_init(|| Client::builder().no_proxy().build())
-            .map_err(CliError::BrokerRequest)?;
-        Ok(Self {
-            client: transport.clone(),
+    /// Creates the loopback-only HTTP transport. A polling service owns one for its lifetime.
+    pub(crate) fn transport() -> Result<Client, CliError> {
+        Client::builder()
+            .no_proxy()
+            .build()
+            .map_err(CliError::BrokerRequest)
+    }
+
+    fn new(client: Client, address: SocketAddr) -> Self {
+        Self {
+            client,
             base_url: format!("http://{address}"),
-            token,
-        })
+            token: None,
+        }
     }
 
     fn request_json<T>(

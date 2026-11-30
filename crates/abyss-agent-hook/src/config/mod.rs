@@ -38,12 +38,29 @@ pub enum CaptureChange {
 
 impl CaptureChange {
     /// Edits only the requested setting, preserving other operators' changes.
-    pub fn apply(self, hooks: &mut HooksConfig) {
+    ///
+    /// # Errors
+    ///
+    /// A removed custom harness must be reconfigured with matchers before it can be enabled.
+    pub fn apply(self, hooks: &mut HooksConfig) -> Result<(), String> {
         let usage = &mut hooks.harness_usage;
         match self {
             Self::Capture { enabled } => usage.enabled = enabled,
             Self::Harness { harness, enabled } => {
-                usage.config.harnesses.entry(harness).or_default().enabled = Some(enabled);
+                use std::collections::btree_map::Entry;
+                let entry = match usage.config.harnesses.entry(harness) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) if entry.key().is_reserved() => {
+                        entry.insert(HarnessConfig::default())
+                    }
+                    Entry::Vacant(entry) => {
+                        return Err(format!(
+                            "Unknown custom harness `{}`. Refresh the capture settings.",
+                            entry.key()
+                        ));
+                    }
+                };
+                entry.enabled = Some(enabled);
             }
             Self::Context { enabled } => {
                 let content = HarnessUsageContentConfig {
@@ -63,6 +80,7 @@ impl CaptureChange {
                 usage.config.content = content;
             }
         }
+        Ok(())
     }
 }
 

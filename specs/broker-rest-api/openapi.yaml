@@ -149,6 +149,8 @@ paths:
                 $ref: "#/components/schemas/HooksConfig"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "422":
           description: Invalid capture setting.
   /v1/support/logs/broker:
