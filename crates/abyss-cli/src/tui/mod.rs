@@ -195,7 +195,7 @@ impl App {
         let action = match self.page {
             Page::Routes => Action::Routes(ModelRouteCommand::State),
             Page::Settings => Action::Settings,
-            _ => return,
+            Page::Home => return,
         };
         if self.control_pid().is_some() {
             self.submit(action, actions);
@@ -249,7 +249,7 @@ impl App {
                     self.submit(Action::Routes(command), actions);
                 }
             }
-            _ => {}
+            Page::Home => {}
         }
     }
 
