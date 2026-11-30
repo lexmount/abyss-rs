@@ -53,7 +53,7 @@ class Terminal:
 
 
 @contextmanager
-def terminal(binary, env):
+def terminal(binary, env, *, terminate=False):
     master, slave = pty.openpty()
     term = Terminal(master)
     term.resize(100, 28)
@@ -68,7 +68,10 @@ def terminal(binary, env):
         ) as child:
             try:
                 yield term
-                term.key("q")
+                if terminate:
+                    child.terminate()
+                else:
+                    term.key("q")
                 deadline = monotonic() + 5
                 while child.poll() is None and monotonic() < deadline:
                     term.read()
@@ -94,6 +97,8 @@ def verify(distribution, root):
         [binary, "tui"], env=env, capture_output=True, stdin=subprocess.DEVNULL
     )
     assert redirected.returncode and b"interactive terminal" in redirected.stderr
+    with terminal(binary, env, terminate=True) as term:
+        term.wait("Broker offline")
     with terminal(binary, env) as term:
         term.wait("Broker offline")
         term.key("3")
@@ -194,9 +199,17 @@ def verify(distribution, root):
             term.wait("Original model")
             term.key("1")
             term.wait("Observed agents")
+            # Hold the worker startup lock so the route-state read cannot finish.
+            # Quitting this second TUI must return the shell while it is held.
+            with (root / "runtime/model-route.start.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with terminal(binary, env) as reading:
+                    reading.wait("Online")
+                    reading.key("3")
+                    reading.wait("Working")
     print(
         "PASS interactive terminal, offline/reconnect, live traffic, resize, hidden controls, mixed capture update, "
-        "catalog import, offline draft retention, model selection, disable, terminal restoration"
+        "catalog import, offline draft retention, model selection, disable, SIGTERM restoration, quit during read"
     )
 
 

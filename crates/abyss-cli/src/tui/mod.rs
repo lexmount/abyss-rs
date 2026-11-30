@@ -13,6 +13,10 @@ use std::{
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::DefaultTerminal;
+use signal_hook::{
+    consts::{SIGHUP, SIGINT, SIGTERM},
+    iterator::Signals,
+};
 
 use crate::{
     broker::ProxyLifecycle, error::CliError, model_route::ModelRouteCommand, paths::CliPaths,
@@ -48,6 +52,11 @@ enum Input {
     Model(String),
 }
 
+struct Pending {
+    generation: u64,
+    write: bool,
+}
+
 #[derive(Default)]
 struct App {
     page: Page,
@@ -58,7 +67,8 @@ struct App {
     settings: Box<[(Setting, Toggle)]>,
     row: usize,
     generation: u64,
-    pending: Option<u64>,
+    pending: Option<Pending>,
+    refresh_deferred: bool,
     message: Option<String>,
     input: Option<Input>,
 }
@@ -67,9 +77,9 @@ impl App {
     fn update(&mut self, update: Update, actions: &ActionSender) {
         match update {
             Update::Sample(result) => {
-                let previous_pid = self.sample.as_ref().map(|s| s.status.process_id);
+                let previous_pid = self.sample.as_ref().and_then(Sample::control_pid);
                 self.sample(result);
-                let pid = self.sample.as_ref().map(|s| s.status.process_id);
+                let pid = self.control_pid();
                 if pid != previous_pid {
                     self.generation = self.generation.wrapping_add(1);
                     self.message = None;
@@ -80,21 +90,32 @@ impl App {
                         self.message = Some("Broker changed. Select the model route again.".into());
                     }
                     self.row = 0;
-                    if pid.is_some() && self.pending.is_none() {
-                        self.refresh(actions);
-                    }
+                    self.refresh_deferred = true;
+                }
+                if self.refresh_deferred && pid.is_some() && self.pending.is_none() {
+                    self.refresh(actions);
                 }
             }
             Update::Reply(result) => {
                 // At most one command is in flight. Its generation identifies the
                 // broker whose data the user saw when issuing it.
-                if self.pending.take() != Some(self.generation) {
+                let Some(pending) = self.pending.take() else {
+                    return;
+                };
+                if pending.generation != self.generation {
                     self.refresh(actions);
+                    if pending.write && self.input.is_some() {
+                        self.message =
+                            Some("Broker changed. Verify the import before retrying.".into());
+                    }
                     return;
                 }
                 match result {
                     Ok(Reply::Settings(rows)) => self.settings = rows,
                     Ok(Reply::Routes(routes)) => {
+                        if pending.write {
+                            self.input = None;
+                        }
                         self.routes.load(routes);
                         self.row = 0;
                     }
@@ -142,6 +163,14 @@ impl App {
             .filter(|s| s.received.elapsed() < Duration::from_secs(5))
     }
 
+    fn control_pid(&self) -> Option<u32> {
+        self.live().and_then(Sample::control_pid)
+    }
+
+    fn write_pending(&self) -> bool {
+        self.pending.as_ref().is_some_and(|pending| pending.write)
+    }
+
     fn status(&self) -> &'static str {
         if let Some(s) = self.live() {
             return match s.status.lifecycle {
@@ -159,25 +188,32 @@ impl App {
     }
 
     fn refresh(&mut self, actions: &ActionSender) {
+        self.refresh_deferred = false;
         let action = match self.page {
             Page::Routes => Action::Routes(ModelRouteCommand::State),
             Page::Settings => Action::Settings,
             _ => return,
         };
-        self.submit(action, actions);
+        if self.control_pid().is_some() {
+            self.submit(action, actions);
+        } else {
+            self.refresh_deferred = true;
+        }
     }
 
-    fn submit(&mut self, action: Action, actions: &ActionSender) -> bool {
-        let Some(pid) = self.live().map(|sample| sample.status.process_id) else {
-            return false;
+    fn submit(&mut self, action: Action, actions: &ActionSender) {
+        let Some(pid) = self.control_pid() else {
+            return;
         };
+        let write = action.is_write();
         self.message = None;
         if actions.send((pid, action)).is_ok() {
-            self.pending = Some(self.generation);
-            true
+            self.pending = Some(Pending {
+                generation: self.generation,
+                write,
+            });
         } else {
             self.message = Some("Control worker unavailable".into());
-            false
         }
     }
 
@@ -215,6 +251,9 @@ impl App {
     }
 
     fn edit(&mut self, key: KeyCode, actions: &ActionSender) {
+        if self.write_pending() {
+            return;
+        }
         if key == KeyCode::Esc {
             self.input = None;
             return;
@@ -235,10 +274,8 @@ impl App {
                     }),
                     Input::Model(model) => self.routes.picker.selection(model.clone()),
                 };
-                if let Some(command) = command
-                    && self.submit(Action::Routes(command), actions)
-                {
-                    self.input = None;
+                if let Some(command) = command {
+                    self.submit(Action::Routes(command), actions);
                 }
             }
             _ => {}
@@ -278,7 +315,7 @@ impl App {
             self.refresh(actions);
             return true;
         }
-        if self.live().is_none() {
+        if matches!(self.page, Page::Routes | Page::Settings) && self.control_pid().is_none() {
             return true;
         }
         match key.code {
@@ -324,22 +361,28 @@ pub fn run() -> Result<(), CliError> {
         ));
     }
     let paths = CliPaths::from_env()?;
+    let mut signals = Signals::new([SIGTERM, SIGHUP, SIGINT])?;
     let mut terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;
     let service = Service::start(paths);
-    let result = event_loop(&mut terminal, &service);
+    let mut app = App::default();
+    let result = event_loop(&mut terminal, &service, &mut app, &mut signals);
     let restored = ratatui::try_restore();
-    service.finish();
+    service.finish(app.write_pending());
     result?;
     Ok(restored?)
 }
 
-fn event_loop(terminal: &mut DefaultTerminal, service: &Service) -> io::Result<()> {
-    let mut app = App::default();
-    loop {
+fn event_loop(
+    terminal: &mut DefaultTerminal,
+    service: &Service,
+    app: &mut App,
+    signals: &mut Signals,
+) -> io::Result<()> {
+    while signals.pending().next().is_none() {
         for update in service.updates.try_iter() {
             app.update(update, &service.actions);
         }
-        let area = terminal.draw(|frame| view::draw(frame, &app))?.area;
+        let area = terminal.draw(|frame| view::draw(frame, app))?.area;
         if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
             && !app.key(key, view::controls_visible(area), &service.actions)
@@ -347,6 +390,7 @@ fn event_loop(terminal: &mut DefaultTerminal, service: &Service) -> io::Result<(
             return Ok(());
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -393,11 +437,45 @@ mod tests {
         assert!(inbox.try_recv().is_err());
         app.update(sample(41), &actions);
         app.edit(KeyCode::Enter, &actions);
-        assert!(app.input.is_none());
+        assert!(app.write_pending());
         assert!(matches!(
             inbox.try_recv(),
             Ok((41, Action::Routes(ModelRouteCommand::ImportFile { file }))) if file.to_str() == Some("catalog.json")
         ));
+        // The broker goes away after dispatch but before the worker replies.
+        app.update(Update::Sample(Ok(None)), &actions);
+        app.update(
+            Update::Reply(Err(CliError::InvalidConfiguration("offline".into()))),
+            &actions,
+        );
+        app.update(sample(42), &actions);
+        assert!(matches!(
+            inbox.try_recv(),
+            Ok((42, Action::Routes(ModelRouteCommand::State)))
+        ));
+        app.update(
+            Update::Reply(Ok(Reply::Routes(routes::Routes::default()))),
+            &actions,
+        );
+        assert!(matches!(&app.input, Some(Input::Catalog(path)) if path == "catalog.json"));
+        app.edit(KeyCode::Enter, &actions);
+        app.update(
+            Update::Reply(Ok(Reply::Routes(routes::Routes::default()))),
+            &actions,
+        );
+        assert!(app.input.is_none());
+    }
+
+    #[test]
+    fn stale_page_load_is_retried_on_the_next_fresh_sample() {
+        let (actions, inbox) = mpsc::channel();
+        let mut app = App::default();
+        app.update(sample(41), &actions);
+        app.sample.as_mut().unwrap().received -= Duration::from_secs(6);
+        app.key(KeyEvent::from(KeyCode::Char('4')), true, &actions);
+        assert!(inbox.try_recv().is_err());
+        app.update(sample(41), &actions);
+        assert!(matches!(inbox.try_recv(), Ok((41, Action::Settings))));
     }
 
     #[test]

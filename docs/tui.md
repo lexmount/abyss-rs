@@ -10,7 +10,9 @@ Explicit HTTP proxy flows can lack source process metadata. The broker already i
 
 Terminal input and drawing run on the foreground thread. A background sampler reads the live broker. A separate command worker handles settings and model discovery, which can involve provider I/O. Imported catalog credentials stay inside the existing worker and import boundary. Browsing an empty catalog leaves the routing worker stopped. The UI uses the same commands as the noninteractive CLI for catalog import, selection and disable. A broker change invalidates in-flight replies and reloads the visible control page. Settings displays mixed context retention across the default policy and harness overrides as `Mixed`. Toggling it disables context retention across those scopes. Capture changes read current policy before updating a setting and use the existing broker persistence path.
 
-Route controls become available when the broker is reachable. A catalog path entered before a disconnect stays in the editor until the user submits or cancels it. Manual model entry belongs to the selected route and closes if its broker changes.
+Route controls become available when the explicit ingress is running. A broker with stopped ingress remains visible through its authenticated traffic snapshot. A catalog path stays in the editor until the worker confirms the import or the user cancels it. Manual model entry belongs to the selected route and closes if its broker changes. Returning to a fresh sample loads a control page opened while data was stale.
+
+Quitting or receiving a termination signal restores the terminal. Shutdown waits for any submitted write to finish. An outstanding status or model lookup can be abandoned immediately.
 
 ## Verification
 

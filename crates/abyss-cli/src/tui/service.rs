@@ -9,7 +9,7 @@ use std::{
 use abyss_sdk::broker::TrafficSnapshot;
 
 use crate::{
-    broker::{BrokerEndpoint, ProxyStatusResponse},
+    broker::{BrokerEndpoint, ProxyLifecycle, ProxyStatusResponse},
     error::CliError,
     model_route::{ModelRouteCommand, Worker},
     paths::CliPaths,
@@ -27,11 +27,15 @@ pub(super) struct Sample {
 }
 
 impl Sample {
+    pub(super) fn control_pid(&self) -> Option<u32> {
+        matches!(self.status.lifecycle, ProxyLifecycle::Running).then_some(self.status.process_id)
+    }
+
     fn read(paths: &CliPaths) -> Result<Option<Self>, CliError> {
         let Some(endpoint) = BrokerEndpoint::discover(paths)? else {
             return Ok(None);
         };
-        let (broker, status) = endpoint.connect()?;
+        let (broker, status) = endpoint.observe()?;
         let traffic = broker.traffic()?;
         Ok(Some(Self {
             status,
@@ -54,6 +58,14 @@ pub(super) enum Reply {
 }
 
 impl Action {
+    pub(super) const fn is_write(&self) -> bool {
+        !matches!(
+            self,
+            Self::Settings
+                | Self::Routes(ModelRouteCommand::State | ModelRouteCommand::Models { .. })
+        )
+    }
+
     fn run(self, paths: &CliPaths, expected_pid: u32) -> Result<Reply, CliError> {
         let endpoint = BrokerEndpoint::discover(paths)?.ok_or_else(|| {
             CliError::InvalidConfiguration("Broker offline. Run abyss proxy start.".into())
@@ -78,11 +90,11 @@ impl Action {
                 }
             }
             Self::Settings => {
-                let (broker, _) = endpoint.connect()?;
+                let broker = endpoint.owned_explicit_client()?;
                 Ok(Reply::Settings(Setting::rows(&broker.hooks_config()?)))
             }
             Self::Set(setting, enabled) => {
-                let (broker, _) = endpoint.connect()?;
+                let broker = endpoint.owned_explicit_client()?;
                 Ok(Reply::Settings(Setting::rows(
                     &setting.apply(&broker, enabled)?,
                 )))
@@ -145,10 +157,12 @@ impl Service {
     }
 
     /// Finish any explicitly requested write before the process exits.
-    pub(super) fn finish(self) {
+    pub(super) fn finish(self, write_pending: bool) {
         drop(self.stop);
         drop(self.actions);
         drop(self.updates);
-        drop(self.control.join());
+        if write_pending {
+            drop(self.control.join());
+        }
     }
 }

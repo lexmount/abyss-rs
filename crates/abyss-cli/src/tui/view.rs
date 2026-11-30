@@ -115,10 +115,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
         );
     }
     let hints = match (app.page, &app.routes.picker, &app.input) {
-        (_, _, Some(_)) if app.live().is_none() || app.pending.is_some() => "Esc cancel",
+        (_, _, Some(_)) if app.write_pending() => "Saving…   Ctrl+C quit",
+        (_, _, Some(_)) if app.control_pid().is_none() || app.pending.is_some() => "Esc cancel",
         (_, _, Some(_)) => "Enter save   Esc cancel",
         _ if app.pending.is_some() => "Working…   q quit",
-        _ if app.live().is_none() => "Tab page   q quit",
+        (Page::Routes | Page::Settings, _, _) if app.control_pid().is_none() => "Tab page   q quit",
         (Page::Settings, _, _) => "Tab page   ↑↓ select   Space toggle   r refresh   q quit",
         (Page::Routes, Picker::Model { .. }, _) => "Enter apply   m type model   Esc back   q quit",
         (Page::Routes, Picker::Harness, _) => {
@@ -345,7 +346,7 @@ fn routes(frame: &mut Frame<'_>, area: Rect, app: &App) {
         );
         return;
     }
-    let empty = if app.live().is_none() {
+    let empty = if app.control_pid().is_none() {
         "Routes unavailable"
     } else if app.pending.is_some() {
         "Loading…"
