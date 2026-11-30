@@ -76,7 +76,7 @@ impl Picker {
         }
     }
 
-    pub(super) fn rows(&self, routes: &Routes) -> Vec<String> {
+    fn labels(&self, routes: &Routes) -> Box<[String]> {
         match self {
             Self::Harness => routes
                 .catalog
@@ -190,6 +190,41 @@ impl Picker {
     }
 }
 
+/// The catalog and its current list of display labels change together when
+/// the user navigates. An idle frame can borrow the visible rows directly.
+#[derive(Default)]
+pub(super) struct RouteMenu {
+    catalog: Routes,
+    pub picker: Picker,
+    pub rows: Box<[String]>,
+}
+
+impl RouteMenu {
+    pub fn load(&mut self, routes: Routes) {
+        self.catalog = routes;
+        self.picker = Picker::Harness;
+        self.rows = self.picker.labels(&self.catalog);
+    }
+
+    pub fn models(&mut self, items: Box<[Model]>) {
+        if let Picker::Model { models, .. } = &mut self.picker {
+            *models = items;
+            self.rows = self.picker.labels(&self.catalog);
+        }
+    }
+
+    pub fn choose(&mut self, index: usize) -> Option<ModelRouteCommand> {
+        let command = self.picker.choose(&self.catalog, index);
+        self.rows = self.picker.labels(&self.catalog);
+        command
+    }
+
+    pub fn back(&mut self) {
+        self.picker.back();
+        self.rows = self.picker.labels(&self.catalog);
+    }
+}
+
 impl Routes {
     fn credentials<'a>(&'a self, provider: &str) -> impl Iterator<Item = &'a String> {
         self.catalog
@@ -220,7 +255,7 @@ mod tests {
             Some(ModelRouteCommand::Disable { .. })
         ));
         assert!(picker.choose(&routes, 1).is_none());
-        assert_eq!(picker.rows(&routes), ["team"]);
+        assert_eq!(&*picker.labels(&routes), &["team"]);
         assert!(matches!(
             picker.choose(&routes, 0),
             Some(ModelRouteCommand::Models { .. })
@@ -229,6 +264,6 @@ mod tests {
             matches!(picker.selection("private-model".into()),Some(ModelRouteCommand::Select { harness,provider,credential,model }) if (harness.as_str(),provider.as_str(),credential.as_str(),model.as_str())==("codex","local","team","private-model"))
         );
         picker.back();
-        assert_eq!(picker.rows(&routes), ["team"]);
+        assert_eq!(&*picker.labels(&routes), &["team"]);
     }
 }

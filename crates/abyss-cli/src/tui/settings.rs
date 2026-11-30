@@ -1,6 +1,6 @@
 //! Editable capture settings projected from the current broker policy.
 
-use abyss_agent_hook::{BuiltInHarness, HarnessId, HooksConfig};
+use abyss_agent_hook::{BuiltInHarness, HarnessId, HarnessUsageConfig, HooksConfig};
 use std::collections::BTreeSet;
 
 use crate::{broker::BrokerClient, command::ConfigCommandRunner, error::CliError};
@@ -12,8 +12,51 @@ pub(super) enum Setting {
     Harness(HarnessId),
 }
 
+/// A context toggle represents several independently configurable retention rules.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Toggle {
+    On,
+    Off,
+    Mixed,
+}
+
+impl From<bool> for Toggle {
+    fn from(enabled: bool) -> Self {
+        if enabled { Self::On } else { Self::Off }
+    }
+}
+
+impl Toggle {
+    fn context(config: &HarnessUsageConfig) -> Self {
+        let first = config.content.conversation_text;
+        let policies = std::iter::once(&config.content)
+            .chain(config.harnesses.values().filter_map(|h| h.content.as_ref()));
+        if policies
+            .flat_map(|p| [p.conversation_text, p.tool_calls, p.images])
+            .all(|v| v == first)
+        {
+            first.into()
+        } else {
+            Self::Mixed
+        }
+    }
+
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::On => "On",
+            Self::Off => "Off",
+            Self::Mixed => "Mixed",
+        }
+    }
+
+    /// One activation disables context capture when any scope currently retains it.
+    pub(super) const fn enable_on_toggle(self) -> bool {
+        matches!(self, Self::Off)
+    }
+}
+
 impl Setting {
-    pub(super) fn rows(hooks: &HooksConfig) -> Box<[(Self, bool)]> {
+    pub(super) fn rows(hooks: &HooksConfig) -> Box<[(Self, Toggle)]> {
         use BuiltInHarness::{
             ChatGpt, ClaudeCode, ClaudeDesktop, Codex, Cursor, DeepSeekHarness, Hermes, OpenCode,
             WorkBuddy,
@@ -35,13 +78,13 @@ impl Setting {
         .chain(usage.config.harnesses.keys().cloned())
         .collect();
         [
-            (Self::Capture, usage.enabled),
-            (Self::Context, usage.config.content.conversation_text),
+            (Self::Capture, usage.enabled.into()),
+            (Self::Context, Toggle::context(&usage.config)),
         ]
         .into_iter()
         .chain(ids.into_iter().map(|id| {
             let enabled = usage.config.enabled_for_harness(id.as_str());
-            (Self::Harness(id), enabled)
+            (Self::Harness(id), enabled.into())
         }))
         .collect()
     }
@@ -68,5 +111,31 @@ impl Setting {
             }
         }
         broker.set_hooks_config(&hooks)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn context_toggle_includes_independent_categories_and_harness_overrides() {
+        let mut hooks = HooksConfig::default();
+        ConfigCommandRunner::set_context_capture(&mut hooks, false);
+        assert!(Toggle::context(&hooks.harness_usage.config).enable_on_toggle());
+        let policy = &mut hooks.harness_usage.config;
+        let mut content = policy.content.clone();
+        content.tool_calls = true;
+        policy
+            .harnesses
+            .entry(BuiltInHarness::Codex.into())
+            .or_default()
+            .content = Some(content);
+        assert_eq!(Toggle::context(policy).label(), "Mixed");
+        assert!(!Toggle::context(policy).enable_on_toggle());
+        ConfigCommandRunner::set_context_capture(&mut hooks, false);
+        assert_eq!(Toggle::context(&hooks.harness_usage.config).label(), "Off");
+        ConfigCommandRunner::set_context_capture(&mut hooks, true);
+        assert_eq!(Toggle::context(&hooks.harness_usage.config).label(), "On");
     }
 }

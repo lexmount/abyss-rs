@@ -14,7 +14,7 @@ import struct
 import subprocess
 import termios
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
+from time import monotonic
 from urllib.request import Request, urlopen
 
 import pyte
@@ -69,7 +69,10 @@ def terminal(binary, env):
             try:
                 yield term
                 term.key("q")
-                assert child.wait(timeout=5) == 0
+                deadline = monotonic() + 5
+                while child.poll() is None and monotonic() < deadline:
+                    term.read()
+                assert child.wait(timeout=1) == 0
                 assert termios.tcgetattr(slave) == original, "raw mode was not restored"
             finally:
                 if child.poll() is None:
@@ -81,6 +84,11 @@ def terminal(binary, env):
 
 def verify(distribution, root):
     binaries, env, catalog = prepare(distribution, root)
+    (root / "runtime-policy.toml").write_text(
+        "schema_version = 1\n[hooks.harness_usage.config.content]\n"
+        "conversation_text = false\ntool_calls = false\nimages = false\n"
+        "[hooks.harness_usage.config.harnesses.codex.content]\nconversation_text = true\n"
+    )
     binary = binaries / "abyss"
     redirected = subprocess.run(
         [binary, "tui"], env=env, capture_output=True, stdin=subprocess.DEVNULL
@@ -99,21 +107,41 @@ def verify(distribution, root):
             term.resize(100, 28)
             term.wait("Connections")
             term.key("4")
-            term.wait("Agent capture")
-            term.key(" ")
-            term.wait("Off")
+            term.wait("Mixed")
             startup = json.loads((root / "runtime/startup-info.json").read_text())
             url = f"http://{startup['api_addr']}/v1/hooks/config"
             auth = "Bearer " + (root / "runtime/broker.token").read_text().strip()
-            for _ in range(100):
+
+            def read_policy():
                 with urlopen(
                     Request(url, headers={"Authorization": auth}), timeout=3
                 ) as response:
-                    if not json.load(response)["harness_usage"]["enabled"]:
-                        break
-                sleep(0.05)
-            else:
-                raise AssertionError("Space did not disable capture")
+                    return json.load(response)["harness_usage"]
+
+            term.key("j ")
+            term.wait("Off")
+            config = read_policy()["config"]
+            for policy in [config["content"], config["harnesses"]["codex"]["content"]]:
+                assert not any(
+                    policy[k] for k in ("conversation_text", "tool_calls", "images")
+                )
+            term.key("k")
+            term.resize(39, 10)
+            term.wait("Enlarge terminal")
+            term.key(" ")
+            # Allow the event loop to consume Space before the next resize.
+            until = monotonic() + 0.3
+            while monotonic() < until:
+                term.read()
+            assert read_policy()["enabled"], "a hidden capture control was activated"
+            term.resize(100, 28)
+            term.wait("Agent capture")
+            term.key(" ")
+            until = monotonic() + 5
+            while read_policy()["enabled"]:
+                term.read()
+                assert monotonic() < until, "Space did not disable capture"
+            term.wait("Space toggle")
             term.key("3")
             term.wait("No routes")
             assert not (root / "runtime/model-route.routes").exists(), (
@@ -145,11 +173,14 @@ def verify(distribution, root):
             assert not json.loads(
                 subprocess.check_output([binary, "model-route", "state"], env=env)
             )["selections"]
+        term.wait("Offline")
+        with running_broker(binaries, root, env):
+            term.wait("Online")
+            term.wait("Original model")
             term.key("1")
             term.wait("Observed agents")
-        term.wait("Offline")
     print(
-        "PASS interactive terminal, offline/reconnect, live traffic, resize, capture update, "
+        "PASS interactive terminal, offline/reconnect, live traffic, resize, hidden controls, mixed capture update, "
         "catalog import, model selection, disable, terminal restoration"
     )
 

@@ -17,7 +17,7 @@ use crate::{
 
 use super::{
     routes::{Model, Routes},
-    settings::Setting,
+    settings::{Setting, Toggle},
 };
 
 pub(super) struct Sample {
@@ -50,14 +50,19 @@ pub(super) enum Action {
 pub(super) enum Reply {
     Routes(Routes),
     Models(Box<[Model]>),
-    Settings(Box<[(Setting, bool)]>),
+    Settings(Box<[(Setting, Toggle)]>),
 }
 
 impl Action {
-    fn run(self, paths: &CliPaths) -> Result<Reply, CliError> {
+    fn run(self, paths: &CliPaths, expected_pid: u32) -> Result<Reply, CliError> {
         let endpoint = BrokerEndpoint::discover(paths)?.ok_or_else(|| {
             CliError::InvalidConfiguration("Broker offline. Run abyss proxy start.".into())
         })?;
+        if endpoint.pid() != expected_pid {
+            return Err(CliError::InvalidConfiguration(
+                "Broker restarted. Refreshing connection.".into(),
+            ));
+        }
         match self {
             Self::Routes(command) => {
                 endpoint.require_owned_explicit()?;
@@ -91,8 +96,10 @@ pub(super) enum Update {
     Reply(Result<Reply, CliError>),
 }
 
+pub(super) type ActionSender = Sender<(u32, Action)>;
+
 pub(super) struct Service {
-    pub actions: Sender<Action>,
+    pub actions: ActionSender,
     pub updates: Receiver<Update>,
     stop: Sender<()>,
     control: thread::JoinHandle<()>,
@@ -102,7 +109,7 @@ impl Service {
     pub(super) fn start(paths: CliPaths) -> Self {
         let (updates, inbox) = mpsc::sync_channel(2);
         let (stop, shutdown) = mpsc::channel();
-        let (actions, commands) = mpsc::channel::<Action>();
+        let (actions, commands) = mpsc::channel::<(u32, Action)>();
         let sample_updates = updates.clone();
         let sample_paths = paths.clone();
         thread::spawn(move || {
@@ -120,8 +127,11 @@ impl Service {
             }
         });
         let control = thread::spawn(move || {
-            for command in commands {
-                if updates.send(Update::Reply(command.run(&paths))).is_err() {
+            for (pid, command) in commands {
+                if updates
+                    .send(Update::Reply(command.run(&paths, pid)))
+                    .is_err()
+                {
                     break;
                 }
             }

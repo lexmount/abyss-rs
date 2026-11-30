@@ -17,9 +17,9 @@ use ratatui::DefaultTerminal;
 use crate::{
     broker::ProxyLifecycle, error::CliError, model_route::ModelRouteCommand, paths::CliPaths,
 };
-use routes::{Picker, Routes};
-use service::{Action, Reply, Sample, Service, Update};
-use settings::Setting;
+use routes::{Picker, RouteMenu};
+use service::{Action, ActionSender, Reply, Sample, Service, Update};
+use settings::{Setting, Toggle};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -54,47 +54,48 @@ struct App {
     sample: Option<Sample>,
     connection: Option<String>,
     history: VecDeque<(u64, u64)>,
-    routes: Option<Routes>,
-    picker: Picker,
-    settings: Box<[(Setting, bool)]>,
+    routes: RouteMenu,
+    settings: Box<[(Setting, Toggle)]>,
     row: usize,
-    busy: bool,
+    generation: u64,
+    pending: Option<u64>,
     message: Option<String>,
     input: Option<Input>,
 }
 
 impl App {
-    fn update(&mut self, update: Update, service: &Service) {
+    fn update(&mut self, update: Update, actions: &ActionSender) {
         match update {
             Update::Sample(result) => {
                 let previous_pid = self.sample.as_ref().map(|s| s.status.process_id);
                 self.sample(result);
                 let pid = self.sample.as_ref().map(|s| s.status.process_id);
                 if pid != previous_pid {
+                    self.generation = self.generation.wrapping_add(1);
+                    self.message = None;
                     self.settings = Box::default();
-                    self.routes = None;
-                    self.picker = Picker::Harness;
+                    self.routes = RouteMenu::default();
                     self.input = None;
                     self.row = 0;
-                    if pid.is_some() && !self.busy {
-                        self.refresh(service);
+                    if pid.is_some() && self.pending.is_none() {
+                        self.refresh(actions);
                     }
                 }
             }
             Update::Reply(result) => {
-                self.busy = false;
+                // At most one command is in flight. Its generation identifies the
+                // broker whose data the user saw when issuing it.
+                if self.pending.take() != Some(self.generation) {
+                    self.refresh(actions);
+                    return;
+                }
                 match result {
                     Ok(Reply::Settings(rows)) => self.settings = rows,
                     Ok(Reply::Routes(routes)) => {
-                        self.routes = Some(routes);
-                        self.picker = Picker::Harness;
+                        self.routes.load(routes);
                         self.row = 0;
                     }
-                    Ok(Reply::Models(items)) => {
-                        if let Picker::Model { models, .. } = &mut self.picker {
-                            *models = items;
-                        }
-                    }
+                    Ok(Reply::Models(items)) => self.routes.models(items),
                     Err(error) => self.message = Some(error.to_string()),
                 }
             }
@@ -154,18 +155,21 @@ impl App {
         }
     }
 
-    fn refresh(&mut self, service: &Service) {
+    fn refresh(&mut self, actions: &ActionSender) {
         match self.page {
-            Page::Routes => self.submit(Action::Routes(ModelRouteCommand::State), service),
-            Page::Settings => self.submit(Action::Settings, service),
+            Page::Routes => self.submit(Action::Routes(ModelRouteCommand::State), actions),
+            Page::Settings => self.submit(Action::Settings, actions),
             _ => {}
         }
     }
 
-    fn submit(&mut self, action: Action, service: &Service) {
+    fn submit(&mut self, action: Action, actions: &ActionSender) {
         self.message = None;
-        if service.actions.send(action).is_ok() {
-            self.busy = true;
+        let Some(sample) = self.live() else {
+            return;
+        };
+        if actions.send((sample.status.process_id, action)).is_ok() {
+            self.pending = Some(self.generation);
         } else {
             self.message = Some("Control worker unavailable".into());
         }
@@ -173,10 +177,7 @@ impl App {
 
     fn count(&self) -> usize {
         match self.page {
-            Page::Routes => self
-                .routes
-                .as_ref()
-                .map_or(0, |routes| self.picker.rows(routes).len()),
+            Page::Routes => self.routes.rows.len(),
             Page::Settings => self.settings.len(),
             Page::Traffic => self.live().map_or(0, |s| s.traffic.active_flows.len()),
             Page::Home => self
@@ -186,27 +187,28 @@ impl App {
         }
     }
 
-    fn activate(&mut self, service: &Service) {
+    fn activate(&mut self, actions: &ActionSender) {
         match self.page {
             Page::Settings => {
                 if let Some((setting, enabled)) = self.settings.get(self.row) {
-                    self.submit(Action::Set(setting.clone(), !enabled), service);
+                    self.submit(
+                        Action::Set(setting.clone(), enabled.enable_on_toggle()),
+                        actions,
+                    );
                 }
             }
             Page::Routes => {
-                if let Some(routes) = &self.routes {
-                    let command = self.picker.choose(routes, self.row);
-                    self.row = 0;
-                    if let Some(command) = command {
-                        self.submit(Action::Routes(command), service);
-                    }
+                let command = self.routes.choose(self.row);
+                self.row = 0;
+                if let Some(command) = command {
+                    self.submit(Action::Routes(command), actions);
                 }
             }
             _ => {}
         }
     }
 
-    fn edit(&mut self, key: KeyCode, service: &Service) {
+    fn edit(&mut self, key: KeyCode, actions: &ActionSender) {
         if key == KeyCode::Esc {
             self.input = None;
             return;
@@ -225,32 +227,35 @@ impl App {
                     Some(Input::Catalog(path)) => {
                         Some(ModelRouteCommand::ImportFile { file: path.into() })
                     }
-                    Some(Input::Model(model)) => self.picker.selection(model),
+                    Some(Input::Model(model)) => self.routes.picker.selection(model),
                     None => None,
                 };
                 if let Some(command) = command {
-                    self.submit(Action::Routes(command), service);
+                    self.submit(Action::Routes(command), actions);
                 }
             }
             _ => {}
         }
     }
 
-    fn key(&mut self, key: KeyEvent, service: &Service) -> bool {
+    fn key(&mut self, key: KeyEvent, controls_visible: bool, actions: &ActionSender) -> bool {
         if key.kind != KeyEventKind::Press {
             return true;
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return false;
         }
+        if !controls_visible {
+            return key.code != KeyCode::Char('q');
+        }
         if self.input.is_some() {
-            self.edit(key.code, service);
+            self.edit(key.code, actions);
             return true;
         }
         if key.code == KeyCode::Char('q') {
             return false;
         }
-        if self.busy {
+        if self.pending.is_some() {
             return true;
         }
         let target = match key.code {
@@ -263,7 +268,7 @@ impl App {
             self.page = page;
             self.row = 0;
             self.message = None;
-            self.refresh(service);
+            self.refresh(actions);
             return true;
         }
         match key.code {
@@ -274,10 +279,10 @@ impl App {
                     .saturating_add(1)
                     .min(self.count().saturating_sub(1));
             }
-            KeyCode::Char('r') => self.refresh(service),
-            KeyCode::Enter | KeyCode::Char(' ') => self.activate(service),
+            KeyCode::Char('r') => self.refresh(actions),
+            KeyCode::Enter | KeyCode::Char(' ') => self.activate(actions),
             KeyCode::Esc if self.page == Page::Routes => {
-                self.picker.back();
+                self.routes.back();
                 self.row = 0;
                 self.message = None;
             }
@@ -285,7 +290,8 @@ impl App {
                 self.input = Some(Input::Catalog(String::new()));
             }
             KeyCode::Char('m')
-                if self.page == Page::Routes && matches!(self.picker, Picker::Model { .. }) =>
+                if self.page == Page::Routes
+                    && matches!(self.routes.picker, Picker::Model { .. }) =>
             {
                 self.input = Some(Input::Model(String::new()));
             }
@@ -321,14 +327,63 @@ fn event_loop(terminal: &mut DefaultTerminal, service: &Service) -> io::Result<(
     let mut app = App::default();
     loop {
         for update in service.updates.try_iter() {
-            app.update(update, service);
+            app.update(update, &service.actions);
         }
-        terminal.draw(|frame| view::draw(frame, &app))?;
+        let area = terminal.draw(|frame| view::draw(frame, &app))?.area;
         if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
-            && !app.key(key, service)
+            && !app.key(key, view::controls_visible(area), &service.actions)
         {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{sync::mpsc, time::Instant};
+
+    use super::*;
+    use crate::broker::ProxyStatusResponse;
+    use abyss_sdk::broker::TrafficSnapshot;
+
+    fn sample(pid: u32) -> Update {
+        Update::Sample(Ok(Some(Sample {
+            received: Instant::now(),
+            status: ProxyStatusResponse {
+                lifecycle: ProxyLifecycle::Running,
+                process_id: pid,
+                mode: Some(crate::broker::ProxyMode::Explicit),
+                ingresses: Vec::new(),
+                listen_addr: None,
+                socket_path: None,
+            },
+            traffic: TrafficSnapshot {
+                sampled_at_unix_ms: 1,
+                upload_bytes_per_second: 0,
+                download_bytes_per_second: 0,
+                total_upload_bytes: 0,
+                total_download_bytes: 0,
+                observed_agents: None,
+                active_flows: Vec::new(),
+            },
+        })))
+    }
+
+    #[test]
+    fn restart_discards_pending_reply_and_loads_visible_page_again() {
+        let mut app = App {
+            page: Page::Settings,
+            ..App::default()
+        };
+        let (actions, inbox) = mpsc::channel();
+        app.update(sample(41), &actions);
+        assert!(matches!(inbox.try_recv(), Ok((41, Action::Settings))));
+        app.update(sample(42), &actions);
+        assert!(inbox.try_recv().is_err());
+        let stale = vec![(Setting::Capture, Toggle::On)].into_boxed_slice();
+        app.update(Update::Reply(Ok(Reply::Settings(stale))), &actions);
+        assert!(app.settings.is_empty());
+        assert!(matches!(inbox.try_recv(), Ok((42, Action::Settings))));
     }
 }

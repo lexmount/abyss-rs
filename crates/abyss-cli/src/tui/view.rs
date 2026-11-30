@@ -31,10 +31,14 @@ fn clean(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
 
+pub(super) const fn controls_visible(area: Rect) -> bool {
+    area.width >= 44 && area.height >= 13
+}
+
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
     frame.render_widget(Block::new().bg(BG).fg(TEXT), area);
-    if area.width < 44 || area.height < 13 {
+    if !controls_visible(area) {
         frame.render_widget(
             Paragraph::new("Enlarge terminal to 44 × 13")
                 .fg(AMBER)
@@ -85,24 +89,18 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
         Page::Home | Page::Traffic => live(frame, content, app),
         Page::Routes => routes(frame, content, app),
         Page::Settings => {
-            let rows = app
+            let rows: Box<[String]> = app
                 .settings
                 .iter()
-                .map(|(setting, enabled)| {
-                    format!(
-                        "{:<22}  {}",
-                        setting.label(),
-                        if *enabled { "On" } else { "Off" }
-                    )
-                })
+                .map(|(setting, enabled)| format!("{:<22}  {}", setting.label(), enabled.label()))
                 .collect();
             list(
                 frame,
                 content,
                 "Capture settings",
-                rows,
+                &rows,
                 app.row,
-                if app.busy {
+                if app.pending.is_some() {
                     "Loading…"
                 } else {
                     "Settings unavailable"
@@ -116,9 +114,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
             message,
         );
     }
-    let hints = match (app.page, &app.picker, &app.input) {
+    let hints = match (app.page, &app.routes.picker, &app.input) {
         (_, _, Some(_)) => "Enter save   Esc cancel",
-        _ if app.busy => "Working…   q quit",
+        _ if app.pending.is_some() => "Working…   q quit",
         (Page::Settings, _, _) => "Tab page   ↑↓ select   Space toggle   r refresh   q quit",
         (Page::Routes, Picker::Model { .. }, _) => "Enter apply   m type model   Esc back   q quit",
         (Page::Routes, Picker::Harness, _) => {
@@ -171,7 +169,7 @@ fn live(frame: &mut Frame<'_>, area: Rect, app: &App) {
             (rest, None)
         };
         let names = sample.and_then(|s| s.traffic.observed_agents.as_deref());
-        let rows = names.into_iter().flatten().cloned().collect();
+        let rows = names.unwrap_or_default();
         let empty = match (sample, names) {
             (Some(_), None) => "Update broker for Agent activity",
             (Some(_), Some(_)) => "No Agent activity",
@@ -188,7 +186,7 @@ fn live(frame: &mut Frame<'_>, area: Rect, app: &App) {
         if chart_height > 0 {
             graphs(frame, charts, app);
         }
-        let rows = sample
+        let rows: Box<[String]> = sample
             .into_iter()
             .flat_map(|s| &s.traffic.active_flows)
             .map(|flow| {
@@ -209,7 +207,7 @@ fn live(frame: &mut Frame<'_>, area: Rect, app: &App) {
             frame,
             flows,
             &title,
-            rows,
+            &rows,
             app.row,
             if sample.is_some() {
                 "No open connections"
@@ -292,7 +290,7 @@ fn list(
     frame: &mut Frame<'_>,
     area: Rect,
     title: &str,
-    rows: Vec<String>,
+    rows: &[String],
     selected: usize,
     empty: &str,
 ) {
@@ -307,7 +305,18 @@ fn list(
         return;
     }
     let selected = selected.min(rows.len().saturating_sub(1));
-    let items = rows.into_iter().map(|row| ListItem::new(clean(&row)));
+    // Match the height inside the border. Large catalogs only allocate widgets
+    // for visible rows when the sampler redraws the page.
+    let height = usize::from(area.height.saturating_sub(2));
+    let start = selected
+        .saturating_add(1)
+        .saturating_sub(height)
+        .min(rows.len());
+    let items = rows
+        .iter()
+        .skip(start)
+        .take(height)
+        .map(|row| ListItem::new(clean(row)));
     let list = List::new(items)
         .block(panel(title))
         .highlight_symbol("▸ ")
@@ -315,7 +324,7 @@ fn list(
     frame.render_stateful_widget(
         list,
         area,
-        &mut ListState::default().with_selected(Some(selected)),
+        &mut ListState::default().with_selected(Some(selected.saturating_sub(start))),
     );
 }
 
@@ -334,19 +343,22 @@ fn routes(frame: &mut Frame<'_>, area: Rect, app: &App) {
         );
         return;
     }
-    let rows = app
-        .routes
-        .as_ref()
-        .map_or_else(Vec::new, |r| app.picker.rows(r));
-    let empty = if app.busy {
+    let empty = if app.pending.is_some() {
         "Loading…"
     } else {
-        match app.picker {
+        match app.routes.picker {
             Picker::Harness => "No routes",
             Picker::Credential { .. } => "No configured credentials",
             Picker::Model { .. } => "No models",
             Picker::Provider { .. } => "No assigned providers",
         }
     };
-    list(frame, area, &app.picker.title(), rows, app.row, empty);
+    list(
+        frame,
+        area,
+        &app.routes.picker.title(),
+        &app.routes.rows,
+        app.row,
+        empty,
+    );
 }
