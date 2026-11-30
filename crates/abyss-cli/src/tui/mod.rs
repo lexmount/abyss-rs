@@ -53,6 +53,7 @@ enum Input {
 }
 
 struct Pending {
+    page: Page,
     generation: u64,
     write: bool,
 }
@@ -102,7 +103,7 @@ impl App {
                 let Some(pending) = self.pending.take() else {
                     return;
                 };
-                if pending.generation != self.generation {
+                if pending.generation != self.generation || pending.page != self.page {
                     self.refresh(actions);
                     if pending.write && self.input.is_some() {
                         self.message =
@@ -209,6 +210,7 @@ impl App {
         self.message = None;
         if actions.send((pid, action)).is_ok() {
             self.pending = Some(Pending {
+                page: self.page,
                 generation: self.generation,
                 write,
             });
@@ -299,7 +301,7 @@ impl App {
         if key.code == KeyCode::Char('q') {
             return false;
         }
-        if self.pending.is_some() {
+        if self.write_pending() {
             return true;
         }
         let target = match key.code {
@@ -312,10 +314,14 @@ impl App {
             self.page = page;
             self.row = 0;
             self.message = None;
-            self.refresh(actions);
+            if self.pending.is_none() {
+                self.refresh(actions);
+            }
             return true;
         }
-        if matches!(self.page, Page::Routes | Page::Settings) && self.control_pid().is_none() {
+        if (self.pending.is_some() || self.control_pid().is_none())
+            && matches!(self.page, Page::Routes | Page::Settings)
+        {
             return true;
         }
         match key.code {
@@ -385,7 +391,11 @@ fn event_loop(
         let area = terminal.draw(|frame| view::draw(frame, app))?.area;
         if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
-            && !app.key(key, view::controls_visible(area), &service.actions)
+            && !app.key(
+                key,
+                view::controls_visible(area) && view::controls_visible(terminal.size()?.into()),
+                &service.actions,
+            )
         {
             return Ok(());
         }

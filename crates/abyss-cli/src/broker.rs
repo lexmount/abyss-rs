@@ -240,6 +240,18 @@ impl BrokerClient {
         )
     }
 
+    /// Atomically edits a single capture setting through the broker's policy transaction.
+    pub fn patch_hooks_config(
+        &self,
+        change: &abyss_agent_hook::CaptureChange,
+    ) -> Result<HooksConfig, CliError> {
+        self.request_json(
+            "PATCH",
+            "/v1/hooks/config",
+            Some(serde_json::to_value(change)?),
+        )
+    }
+
     /// Returns metadata-only broker diagnostics.
     pub fn diagnostics(&self) -> Result<Value, CliError> {
         self.request_json("GET", "/v1/support/diagnostics", None)
@@ -298,11 +310,14 @@ impl BrokerClient {
     }
 
     fn new(address: SocketAddr, token: Option<String>) -> Result<Self, CliError> {
+        // Requests attach the current endpoint and token individually. All local
+        // broker connections can share the transport and its blocking runtime.
+        static TRANSPORT: once_cell::sync::OnceCell<Client> = once_cell::sync::OnceCell::new();
+        let transport = TRANSPORT
+            .get_or_try_init(|| Client::builder().no_proxy().build())
+            .map_err(CliError::BrokerRequest)?;
         Ok(Self {
-            client: Client::builder()
-                .no_proxy()
-                .build()
-                .map_err(CliError::BrokerRequest)?,
+            client: transport.clone(),
             base_url: format!("http://{address}"),
             token,
         })
@@ -335,6 +350,7 @@ impl BrokerClient {
             "GET" => self.client.get(url),
             "POST" => self.client.post(url),
             "PUT" => self.client.put(url),
+            "PATCH" => self.client.patch(url),
             _ => {
                 return Err(CliError::InvalidConfiguration(format!(
                     "unsupported broker HTTP method `{method}`"

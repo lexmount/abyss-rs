@@ -1,6 +1,6 @@
 //! Editable capture settings projected from the current broker policy.
 
-use abyss_agent_hook::{BuiltInHarness, HarnessId, HarnessUsageConfig, HooksConfig};
+use abyss_agent_hook::{BuiltInHarness, CaptureChange, HarnessId, HarnessUsageConfig, HooksConfig};
 use std::collections::BTreeSet;
 
 use crate::{broker::BrokerClient, command::ConfigCommandRunner, error::CliError};
@@ -102,15 +102,18 @@ impl Setting {
         broker: &BrokerClient,
         enabled: bool,
     ) -> Result<HooksConfig, CliError> {
-        let mut hooks = broker.hooks_config()?;
-        match self {
-            Self::Capture => hooks.harness_usage.enabled = enabled,
-            Self::Context => ConfigCommandRunner::set_context_capture(&mut hooks, enabled),
+        let change = match self {
+            Self::Capture => CaptureChange::Capture { enabled },
+            Self::Context => CaptureChange::Context { enabled },
             Self::Harness(id) => {
-                ConfigCommandRunner::set_harness(&mut hooks, id, enabled)?;
+                ConfigCommandRunner::configure_harness(id, enabled)?;
+                CaptureChange::Harness {
+                    harness: id.clone(),
+                    enabled,
+                }
             }
-        }
-        broker.set_hooks_config(&hooks)
+        };
+        broker.patch_hooks_config(&change)
     }
 }
 
@@ -121,7 +124,7 @@ mod tests {
     #[test]
     fn context_toggle_includes_independent_categories_and_harness_overrides() {
         let mut hooks = HooksConfig::default();
-        ConfigCommandRunner::set_context_capture(&mut hooks, false);
+        CaptureChange::Context { enabled: false }.apply(&mut hooks);
         assert!(Toggle::context(&hooks.harness_usage.config).enable_on_toggle());
         let policy = &mut hooks.harness_usage.config;
         let mut content = policy.content.clone();
@@ -133,9 +136,9 @@ mod tests {
             .content = Some(content);
         assert_eq!(Toggle::context(policy).label(), "Mixed");
         assert!(!Toggle::context(policy).enable_on_toggle());
-        ConfigCommandRunner::set_context_capture(&mut hooks, false);
+        CaptureChange::Context { enabled: false }.apply(&mut hooks);
         assert_eq!(Toggle::context(&hooks.harness_usage.config).label(), "Off");
-        ConfigCommandRunner::set_context_capture(&mut hooks, true);
+        CaptureChange::Context { enabled: true }.apply(&mut hooks);
         assert_eq!(Toggle::context(&hooks.harness_usage.config).label(), "On");
     }
 }

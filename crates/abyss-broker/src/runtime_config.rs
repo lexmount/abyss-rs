@@ -10,7 +10,7 @@ use std::{
     sync::Arc,
 };
 
-use abyss_agent_hook::{HooksConfig, HooksRuntimeConfig};
+use abyss_agent_hook::{CaptureChange, HooksConfig, HooksRuntimeConfig};
 use abyss_mitm::{TlsDecryptionPolicy, ValidatedTlsDecryptionPolicy};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -283,11 +283,32 @@ impl RuntimeConfigService {
         &self,
         config: HooksConfig,
     ) -> Result<HooksConfig, BrokerError> {
+        self.change_hooks(move |_| config).await
+    }
+
+    /// Commits one capture setting against the latest policy under the same lock as full replacements.
+    pub async fn patch_hooks_config(
+        &self,
+        change: CaptureChange,
+    ) -> Result<HooksConfig, BrokerError> {
+        self.change_hooks(move |current| {
+            let mut updated = current.clone();
+            change.apply(&mut updated);
+            updated
+        })
+        .await
+    }
+
+    async fn change_hooks(
+        &self,
+        update: impl FnOnce(&HooksConfig) -> HooksConfig + Send + 'static,
+    ) -> Result<HooksConfig, BrokerError> {
         // See `update_mitm_config`: waiting remains cancellable, while an
         // acquired write transaction always runs through its commit boundary.
         let mut transaction = Arc::clone(&self.transaction).lock_owned().await;
         tokio::spawn(async move {
-            let result = transaction.update_hooks(config).await;
+            let updated = update(&transaction.current.hooks);
+            let result = transaction.update_hooks(updated).await;
             if let Err(error) = &result {
                 tracing::error!(%error, "hooks runtime policy transaction failed");
             }
@@ -544,7 +565,7 @@ mod tests {
         sync::Arc,
     };
 
-    use abyss_agent_hook::{HooksConfig, HooksRuntimeConfig};
+    use abyss_agent_hook::{CaptureChange, HooksConfig, HooksRuntimeConfig};
     use abyss_mitm::{CaMaterialPersistence, TlsDecryptionAction};
     use serde::Serialize;
     use tokio::sync::Barrier;
@@ -727,6 +748,30 @@ mod tests {
             .expect_err("selector-free MITM rule should fail");
 
         assert!(!policy_path.exists());
+    }
+
+    #[tokio::test]
+    async fn independent_capture_edits_survive_concurrent_writers() {
+        let path = temp_policy_path();
+        let service = test_service(&path);
+        let (capture, context) = tokio::join!(
+            service.patch_hooks_config(CaptureChange::Capture { enabled: false }),
+            service.patch_hooks_config(CaptureChange::Context { enabled: false })
+        );
+        capture.unwrap();
+        context.unwrap();
+        let saved = RuntimePolicies::load(&path)
+            .await
+            .unwrap()
+            .hooks
+            .harness_usage;
+        assert!(!saved.enabled);
+        assert!(
+            !saved.config.content.conversation_text
+                && !saved.config.content.images
+                && !saved.config.content.tool_calls
+        );
+        cleanup(&path).await;
     }
 
     #[tokio::test]

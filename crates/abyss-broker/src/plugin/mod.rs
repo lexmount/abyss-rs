@@ -64,12 +64,15 @@ pub struct PluginServer {
 
 impl PluginServer {
     /// Binds the platform-default endpoint beneath the broker product root.
-    pub async fn bind(abyss_home: &Path) -> Result<Self, PluginServerError> {
+    pub async fn bind(
+        abyss_home: &Path,
+        observed: crate::traffic::ObservedAgents,
+    ) -> Result<Self, PluginServerError> {
         let listener = PlatformPluginTransport::bind(abyss_home).await?;
         let (events, _receiver) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
         let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
         let inspections = Arc::new(inspection::InspectionRegistry::default());
-        let client = PluginClient::new(commands, inspections.subscribe());
+        let client = PluginClient::new(commands, inspections.subscribe(), observed);
         tracing::info!(
             endpoint = %listener.endpoint_label(),
             event_capacity = EVENT_BROADCAST_CAPACITY,
@@ -103,7 +106,6 @@ impl PluginServer {
     pub async fn run(
         mut self,
         mut shutdown: watch::Receiver<bool>,
-        traffic: crate::traffic::TrafficMonitor,
     ) -> Result<(), PluginServerError> {
         let mut sessions = JoinSet::new();
         let mut inspections = JoinSet::new();
@@ -132,7 +134,6 @@ impl PluginServer {
                 command = self.commands.recv() => {
                     match command {
                         Some(PluginCommand::PublishEvent(event)) => {
-                            traffic.observe_agent(&event.agent.name);
                             // A live event has no receipt or replay if nobody subscribes.
                             drop(self.events.send(event));
                         }

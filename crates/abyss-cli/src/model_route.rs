@@ -73,13 +73,36 @@ impl Worker {
     /// Serializes startup across simultaneous CLI commands. The worker publishes
     /// its control socket only after the inspector handshake completes.
     pub fn ensure(paths: &CliPaths, broker: &BrokerEndpoint) -> Result<Self, CliError> {
+        Self::ensure_while(paths, broker, || true)
+    }
+
+    /// An interactive caller can abandon its wait for another launcher to release
+    /// the startup lock. Once acquired, normal worker readiness rules apply.
+    pub(crate) fn ensure_while(
+        paths: &CliPaths,
+        broker: &BrokerEndpoint,
+        active: impl Fn() -> bool,
+    ) -> Result<Self, CliError> {
         let worker = Self::new(paths)?;
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(worker.profile.with_extension("start.lock"))?;
-        lock.lock()?;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if active() => {
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    return Err(CliError::InvalidConfiguration(
+                        "Routing request cancelled before startup.".into(),
+                    ));
+                }
+                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
         let current = || {
             let value = worker
                 .client

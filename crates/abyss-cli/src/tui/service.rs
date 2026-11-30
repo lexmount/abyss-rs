@@ -2,6 +2,10 @@
 
 use std::{
     sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -66,7 +70,12 @@ impl Action {
         )
     }
 
-    fn run(self, paths: &CliPaths, expected_pid: u32) -> Result<Reply, CliError> {
+    fn run(
+        self,
+        paths: &CliPaths,
+        expected_pid: u32,
+        shutting_down: &AtomicBool,
+    ) -> Result<Reply, CliError> {
         let endpoint = BrokerEndpoint::discover(paths)?.ok_or_else(|| {
             CliError::InvalidConfiguration("Broker offline. Run abyss proxy start.".into())
         })?;
@@ -82,7 +91,10 @@ impl Action {
                     return Ok(Reply::Routes(Routes::default()));
                 }
                 let is_models = matches!(command, ModelRouteCommand::Models { .. });
-                let value = Worker::ensure(paths, &endpoint)?.execute(paths, command)?;
+                let value = Worker::ensure_while(paths, &endpoint, || {
+                    !shutting_down.load(Ordering::Relaxed)
+                })?
+                .execute(paths, command)?;
                 if is_models {
                     Ok(Reply::Models(serde_json::from_value(value)?))
                 } else {
@@ -115,6 +127,7 @@ pub(super) struct Service {
     pub updates: Receiver<Update>,
     stop: Sender<()>,
     control: thread::JoinHandle<()>,
+    shutting_down: Arc<AtomicBool>,
 }
 
 impl Service {
@@ -138,10 +151,12 @@ impl Service {
                 }
             }
         });
+        let shutting_down = Arc::new(AtomicBool::new(false));
+        let control_shutdown = Arc::clone(&shutting_down);
         let control = thread::spawn(move || {
             for (pid, command) in commands {
                 if updates
-                    .send(Update::Reply(command.run(&paths, pid)))
+                    .send(Update::Reply(command.run(&paths, pid, &control_shutdown)))
                     .is_err()
                 {
                     break;
@@ -153,11 +168,13 @@ impl Service {
             updates: inbox,
             stop,
             control,
+            shutting_down,
         }
     }
 
     /// Finish any explicitly requested write before the process exits.
     pub(super) fn finish(self, write_pending: bool) {
+        self.shutting_down.store(true, Ordering::Relaxed);
         drop(self.stop);
         drop(self.actions);
         drop(self.updates);

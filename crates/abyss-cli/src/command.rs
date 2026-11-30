@@ -5,7 +5,7 @@
 
 use std::{io::Write as _, process::Command as ProcessCommand};
 
-use abyss_agent_hook::{BuiltInHarness, HarnessId, HarnessUsageContentConfig, HooksConfig};
+use abyss_agent_hook::{BuiltInHarness, CaptureChange, HarnessId, HooksConfig};
 use abyss_terminal_auth::CredentialStore as _;
 use jiff::Timestamp;
 use serde_json::Value;
@@ -279,21 +279,26 @@ impl ConfigCommandRunner {
     fn run(command: ConfigCommand, running: Option<&RunningBroker>) -> Result<(), CliError> {
         let running = require_bootstrapped_runtime(running)?;
         let broker = running.endpoint().authenticated_client()?;
-        let mut hooks = broker.hooks_config()?;
         match command {
             ConfigCommand::Context { command } => {
                 let enabled = matches!(command, ContextCommand::On);
-                Self::set_context_capture(&mut hooks, enabled);
-                broker.set_hooks_config(&hooks)?;
+                Self::update_capture(&broker, CaptureChange::Context { enabled })?;
                 println!("Context capture {}.", context_label(enabled));
             }
             ConfigCommand::Harness { command } => {
+                let hooks = broker.hooks_config()?;
                 let (harness, enabled) = match command {
                     HarnessCommand::Enable(args) => (parse_harness(&args.harness, &hooks)?, true),
                     HarnessCommand::Disable(args) => (parse_harness(&args.harness, &hooks)?, false),
                 };
-                let claude_code_configuration = Self::set_harness(&mut hooks, &harness, enabled)?;
-                broker.set_hooks_config(&hooks)?;
+                let claude_code_configuration = Self::configure_harness(&harness, enabled)?;
+                Self::update_capture(
+                    &broker,
+                    CaptureChange::Harness {
+                        harness: harness.clone(),
+                        enabled,
+                    },
+                )?;
                 println!(
                     "{} capture {}.",
                     harness,
@@ -312,8 +317,7 @@ impl ConfigCommandRunner {
     }
 
     /// Applies the same harness-specific local setup for both CLI surfaces.
-    pub(crate) fn set_harness(
-        hooks: &mut HooksConfig,
+    pub(crate) fn configure_harness(
         harness: &HarnessId,
         enabled: bool,
     ) -> Result<Option<crate::claude_code::ClaudeCodeConfiguration>, CliError> {
@@ -324,28 +328,23 @@ impl ConfigCommandRunner {
             } else {
                 None
             };
-        hooks
-            .harness_usage
-            .config
-            .harnesses
-            .entry(harness.clone())
-            .or_default()
-            .enabled = Some(enabled);
         Ok(claude_code_configuration)
     }
 
-    pub(crate) fn set_context_capture(hooks: &mut HooksConfig, enabled: bool) {
-        let content = HarnessUsageContentConfig {
-            token_usage: true,
-            conversation_text: enabled,
-            tool_calls: enabled,
-            images: enabled,
-        };
-        hooks.harness_usage.config.content = content.clone();
-        for harness in hooks.harness_usage.config.harnesses.values_mut() {
-            if let Some(override_content) = &mut harness.content {
-                *override_content = content.clone();
+    /// Older brokers support the original CLI's full-policy PUT.
+    fn update_capture(broker: &BrokerClient, change: CaptureChange) -> Result<(), CliError> {
+        match broker.patch_hooks_config(&change) {
+            Ok(_) => Ok(()),
+            Err(CliError::BrokerStatus {
+                status: reqwest::StatusCode::METHOD_NOT_ALLOWED,
+                ..
+            }) => {
+                let mut current = broker.hooks_config()?;
+                change.apply(&mut current);
+                broker.set_hooks_config(&current)?;
+                Ok(())
             }
+            Err(error) => Err(error),
         }
     }
 }
@@ -667,7 +666,7 @@ mod tests {
     use clap::Parser as _;
     use serde_json::json;
 
-    use super::{CliCommand, ConfigCommandRunner};
+    use super::{CaptureChange, CliCommand};
 
     #[test]
     fn builtins_can_be_selected_without_a_policy_entry() {
@@ -741,7 +740,7 @@ mod tests {
         .expect("mixed content overrides should parse");
 
         for enabled in [false, true, false] {
-            ConfigCommandRunner::set_context_capture(&mut hooks, enabled);
+            CaptureChange::Context { enabled }.apply(&mut hooks);
 
             let config = &hooks.harness_usage.config;
             for harness in [

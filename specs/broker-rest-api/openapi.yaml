@@ -131,6 +131,26 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+    patch:
+      operationId: patchHooksConfig
+      summary: Apply one capture setting to the latest persisted policy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureChange"
+      responses:
+        "200":
+          description: Durably committed Harness usage policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HooksConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Invalid capture setting.
   /v1/support/logs/broker:
     post:
       operationId: collectBrokerLogs
@@ -420,6 +440,21 @@ components:
           items:
             type: string
             minLength: 1
+    CaptureChange:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [setting, enabled]
+          properties:
+            setting: {type: string, enum: [capture, context]}
+            enabled: {type: boolean}
+        - type: object
+          additionalProperties: false
+          required: [setting, harness, enabled]
+          properties:
+            setting: {type: string, const: harness}
+            harness: {type: string, minLength: 1}
+            enabled: {type: boolean}
     HooksConfig:
       type: object
       additionalProperties: false

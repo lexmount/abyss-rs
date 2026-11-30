@@ -18,6 +18,7 @@ EXPECTED_OPERATIONS = {
     "/v1/hooks/config": {
         "get": "getHooksConfig",
         "put": "updateHooksConfig",
+        "patch": "patchHooksConfig",
     },
     "/v1/support/logs/broker": {"post": "collectBrokerLogs"},
     "/v1/support/diagnostics": {"get": "getDiagnostics"},

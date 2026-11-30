@@ -28,6 +28,8 @@ const MAX_VISIBLE_FLOWS: usize = 24;
 /// Shared live traffic recorder owned by the broker runtime.
 #[derive(Clone)]
 pub struct TrafficMonitor {
+    /// Agent identities shared with the hook publication boundary.
+    pub observed_agents: ObservedAgents,
     inner: Arc<Mutex<TrafficState>>,
 }
 
@@ -44,21 +46,38 @@ pub struct TrafficFlowMetadata {
 struct TrafficState {
     flows: HashMap<Uuid, ActiveFlow>,
     buckets: VecDeque<RateBucket>,
-    recent_agents: RecentAgents,
     total_upload_bytes: u64,
     total_download_bytes: u64,
 }
 
-/// Recency order also bounds the cost of pruning and eviction.
-#[derive(Default)]
+/// A compact, shared snapshot of recently seen harness identities.
+#[derive(Debug, Clone, Default)]
+pub struct ObservedAgents(Arc<Mutex<RecentAgents>>);
+
+impl ObservedAgents {
+    /// Records a normalized harness before best-effort event delivery.
+    pub fn observe(&self, name: &str) {
+        self.0.lock().observe(name, Instant::now());
+    }
+
+    /// Returns unexpired names in last-seen order.
+    pub fn names(&self) -> Box<[String]> {
+        self.0.lock().names(Instant::now())
+    }
+}
+
+#[derive(Debug, Default)]
 struct RecentAgents(VecDeque<(String, Instant)>);
 
 impl RecentAgents {
     fn observe(&mut self, name: &str, now: Instant) {
-        if let Some(index) = self.0.iter().position(|(agent, _)| agent == name) {
-            self.0.remove(index);
-        }
-        self.0.push_front((name.to_owned(), now));
+        let entry = self
+            .0
+            .iter()
+            .position(|(agent, _)| agent == name)
+            .and_then(|index| self.0.remove(index))
+            .map_or_else(|| name.to_owned(), |(agent, _)| agent);
+        self.0.push_front((entry, now));
         self.0.truncate(64);
     }
 
@@ -138,6 +157,7 @@ impl TrafficMonitor {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(TrafficState::default())),
+            observed_agents: ObservedAgents::default(),
         }
     }
 
@@ -161,14 +181,6 @@ impl TrafficMonitor {
             finished: Arc::new(AtomicBool::new(false)),
             proxy_peer: Arc::default(),
         }
-    }
-
-    /// Records only the harness identity from a normalized Agent event.
-    pub fn observe_agent(&self, name: &str) {
-        self.inner
-            .lock()
-            .recent_agents
-            .observe(name, Instant::now());
     }
 
     /// Builds the current live snapshot and prunes expired rate buckets.
@@ -203,7 +215,7 @@ impl TrafficMonitor {
 
         TrafficSnapshot {
             sampled_at_unix_ms: now,
-            observed_agents: state.recent_agents.names(Instant::now()),
+            observed_agents: self.observed_agents.names(),
             upload_bytes_per_second: bytes_per_second(upload_bytes, elapsed_ms),
             download_bytes_per_second: bytes_per_second(download_bytes, elapsed_ms),
             total_upload_bytes: state.total_upload_bytes,

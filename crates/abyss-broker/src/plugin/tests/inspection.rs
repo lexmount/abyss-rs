@@ -27,11 +27,13 @@ impl Server {
     async fn start() -> Self {
         let root = test_root();
         tokio::fs::create_dir_all(&root).await.unwrap();
-        let server = PluginServer::bind(&root).await.unwrap();
+        let server = PluginServer::bind(&root, crate::traffic::ObservedAgents::default())
+            .await
+            .unwrap();
         let endpoint = server.endpoint_label().into();
         let client = server.client();
         let (shutdown, receiver) = watch::channel(false);
-        let task = tokio::spawn(server.run(receiver, crate::traffic::TrafficMonitor::new()));
+        let task = tokio::spawn(server.run(receiver));
         Self {
             root,
             endpoint,

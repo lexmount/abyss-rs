@@ -20,6 +20,7 @@ use super::{
 
 #[derive(Debug, Clone)]
 pub struct PluginClient {
+    observed: crate::traffic::ObservedAgents,
     commands: mpsc::Sender<PluginCommand>,
     participants: watch::Receiver<Arc<[Uuid]>>,
 }
@@ -28,8 +29,10 @@ impl PluginClient {
     pub(super) const fn new(
         commands: mpsc::Sender<PluginCommand>,
         participants: watch::Receiver<Arc<[Uuid]>>,
+        observed: crate::traffic::ObservedAgents,
     ) -> Self {
         Self {
+            observed,
             commands,
             participants,
         }
@@ -76,6 +79,7 @@ impl AgentEventSink for PluginClient {
     type Error = Infallible;
 
     fn publish(&self, event: AgentEvent) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        self.observed.observe(&event.agent.name);
         // Live audit publication never waits for plugin service or socket capacity.
         let _sent = self
             .commands
@@ -92,11 +96,15 @@ mod tests {
     async fn event_publication_is_best_effort_and_inspection_queueing_has_a_deadline() {
         let (commands, mut receiver) = mpsc::channel(1);
         let (_participants, snapshot) = watch::channel(Arc::from([Uuid::new_v4()]));
-        let client = PluginClient::new(commands, snapshot);
-        for _ in 0_u8..2 {
-            let event = serde_json::from_str(include_str!("fixtures/agent-event.json")).unwrap();
+        let observed = crate::traffic::ObservedAgents::default();
+        let client = PluginClient::new(commands, snapshot, observed.clone());
+        for name in ["codex", "hermes"] {
+            let mut event: AgentEvent =
+                serde_json::from_str(include_str!("fixtures/agent-event.json")).unwrap();
+            name.clone_into(&mut event.agent.name);
             client.publish(event).await.unwrap();
         }
+        assert_eq!(&*observed.names(), &["hermes", "codex"]);
         let message = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../specs/broker-plugin-protocol/v1/fixtures/inspect-request.json"

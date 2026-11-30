@@ -237,6 +237,18 @@ def check(broker, origin, proxy):
     ).startswith(b"HTTP/1.1 200")
     assert origin.bodies[-1] == wire, "routing changed body framing"
 
+    # Upgraded streams keep the selected target; subsequent frames need no reroute.
+    origin.release_reverse.set()
+    with socket.create_connection(broker.address, timeout=5) as stream:
+        stream.sendall(
+            f"GET http://original.invalid:{broker.redirect_port}/ws HTTP/1.1\r\nHost: original.invalid:{broker.redirect_port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
+        )
+        assert read_head(stream).startswith(b"HTTP/1.1 101")
+        assert websocket_read(stream) == (1, b"reverse")
+        stream.sendall(websocket_frame(b"hello"))
+        assert stream.recv(1024) == b""
+    assert origin.messages[-1] == (1, b"hello")
+
     endpoint = json.loads((broker.directory / "startup.json").read_text())[
         "plugin_endpoint"
     ]
@@ -272,18 +284,6 @@ def check(broker, origin, proxy):
         assert len(plugin.contexts) == 1
     finally:
         plugin.close()
-
-    # Upgraded streams keep the selected target; subsequent frames need no reroute.
-    origin.release_reverse.set()
-    with socket.create_connection(broker.address, timeout=5) as stream:
-        stream.sendall(
-            f"GET http://original.invalid:{broker.redirect_port}/ws HTTP/1.1\r\nHost: original.invalid:{broker.redirect_port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
-        )
-        assert read_head(stream).startswith(b"HTTP/1.1 101")
-        assert websocket_read(stream) == (1, b"reverse")
-        stream.sendall(websocket_frame(b"hello"))
-        assert stream.recv(1024) == b""
-    assert origin.messages[-1] == (1, b"hello")
 
     # Configuration persists and is validated before publication.
     rejected_update(broker, "https://example.com")

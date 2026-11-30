@@ -89,16 +89,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
         Page::Home | Page::Traffic => live(frame, content, app),
         Page::Routes => routes(frame, content, app),
         Page::Settings => {
-            let rows: Box<[String]> = app
-                .settings
-                .iter()
-                .map(|(setting, enabled)| format!("{:<22}  {}", setting.label(), enabled.label()))
-                .collect();
             list(
                 frame,
                 content,
                 "Capture settings",
-                &rows,
+                &app.settings,
                 app.row,
                 if app.pending.is_some() {
                     "Loading…"
@@ -118,7 +113,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
         (_, _, Some(_)) if app.write_pending() => "Saving…   Ctrl+C quit",
         (_, _, Some(_)) if app.control_pid().is_none() || app.pending.is_some() => "Esc cancel",
         (_, _, Some(_)) => "Enter save   Esc cancel",
-        _ if app.pending.is_some() => "Working…   q quit",
+        _ if app.write_pending() => "Saving…   q quit",
+        _ if app.pending.is_some() => "Working…   Tab page   q quit",
         (Page::Routes | Page::Settings, _, _) if app.control_pid().is_none() => "Tab page   q quit",
         (Page::Settings, _, _) => "Tab page   ↑↓ select   Space toggle   r refresh   q quit",
         (Page::Routes, Picker::Model { .. }, _) => "Enter apply   m type model   Esc back   q quit",
@@ -289,11 +285,27 @@ fn graphs(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
 }
 
+trait ListLabel {
+    fn label(&self) -> String;
+}
+
+impl ListLabel for String {
+    fn label(&self) -> String {
+        clean(self)
+    }
+}
+
+impl ListLabel for (super::Setting, super::Toggle) {
+    fn label(&self) -> String {
+        format!("{:<22}  {}", clean(self.0.label()), self.1.label())
+    }
+}
+
 fn list(
     frame: &mut Frame<'_>,
     area: Rect,
     title: &str,
-    rows: &[String],
+    rows: &[impl ListLabel],
     selected: usize,
     empty: &str,
 ) {
@@ -319,7 +331,7 @@ fn list(
         .iter()
         .skip(start)
         .take(height)
-        .map(|row| ListItem::new(clean(row)));
+        .map(|row| ListItem::new(row.label()));
     let list = List::new(items)
         .block(panel(title))
         .highlight_symbol("▸ ")

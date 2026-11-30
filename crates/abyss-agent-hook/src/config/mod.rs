@@ -20,6 +20,52 @@ pub struct HooksConfig {
     pub harness_usage: HookConfig<HarnessUsageConfig>,
 }
 
+/// A single capture-policy edit, applied to the current broker policy under its write lock.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "setting", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum CaptureChange {
+    /// Enable or disable the harness usage hook.
+    Capture { enabled: bool },
+    /// Set content retention across the default policy and existing overrides.
+    Context { enabled: bool },
+    /// Enable or disable capture for one harness.
+    Harness {
+        harness: crate::HarnessId,
+        enabled: bool,
+    },
+}
+
+impl CaptureChange {
+    /// Edits only the requested setting, preserving other operators' changes.
+    pub fn apply(self, hooks: &mut HooksConfig) {
+        let usage = &mut hooks.harness_usage;
+        match self {
+            Self::Capture { enabled } => usage.enabled = enabled,
+            Self::Harness { harness, enabled } => {
+                usage.config.harnesses.entry(harness).or_default().enabled = Some(enabled);
+            }
+            Self::Context { enabled } => {
+                let content = HarnessUsageContentConfig {
+                    token_usage: true,
+                    conversation_text: enabled,
+                    tool_calls: enabled,
+                    images: enabled,
+                };
+                for entry in usage
+                    .config
+                    .harnesses
+                    .values_mut()
+                    .filter_map(|h| h.content.as_mut())
+                {
+                    entry.clone_from(&content);
+                }
+                usage.config.content = content;
+            }
+        }
+    }
+}
+
 /// Common envelope for one compiled-in hook.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -52,16 +52,22 @@ class Terminal:
         os.write(self.master, key.encode())
 
 
+def claim_terminal():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
 @contextmanager
 def terminal(binary, env, *, terminate=False):
     master, slave = pty.openpty()
     term = Terminal(master)
     term.resize(100, 28)
-    original = termios.tcgetattr(slave)
+    original = termios.tcgetattr(master)
     try:
         with subprocess.Popen(
             [binary, "tui"],
             env={**env, "TERM": "xterm-256color", "COLORTERM": "truecolor"},
+            preexec_fn=claim_terminal,
             stdin=slave,
             stdout=slave,
             stderr=slave,
@@ -76,7 +82,9 @@ def terminal(binary, env, *, terminate=False):
                 while child.poll() is None and monotonic() < deadline:
                     term.read()
                 assert child.wait(timeout=1) == 0
-                assert termios.tcgetattr(slave) == original, "raw mode was not restored"
+                assert termios.tcgetattr(master) == original, (
+                    "raw mode was not restored"
+                )
             finally:
                 if child.poll() is None:
                     child.kill()
@@ -139,8 +147,8 @@ def verify(distribution, root):
                 )
             term.key("k")
             term.resize(39, 10)
-            term.wait("Enlarge terminal")
             term.key(" ")
+            term.wait("Enlarge terminal")
             # Allow the event loop to consume Space before the next resize.
             until = monotonic() + 0.3
             while monotonic() < until:
@@ -207,9 +215,23 @@ def verify(distribution, root):
                     reading.wait("Online")
                     reading.key("3")
                     reading.wait("Working")
+                    reading.key("2")
+                    reading.wait("Connections")
+            with (root / "runtime/model-route.start.lock").open("a") as lock:
+                with terminal(binary, env) as writing:
+                    writing.wait("Online")
+                    writing.key("3")
+                    writing.wait("Original model")
+                    writing.key("i")
+                    writing.wait("Catalog file")
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    writing.key(str(catalog) + "\r")
+                    writing.wait("Saving")
+                    writing.key("\x03")
+
     print(
         "PASS interactive terminal, offline/reconnect, live traffic, resize, hidden controls, mixed capture update, "
-        "catalog import, offline draft retention, model selection, disable, SIGTERM restoration, quit during read"
+        "catalog import, offline draft retention, model selection, disable, SIGTERM restoration, quit during read and contended import"
     )
 
 

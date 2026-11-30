@@ -19,13 +19,13 @@ use super::{
 #[tokio::test]
 async fn one_real_listener_broadcasts_the_same_event_to_two_plugins() {
     let root = test_root();
-    let server = PluginServer::bind(&root)
+    let server = PluginServer::bind(&root, crate::traffic::ObservedAgents::default())
         .await
         .expect("plugin server should bind");
     let endpoint = PathBuf::from(server.endpoint_label());
     let sink = server.client();
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let server_task = tokio::spawn(server.run(shutdown_rx, crate::traffic::TrafficMonitor::new()));
+    let server_task = tokio::spawn(server.run(shutdown_rx));
 
     let mut first = connect_plugin(&endpoint, "first-plugin").await;
     let mut second = connect_plugin(&endpoint, "second-plugin").await;
