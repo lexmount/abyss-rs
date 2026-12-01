@@ -117,6 +117,8 @@ pub enum ProxyIngressMode {
     WindowsWfp,
     /// Linux TCP flows received through a preconfigured TUN interface.
     LinuxTun,
+    /// macOS TCP flows received through a new kernel-assigned utun.
+    MacosTun,
 }
 
 /// Errors returned while loading or validating broker config.
@@ -201,6 +203,7 @@ impl ProxyIngressMode {
             Self::MacosNetworkExtension => "macos_network_extension",
             Self::WindowsWfp => "windows_wfp",
             Self::LinuxTun => "linux_tun",
+            Self::MacosTun => "macos_tun",
         }
     }
 }
@@ -347,11 +350,23 @@ impl ProxyConfig {
                 let endpoint = ExplicitIngressEndpoint::new(address);
                 Ok(ProxyPlan::explicit(endpoint))
             }
+            ProxyIngressMode::MacosTun => {
+                #[cfg(target_os = "macos")]
+                {
+                    Ok(ProxyPlan::Tun {
+                        tun: crate::ingress::tun::IngressEndpoint,
+                    })
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    Err(self.unavailable_mode())
+                }
+            }
             ProxyIngressMode::LinuxTun => {
                 #[cfg(target_os = "linux")]
                 {
-                    Ok(ProxyPlan::LinuxTun {
-                        tun: crate::ingress::linux::IngressEndpoint::new(
+                    Ok(ProxyPlan::Tun {
+                        tun: crate::ingress::tun::IngressEndpoint::new(
                             self.device_name.clone().expect("validated TUN device name"),
                         ),
                     })
@@ -424,6 +439,15 @@ impl ProxyConfig {
                 })?;
         }
         match self.mode {
+            ProxyIngressMode::MacosTun => {
+                if self.listen_addr.is_some() || self.socket_path.is_some() {
+                    return Err(BrokerConfigError::Invalid {
+                        message:
+                            "macos_tun allocates a utun and accepts no listen_addr or socket_path"
+                                .to_owned(),
+                    });
+                }
+            }
             ProxyIngressMode::LinuxTun => {
                 let valid_name = self.device_name.as_ref().is_some_and(|name| {
                     !name.is_empty()
@@ -775,6 +799,43 @@ socket_path = "run/flow.sock"
         );
     }
 
+    #[tokio::test]
+    async fn macos_tun_requires_kernel_allocated_device() {
+        for field in [
+            "device_name = 'utun8'",
+            "listen_addr = '127.0.0.1:0'",
+            "socket_path = 'bridge'",
+        ] {
+            let config = format!("schema_version = 1\n[proxy]\nmode = 'macos_tun'\n{field}\n");
+            assert!(
+                load_temp_config(&config).await.is_err(),
+                "unexpected endpoint: {field}"
+            );
+        }
+        let config = load_temp_config("schema_version = 1\n[proxy]\nmode = 'macos_tun'\n")
+            .await
+            .expect("macOS TUN config should parse");
+        let plan = config.proxy.plan();
+        #[cfg(not(target_os = "macos"))]
+        assert!(plan.is_err());
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(
+                plan.expect("native utun").mode(),
+                crate::ingress::ProxyMode::Transparent
+            );
+            let ingress = crate::ingress::IngressRuntimeStatus::Tun {
+                device_name: "utun8".to_owned(),
+            };
+            assert_eq!(
+                serde_json::to_value(ingress).expect("serialize utun status"),
+                serde_json::json!({
+                    "source": "macos_tun", "listen_addr": null, "device_name": "utun8"
+                })
+            );
+        }
+    }
+
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn tun_plan_preserves_the_device_name_and_has_no_tcp_listener() {
@@ -786,7 +847,7 @@ socket_path = "run/flow.sock"
         let plan = config.proxy.plan().expect("Linux TUN plan");
         assert_eq!(plan.mode(), crate::ingress::ProxyMode::Transparent);
         assert_eq!(plan.endpoint_label(), "abyss0");
-        let status = crate::ingress::IngressRuntimeStatus::LinuxTun {
+        let status = crate::ingress::IngressRuntimeStatus::Tun {
             device_name: "abyss0".to_owned(),
         };
         let value = serde_json::to_value(status).expect("serialize TUN status");

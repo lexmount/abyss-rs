@@ -11,7 +11,9 @@ class HealthResponse(TypedDict):
 
 
 class _IngressStatusRequired(TypedDict):
-    source: Literal["explicit_http", "macos_network_extension", "windows_wfp", "linux_tun"]
+    source: Literal[
+        "explicit_http", "macos_network_extension", "windows_wfp", "linux_tun", "macos_tun"
+    ]
     listen_addr: Optional[str]
 
 

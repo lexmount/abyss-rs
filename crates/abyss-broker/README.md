@@ -45,6 +45,10 @@ explicit-only CLI lifecycle remains unchanged. See the
 [Linux TUN design and operator setup](../../docs/linux-tun.md) for prerequisites,
 IPv4/IPv6 examples, scope, cleanup, and actual TUN regression tests.
 
+On macOS, the standalone broker can allocate a native utun with
+`mode = "macos_tun"`. See [macOS TUN ingress](../../docs/macos-tun.md) for
+permissions, route ownership and interface discovery.
+
 ## Block network flows
 
 Add ordered rules to the existing MITM policy in `runtime-policy.toml`, or update

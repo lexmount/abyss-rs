@@ -1,17 +1,23 @@
-//! Linux TUN adapter: preconfigured IP packets become broker TCP flows.
-//!
-//! Interface provisioning and policy routing belong to the administrator.
-//! This module preserves kernel network configuration and runs unprivileged
-//! when the persistent TUN device is assigned to the broker's user.
+//! Shared TUN packet driver and TCP stream handoff for Linux and macOS.
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod stack;
 
-use std::{io, path::Path};
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
+pub use platform::IngressEndpoint;
 
-use abyss_mitm::{DestinationAddress, FlowIngress, TargetAuthority, TransparentFlowSource};
+use std::io;
+
+use abyss_mitm::{DestinationAddress, FlowIngress, TargetAuthority};
 use thiserror::Error;
 use tokio::{sync::mpsc, task::JoinHandle};
-use tun_rs::{AsyncDevice, DeviceBuilder};
+use tun_rs::AsyncDevice;
 
 use super::{
     Ingress, IngressError, IngressFactory, IngressRuntimeStatus, PlatformFlow,
@@ -20,23 +26,15 @@ use super::{
 use crate::network_config::NetworkRuntime;
 use stack::{AcceptedFlow, PACKET_QUEUE_LIMIT, TcpStack};
 
-/// Validated administrator-provisioned TUN endpoint.
-#[derive(Debug, Clone, PartialEq)]
-pub struct IngressEndpoint {
-    device_name: String,
+/// Device lifecycle and diagnostic name for the target OS.
+pub trait TunEndpoint {
+    /// Requested device description before the interface has opened.
+    fn endpoint_label(&self) -> String;
+    /// Opens the device using the target OS's ownership model.
+    fn open(&self) -> io::Result<AsyncDevice>;
 }
 
 impl IngressEndpoint {
-    /// Creates an endpoint after startup configuration validates its name.
-    pub const fn new(device_name: String) -> Self {
-        Self { device_name }
-    }
-
-    /// Returns the administrator's interface name for diagnostics.
-    pub fn endpoint_label(&self) -> String {
-        self.device_name.clone()
-    }
-
     /// Binds new flows to the shared network routing policy.
     pub const fn into_factory(self, network: NetworkRuntime) -> TunIngressFactory {
         TunIngressFactory {
@@ -46,7 +44,7 @@ impl IngressEndpoint {
     }
 }
 
-/// Attaches to an existing TUN without changing network configuration.
+/// Opens the platform device and starts its packet task.
 pub struct TunIngressFactory {
     endpoint: IngressEndpoint,
     network: NetworkRuntime,
@@ -57,8 +55,8 @@ impl IngressFactory for TunIngressFactory {
 
     async fn start(self) -> Result<StartedIngress<Self::Ingress>, IngressError> {
         let (name, device, mtu) = tokio::task::spawn_blocking(move || {
-            let name = self.endpoint.device_name;
-            let device = Self::attach(&name)?;
+            let device = self.endpoint.open()?;
+            let name = device.name()?;
             let mtu = device.mtu()?;
             Ok::<_, io::Error>((name, device, mtu))
         })
@@ -75,7 +73,7 @@ impl IngressFactory for TunIngressFactory {
         let (sender, receiver) = mpsc::channel(32);
         let task = tokio::spawn(async move {
             if let Err(error) = Self::run(device, usize::from(mtu), self.network, sender).await {
-                tracing::error!(%error, "Linux TUN packet task failed");
+                tracing::error!(%error, "TUN packet task failed");
             }
         });
         Ok(StartedIngress::new(
@@ -83,31 +81,12 @@ impl IngressFactory for TunIngressFactory {
                 receiver,
                 task: Some(task),
             },
-            IngressRuntimeStatus::LinuxTun { device_name: name },
+            IngressRuntimeStatus::Tun { device_name: name },
         ))
     }
 }
 
 impl TunIngressFactory {
-    fn attach(name: &str) -> io::Result<AsyncDevice> {
-        // Refuse to create an unconfigured interface even if the broker was
-        // accidentally launched with CAP_NET_ADMIN. Names are validated by config.
-        let flags =
-            std::fs::read_to_string(Path::new("/sys/class/net").join(name).join("tun_flags"))?;
-        let flags = u32::from_str_radix(flags.trim().trim_start_matches("0x"), 16)
-            .map_err(io::Error::other)?;
-        if flags & 1 == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "device must be a TUN, not a TAP",
-            ));
-        }
-        DeviceBuilder::new()
-            .name(name)
-            .inherit_enable_state()
-            .build_async()
-    }
-
     #[expect(
         clippy::integer_division_remainder_used,
         reason = "tokio::select! uses remainder internally"
@@ -161,9 +140,8 @@ impl TunIngressFactory {
             None,
             None,
         );
-        let flow = PlatformFlow::new(accepted.stream, metadata).with_ingress(
-            FlowIngress::transparent(TransparentFlowSource::LinuxTransparent),
-        );
+        let flow = PlatformFlow::new(accepted.stream, metadata)
+            .with_ingress(FlowIngress::transparent(platform::FLOW_SOURCE));
         match network.snapshot().proxy() {
             Some(proxy) => flow.with_upstream_proxy(
                 proxy.clone(),
@@ -197,7 +175,7 @@ impl Ingress for TunIngress {
             if let Err(error) = task.await
                 && !error.is_cancelled()
             {
-                tracing::warn!(%error, "Linux TUN task failed");
+                tracing::warn!(%error, "TUN task failed");
             }
         }
     }
@@ -213,10 +191,10 @@ impl Drop for TunIngress {
 
 #[derive(Debug, Error)]
 pub enum TunIngressError {
-    #[error("Linux TUN attachment task failed: {0}")]
+    #[error("TUN attachment task failed: {0}")]
     Task(#[source] tokio::task::JoinError),
-    #[error("Linux TUN IO failed: {0}")]
+    #[error("TUN IO failed: {0}")]
     Io(#[source] io::Error),
-    #[error("Linux TUN packet task stopped; check the configured interface")]
+    #[error("TUN packet task stopped; check the configured interface")]
     Stopped,
 }

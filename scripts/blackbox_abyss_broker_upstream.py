@@ -218,7 +218,13 @@ def network(proxy):
 
 class Broker:
     def __init__(
-        self, directory, proxy, transparent=False, origin_sans="DNS:tls.invalid"
+        self,
+        directory,
+        proxy,
+        transparent=False,
+        origin_sans="DNS:tls.invalid",
+        *,
+        native_tun=False,
     ):
         self.directory = directory
         self.home = directory / "home"
@@ -307,6 +313,9 @@ class Broker:
             if transparent
             else 'mode = "explicit"\nlisten_addr = "127.0.0.1:0"\n'
         )
+        self.native_tun = native_tun
+        if native_tun:
+            ingress = 'mode = "macos_tun"\n'
         config.write_text(
             'schema_version = 1\n[ca]\npath = "ca"\n[proxy]\n'
             + ingress
@@ -347,7 +356,7 @@ class Broker:
                     self.api = json.loads(startup.read_text())["api_addr"]
                     self.token = self.token_file.read_text().strip()
                     status = self.request("GET", "/v1/proxy/status")
-                    if self.flow_socket:
+                    if self.flow_socket or self.native_tun:
                         return
                     self.address = tuple(
                         status["ingresses"][0]["listen_addr"].rsplit(":", 1)
@@ -399,7 +408,7 @@ class Broker:
             if startup.exists():
                 self.api = json.loads(startup.read_text())["api_addr"]
                 self.token = self.token_file.read_text().strip()
-                if not self.flow_socket:
+                if not (self.flow_socket or self.native_tun):
                     status = self.request("GET", "/v1/proxy/status")
                     host, port = status["ingresses"][0]["listen_addr"].rsplit(":", 1)
                     self.address = (host, int(port))
