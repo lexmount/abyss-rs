@@ -149,7 +149,7 @@ def main():
         for host in (host4, host6):
             assert route_interface(host) == device, (host, device)
             probe(host, http_port)
-        subprocess.run(
+        chain = subprocess.run(
             [
                 "openssl",
                 "verify",
@@ -158,8 +158,13 @@ def main():
                 str(broker.ca_file),
                 str(broker.origin_cert),
             ],
-            check=True,
         )
+        if chain.returncode:
+            for cert in (broker.ca_file, broker.origin_cert):
+                subprocess.run(
+                    ["openssl", "x509", "-in", str(cert), "-noout", "-text"], check=True
+                )
+            chain.check_returncode()
         context = ssl.create_default_context(cafile=str(broker.ca_file))
         expected_cert = ssl.PEM_cert_to_DER_cert(broker.origin_cert.read_text())
         # Verify hostname and exact origin identity on both the direct and TUN paths.

@@ -285,18 +285,28 @@ class Broker:
             "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
             "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
         )
+        # Issue from an explicit temporary CA database so the issuer, serial and
+        # leaf extensions are independent of the system OpenSSL configuration.
+        ca_config = directory / "issuer.cnf"
+        (ca / "index").touch()
+        (ca / "serial").write_text("01\n")
+        ca_config.write_text(
+            "[ca]\ndefault_ca=issuer\n[issuer]\ndefault_md=sha256\n"
+            f"database={(ca / 'index').as_posix()}\nserial={(ca / 'serial').as_posix()}\nnew_certs_dir={ca.as_posix()}\n"
+            "default_days=1\npolicy=subject_policy\n[subject_policy]\ncommonName=supplied\n"
+        )
         openssl(
-            "x509",
-            "-req",
+            "ca",
+            "-batch",
+            "-notext",
+            "-config",
+            ca_config,
+            "-cert",
+            self.ca_file,
+            "-keyfile",
+            self.ca_key,
             "-in",
             origin_csr,
-            "-CA",
-            self.ca_file,
-            "-CAkey",
-            self.ca_key,
-            "-CAcreateserial",
-            "-days",
-            "1",
             "-extfile",
             extension,
             "-out",
