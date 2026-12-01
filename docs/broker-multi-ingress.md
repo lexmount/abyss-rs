@@ -6,6 +6,12 @@ adapter is active. The static configuration keeps the primary listener in
 supported ingress mode. Endpoint options apply to their own listener. The
 upstream route and broker policies belong to the whole process.
 
+Use `[proxy]` for the macOS Network Extension or Windows WFP listener. Desktop
+adapters discover their native endpoint through the singular status fields.
+The broker rejects either adapter in an additional slot before binding. The
+CLI finds its `explicit_http` listener by source, including when it is an
+additional ingress. Its `--port` option updates only that listener.
+
 The broker resolves and validates the complete plan before binding. A single
 worker owns the bound listeners, selects ready accepts fairly and shares one
 connection limit and shutdown deadline across them. Connection preparation

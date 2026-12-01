@@ -95,6 +95,7 @@ impl Ingress for IngressSet {
         let adapter = async {
             Self::accept_from(&mut self.adapter)
                 .await
+                .map(Box::new)
                 .map(AcceptedConnection::Adapter)
         };
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -111,7 +112,7 @@ impl Ingress for IngressSet {
         // All branches await cancel-safe socket accepts or a TUN channel receive.
         // Protocol decoding stays in the connection task so one slow peer cannot stall others.
         tokio::select! {
-            accepted = Self::accept_from(&mut self.explicit) => accepted.map(AcceptedConnection::Explicit),
+            accepted = Self::accept_from(&mut self.explicit) => accepted.map(Box::new).map(AcceptedConnection::Explicit),
             result = adapter => result,
             result = tun => result,
         }
@@ -132,9 +133,9 @@ impl Ingress for IngressSet {
 
 /// Defers source-specific preparation until the connection owns a worker slot.
 pub enum AcceptedConnection {
-    Explicit(ExplicitConnection),
+    Explicit(Box<ExplicitConnection>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    Adapter(AdapterConnection),
+    Adapter(Box<AdapterConnection>),
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     Tun(Box<PlatformFlow>),
 }

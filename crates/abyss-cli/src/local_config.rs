@@ -99,34 +99,55 @@ pub enum LocalProxyMode {
     Explicit,
     MacosNetworkExtension,
     WindowsWfp,
+    LinuxTun,
+    MacosTun,
 }
 
-/// Explicit proxy settings persisted in the broker startup file.
-#[derive(Debug, Deserialize, Serialize)]
+/// Settings for one configured ingress, shared by primary and additional entries.
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalIngressConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<LocalProxyMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    listen_addr: Option<SocketAddr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    socket_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_name: Option<String>,
+}
+
+/// Static listeners and their shared upstream.
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalProxyConfig {
-    /// Explicit mode is the only mode controlled by the CLI.
-    #[serde(default)]
-    pub mode: LocalProxyMode,
-    /// Loopback address used by the broker, or port zero for automatic choice.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub listen_addr: Option<SocketAddr>,
-    /// Reserved platform flow socket for non-explicit modes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub socket_path: Option<PathBuf>,
-    /// Optional protocol-based next hop, preserved when the CLI rewrites settings.
+    #[serde(flatten)]
+    primary: LocalIngressConfig,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    additional_ingresses: Vec<LocalIngressConfig>,
+    /// Optional next hop, preserved when the CLI rewrites settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
 }
 
-impl Default for LocalProxyConfig {
-    fn default() -> Self {
-        Self {
-            mode: LocalProxyMode::Explicit,
-            listen_addr: None,
-            socket_path: None,
-            upstream: None,
-        }
+impl LocalProxyConfig {
+    fn explicit_index(&self) -> Result<usize, CliError> {
+        // An omitted primary mode selects the broker's platform default.
+        let implicit_explicit =
+            self.primary.mode.is_none() && !cfg!(any(target_os = "macos", target_os = "windows"));
+        std::iter::once(&self.primary)
+            .chain(&self.additional_ingresses)
+            .enumerate()
+            .find_map(|(index, ingress)| {
+                (matches!(ingress.mode, Some(LocalProxyMode::Explicit))
+                    || (index == 0 && implicit_explicit))
+                    .then_some(index)
+            })
+            .ok_or_else(|| {
+                CliError::InvalidConfiguration(
+                    "the Abyss CLI requires an explicit proxy ingress".to_owned(),
+                )
+            })
     }
 }
 
@@ -169,7 +190,13 @@ impl Default for LocalConfig {
             schema_version: CONFIG_SCHEMA_VERSION,
             devtools: LocalDevtoolsConfig::default(),
             ca: LocalCaConfig::default(),
-            proxy: LocalProxyConfig::default(),
+            proxy: LocalProxyConfig {
+                primary: LocalIngressConfig {
+                    mode: Some(LocalProxyMode::Explicit),
+                    ..LocalIngressConfig::default()
+                },
+                ..LocalProxyConfig::default()
+            },
         }
     }
 }
@@ -207,29 +234,29 @@ impl LocalConfig {
     }
 
     /// Selects an explicitly requested proxy port and reports whether it changed.
-    pub(crate) fn set_explicit_proxy_port(&mut self, requested_port: u16) -> bool {
-        let mut desired = self
-            .proxy
+    pub(crate) fn set_explicit_proxy_port(
+        &mut self,
+        requested_port: u16,
+    ) -> Result<bool, CliError> {
+        let index = self.proxy.explicit_index()?;
+        let ingress = std::iter::once(&mut self.proxy.primary)
+            .chain(&mut self.proxy.additional_ingresses)
+            .nth(index)
+            .expect("index belongs to the same listener configuration");
+        let mut desired = ingress
             .listen_addr
             .unwrap_or_else(|| loopback_proxy_listen_addr(requested_port));
-        // Apply --port to an existing listener too, preserving its IP and IPv6
-        // scope/flow information. SocketAddr has no with_port builder method.
         desired.set_port(requested_port);
-        if self.proxy.listen_addr == Some(desired) {
-            return false;
+        if ingress.listen_addr == Some(desired) {
+            return Ok(false);
         }
-        self.proxy.listen_addr = Some(desired);
-        true
+        ingress.listen_addr = Some(desired);
+        Ok(true)
     }
 
-    /// Rejects transparent proxy modes at the CLI boundary.
-    pub(crate) fn require_explicit_mode(&self) -> Result<(), CliError> {
-        if matches!(&self.proxy.mode, LocalProxyMode::Explicit) {
-            return Ok(());
-        }
-        Err(CliError::InvalidConfiguration(
-            "the Abyss CLI supports only proxy.mode=explicit".to_owned(),
-        ))
+    /// Requires an explicit listener before the CLI starts its broker.
+    pub(crate) fn require_explicit_ingress(&self) -> Result<(), CliError> {
+        self.proxy.explicit_index().map(|_| ())
     }
 
     /// Writes the static configuration atomically using the platform file policy.
@@ -243,7 +270,7 @@ impl LocalConfig {
             upstream
                 .validate()
                 .map_err(|error| CliError::InvalidConfiguration(error.to_string()))?;
-            self.require_explicit_mode()?;
+            self.require_explicit_ingress()?;
         }
         Ok(())
     }
@@ -486,7 +513,10 @@ mod tests {
         config.proxy.upstream = Some(upstream.clone());
         config.write(&path).expect("write upstream config");
         let mut loaded = LocalConfig::load(&path).expect("load upstream config");
-        assert!(loaded.set_explicit_proxy_port(18080), "update port");
+        assert!(
+            loaded.set_explicit_proxy_port(18080).unwrap(),
+            "update port"
+        );
         loaded.write(&path).expect("rewrite config");
         let reloaded = LocalConfig::load(&path).expect("reload config");
         assert_eq!(
@@ -630,10 +660,13 @@ mod tests {
             .expect("open CLI runtime policy default should parse");
 
         config
-            .require_explicit_mode()
+            .require_explicit_ingress()
             .expect("the open CLI default must use explicit proxy mode");
-        assert!(matches!(config.proxy.mode, LocalProxyMode::Explicit));
-        assert_eq!(config.proxy.listen_addr, None);
+        assert!(matches!(
+            config.proxy.primary.mode,
+            Some(LocalProxyMode::Explicit)
+        ));
+        assert_eq!(config.proxy.primary.listen_addr, None);
         assert_eq!(config.devtools.log_location, Some(PathBuf::from("logs")));
         assert_eq!(config.ca.path, PathBuf::from("ca"));
 
@@ -740,17 +773,40 @@ mod tests {
     fn explicit_listener_omits_the_dynamic_default_and_accepts_custom_port() {
         let mut config = LocalConfig::default();
 
-        assert_eq!(config.proxy.listen_addr, None);
-        assert!(config.set_explicit_proxy_port(30123));
+        assert_eq!(config.proxy.primary.listen_addr, None);
+        assert!(config.set_explicit_proxy_port(30123).unwrap());
         assert_eq!(
-            config.proxy.listen_addr,
+            config.proxy.primary.listen_addr,
             Some(
                 "127.0.0.1:30123"
                     .parse()
                     .expect("custom address should parse")
             )
         );
-        assert!(!config.set_explicit_proxy_port(30123));
+        assert!(!config.set_explicit_proxy_port(30123).unwrap());
+    }
+
+    #[test]
+    fn port_change_preserves_other_ingresses_and_updates_only_the_explicit_address() {
+        let text = r#"
+schema_version = 1
+[proxy]
+mode = "macos_network_extension"
+socket_path = "flow.sock"
+[[proxy.additional_ingresses]]
+mode = "macos_tun"
+[[proxy.additional_ingresses]]
+mode = "explicit"
+listen_addr = "[::1]:1234"
+"#;
+        let mut config: LocalConfig = toml::from_str(text).unwrap();
+        config.require_explicit_ingress().unwrap();
+        assert!(config.set_explicit_proxy_port(5678).unwrap());
+        assert!(!config.set_explicit_proxy_port(5678).unwrap());
+        let saved = toml::Value::try_from(config).unwrap();
+        let mut expected: toml::Value = toml::from_str(text).unwrap();
+        expected["proxy"]["additional_ingresses"][1]["listen_addr"] = "[::1]:5678".into();
+        assert_eq!(saved["proxy"], expected["proxy"]);
     }
 
     #[test]
@@ -763,11 +819,11 @@ mod tests {
         ] {
             let mut config = LocalConfig::default();
             let mut expected = listener.parse::<std::net::SocketAddr>().expect("listener");
-            config.proxy.listen_addr = Some(expected);
+            config.proxy.primary.listen_addr = Some(expected);
             expected.set_port(30123);
-            assert!(config.set_explicit_proxy_port(30123));
-            assert_eq!(config.proxy.listen_addr, Some(expected));
-            assert!(!config.set_explicit_proxy_port(30123));
+            assert!(config.set_explicit_proxy_port(30123).unwrap());
+            assert_eq!(config.proxy.primary.listen_addr, Some(expected));
+            assert!(!config.set_explicit_proxy_port(30123).unwrap());
         }
     }
 }

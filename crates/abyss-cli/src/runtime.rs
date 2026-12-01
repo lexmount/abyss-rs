@@ -70,8 +70,10 @@ pub fn ensure_started_with_progress(
 ) -> Result<RunningBroker, CliError> {
     ensure_config(paths)?;
     let mut config = LocalConfig::load(&paths.config_file())?;
-    config.require_explicit_mode()?;
-    let config_changed = requested_port.is_some_and(|port| config.set_explicit_proxy_port(port));
+    let config_changed = requested_port
+        .map(|port| config.set_explicit_proxy_port(port))
+        .transpose()?
+        .unwrap_or(false);
     if config_changed {
         config.write(&paths.config_file())?;
     }
@@ -116,7 +118,7 @@ fn sync_delivery_credential(
 pub fn ensure_config(paths: &CliPaths) -> Result<(), CliError> {
     let config_path = paths.config_file();
     let config = LocalConfig::load(&config_path)?;
-    config.require_explicit_mode()?;
+    config.require_explicit_ingress()?;
     let policy_path = paths.runtime_policy_file();
     let policy = LocalRuntimePolicy::load(&policy_path)?;
     CliProductConfig::load(&paths.product_config_file())?;
@@ -186,7 +188,7 @@ mod tests {
         let config = LocalConfig::load(&paths.config_file())
             .expect("seeded startup configuration should load");
         config
-            .require_explicit_mode()
+            .require_explicit_ingress()
             .expect("seeded configuration must stay explicit");
         assert!(paths.runtime_policy_file().is_file());
         assert!(paths.product_config_file().is_file());
@@ -235,9 +237,12 @@ mod tests {
         let contents = b"schema_version = 1\n[proxy]\nmode = \"windows_wfp\"\n";
         fs::write(paths.config_file(), contents).expect("test config should write");
 
-        let error =
-            ensure_config(&paths).expect_err("the CLI must never accept a transparent proxy mode");
-        assert!(error.to_string().contains("proxy.mode=explicit"));
+        let error = ensure_config(&paths).expect_err("the CLI needs an explicit ingress");
+        assert!(
+            error
+                .to_string()
+                .contains("requires an explicit proxy ingress")
+        );
         assert_eq!(
             fs::read(paths.config_file()).expect("rejected config should remain readable"),
             contents

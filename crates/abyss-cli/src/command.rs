@@ -415,14 +415,10 @@ impl StatusBroker {
         if !matches!(status.lifecycle, ProxyLifecycle::Running) {
             return ("stopped".to_owned(), false);
         }
-        let mode = status
-            .mode
-            .as_ref()
-            .map_or("explicit", crate::broker::ProxyMode::as_str);
-        let address = status
-            .listen_addr
-            .map_or_else(|| "unknown".to_owned(), |address| address.to_string());
-        (format!("{mode}:{address}"), status.listen_addr.is_some())
+        (
+            status.listener_label(),
+            status.explicit_listen_addr().is_some(),
+        )
     }
 }
 
@@ -457,14 +453,7 @@ impl StatusCommandRunner {
                 && let Ok(status) = public.proxy_status()
                 && matches!(&status.lifecycle, ProxyLifecycle::Running)
             {
-                let mode = status
-                    .mode
-                    .as_ref()
-                    .map_or("explicit", crate::broker::ProxyMode::as_str);
-                let address = status
-                    .listen_addr
-                    .map_or_else(|| "unknown".to_owned(), |address| address.to_string());
-                proxy = format!("{mode}:{address}");
+                proxy = status.listener_label();
             }
             if let Some(connection) = &broker.connection
                 && let Ok(broker) = connection.authenticated_client()

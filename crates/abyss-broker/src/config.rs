@@ -371,6 +371,17 @@ impl ProxyConfig {
                     message: format!("duplicate proxy ingress mode {}", mode.name()),
                 });
             }
+            if matches!(
+                mode,
+                ProxyIngressMode::MacosNetworkExtension | ProxyIngressMode::WindowsWfp
+            ) {
+                return Err(BrokerConfigError::Invalid {
+                    message: format!(
+                        "configure {} as the primary [proxy] ingress so the desktop adapter can find its endpoint",
+                        mode.name()
+                    ),
+                });
+            }
             ingress.validate_shape()?;
         }
         Ok(())
@@ -819,6 +830,8 @@ socket_path = "run/flow.sock"
             "",
             "mode = 'explicit'",
             "mode = 'macos_tun'\nlisten_addr = '127.0.0.1:0'",
+            "mode = 'macos_network_extension'",
+            "mode = 'windows_wfp'",
             "mode = 'macos_network_extension'\nsocket_path = ''",
             "mode = 'macos_network_extension'\nsockt_path = 'ignored'",
             "mode = 'macos_network_extension'\n[[proxy.additional_ingresses]]\nmode = 'macos_network_extension'",
@@ -830,14 +843,11 @@ socket_path = "run/flow.sock"
         }
 
         let config = load_temp_config(
-            "schema_version = 1\n[proxy]\nmode = 'explicit'\n[[proxy.additional_ingresses]]\nmode = 'macos_network_extension'\nsocket_path = 'secondary.sock'\n",
+            "schema_version = 1\n[proxy]\nmode = 'macos_network_extension'\nsocket_path = 'primary.sock'\n[[proxy.additional_ingresses]]\nmode = 'explicit'\n",
         ).await.unwrap();
         assert_eq!(
-            config.proxy.additional_ingresses[0]
-                .socket_path
-                .as_ref()
-                .unwrap(),
-            &std::env::temp_dir().join("secondary.sock")
+            config.proxy.primary.socket_path.as_ref().unwrap(),
+            &std::env::temp_dir().join("primary.sock")
         );
         assert_eq!(config.proxy.plan().is_ok(), cfg!(target_os = "macos"));
     }
