@@ -361,8 +361,8 @@ impl StoppedProxyRuntime {
     ) -> Result<StartedProxyStatus, BrokerError> {
         let requested_plan = plan.clone();
         match plan {
-            #[cfg(target_os = "linux")]
-            ProxyPlan::LinuxTun { tun } => {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            ProxyPlan::Tun { tun } => {
                 let started =
                     Self::bind_factory(tun.into_factory(services.network.clone())).await?;
                 Ok(self.publish(started, requested_plan, services, state).await)
@@ -540,8 +540,8 @@ where
                         Err(error) => {
                             self.diagnostics.record_accept_error(error.to_string());
                             tracing::warn!(%error, "broker ingress accept failed");
-                            #[cfg(target_os = "linux")]
-                            if matches!(error, crate::ingress::IngressError::LinuxTun(_)) {
+                            #[cfg(any(target_os = "linux", target_os = "macos"))]
+                            if matches!(error, crate::ingress::IngressError::Tun(_)) {
                                 break;
                             }
                         }

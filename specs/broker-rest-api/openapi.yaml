@@ -292,7 +292,7 @@ components:
       required: [source, listen_addr]
       properties:
         source:
-          enum: [explicit_http, macos_network_extension, windows_wfp, linux_tun]
+          enum: [explicit_http, macos_network_extension, windows_wfp, linux_tun, macos_tun]
         listen_addr:
           oneOf:
             - type: string
@@ -301,7 +301,7 @@ components:
           type: string
         device_name:
           type: string
-          description: Administrator-provisioned Linux TUN interface.
+          description: Bound Linux or macOS TUN interface.
     NetworkConfig:
       type: object
       additionalProperties: false

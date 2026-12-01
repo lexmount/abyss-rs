@@ -49,6 +49,8 @@ pub enum IngressSource {
     WindowsWfp,
     /// Linux TUN TCP ingress.
     LinuxTun,
+    /// macOS native utun TCP ingress.
+    MacosTun,
 }
 
 /// One bound ingress returned by the status API.
@@ -61,7 +63,7 @@ pub struct IngressStatus {
     /// Bound Unix socket for filesystem-based ingresses.
     #[serde(default)]
     pub socket_path: Option<String>,
-    /// Linux TUN interface name; absent on other ingresses.
+    /// Interface name for Linux or macOS TUN ingress.
     #[serde(default)]
     pub device_name: Option<String>,
 }

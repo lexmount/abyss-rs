@@ -64,6 +64,8 @@ pub enum FlowIngress {
 pub enum TransparentFlowSource {
     /// macOS Network Extension transparent proxy bridge.
     MacosNetworkExtension,
+    /// macOS native utun TCP adapter.
+    MacosTun,
     /// Windows WFP connect-redirection adapter.
     WindowsWfp,
     /// Linux TUN transparent TCP adapter.
@@ -235,6 +237,9 @@ impl FlowIngress {
             Self::Transparent {
                 source: TransparentFlowSource::MacosNetworkExtension,
             } => "macos_network_extension",
+            Self::Transparent {
+                source: TransparentFlowSource::MacosTun,
+            } => "macos_tun",
             Self::Transparent {
                 source: TransparentFlowSource::WindowsWfp,
             } => "windows_wfp",

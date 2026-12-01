@@ -99,7 +99,7 @@ pub struct IngressStatus {
     /// Bound Unix socket for filesystem-based ingresses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket_path: Option<PathBuf>,
-    /// Administrator-provisioned TUN interface on Linux.
+    /// Bound TUN interface on Linux or macOS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_name: Option<String>,
 }
@@ -111,6 +111,8 @@ pub struct IngressStatus {
 pub enum IngressSource {
     /// Linux TUN TCP ingress.
     LinuxTun,
+    /// macOS native utun TCP ingress.
+    MacosTun,
     /// Local explicit HTTP proxy listener.
     ExplicitHttp,
     /// macOS Network Extension flow ingress.

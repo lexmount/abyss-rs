@@ -28,6 +28,22 @@ jobs:
       - name: Check rustfmt
         run: cargo +nightly fmt --all -- --check
 
+  macos-tun:
+    name: Native macOS TUN
+    # Interface creation needs root. Keep the privileged fixture on an ephemeral VM.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the standalone broker
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal
+          cargo +1.98.0 build --locked -p abyss-broker
+      - name: Exercise IPv4, IPv6, TLS and device lifecycle
+        run: sudo "$(command -v python3)" -B scripts/blackbox_abyss_broker_macos_tun.py
+
   build:
     name: Rust build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

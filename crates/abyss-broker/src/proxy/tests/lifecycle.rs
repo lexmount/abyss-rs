@@ -286,21 +286,21 @@ async fn supervision_does_not_retain_the_last_service_handle() {
         .unwrap();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct ClosedTunIngress;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Ingress for ClosedTunIngress {
     type Accepted = PlatformFlow;
 
     fn accept(
         &mut self,
     ) -> impl std::future::Future<Output = Result<Self::Accepted, IngressError>> + Send {
-        std::future::ready(Err(crate::ingress::linux::TunIngressError::Stopped.into()))
+        std::future::ready(Err(crate::ingress::tun::TunIngressError::Stopped.into()))
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn closed_tun_channel_publishes_normal_worker_exit_without_status_calls() {
     let service = test_proxy_service().await;
