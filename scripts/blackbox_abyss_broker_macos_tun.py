@@ -66,10 +66,10 @@ def route_interface(host):
     ).get("interface")
 
 
-def probe(host, context=None):
+def probe(host, port, context=None):
     with ExitStack() as stack:
         stream = stack.enter_context(
-            socket.create_connection((str(host), 443 if context else 80), timeout=5)
+            socket.create_connection((str(host), port), timeout=5)
         )
         if context:
             stream = stack.enter_context(
@@ -77,7 +77,7 @@ def probe(host, context=None):
             )
         authority = f"[{host}]" if host.version == 6 else str(host)
         stream.sendall(
-            f"GET /probe HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n".encode()
+            f"GET /probe HTTP/1.1\r\nHost: {authority}:{port}\r\nConnection: close\r\n\r\n".encode()
         )
         assert read_all(stream).endswith(b"\r\n\r\nsecure")
 
@@ -143,15 +143,32 @@ def main():
             ],
             check=True,
         )
+        http_port = origin.server_address[1]
+        tls_port = tls_origin.server_address[1]
         for host in (host4, host6):
             assert route_interface(host) == device, (host, device)
-            probe(host)
-        probe(host4, ssl.create_default_context(cafile=str(broker.ca_file)))
+            probe(host, http_port)
+        context = ssl.create_default_context(cafile=str(broker.ca_file))
+        # Check the fixture's certificate chain independently of the packet path.
+        with socket.create_connection(tls_origin.server_address, timeout=5) as raw:
+            with context.wrap_socket(raw, server_hostname="tls.invalid"):
+                pass
+        try:
+            probe(host4, tls_port, context)
+        except OSError:
+            print(
+                "TLS origin accepts:",
+                tls_origin.accepted,
+                "CONNECT targets:",
+                [head.split(b"\r\n", 1)[0] for head in proxy.requests],
+                flush=True,
+            )
+            raise
         assert len(origin.requests) == 2 and len(tls_origin.requests) == 1
         assert [line.split(b"\r\n", 1)[0] for line in proxy.requests] == [
-            f"CONNECT {host4}:80 HTTP/1.1".encode(),
-            f"CONNECT [{host6}]:80 HTTP/1.1".encode(),
-            b"CONNECT tls.invalid:443 HTTP/1.1",
+            f"CONNECT {host4}:{http_port} HTTP/1.1".encode(),
+            f"CONNECT [{host6}]:{http_port} HTTP/1.1".encode(),
+            f"CONNECT tls.invalid:{tls_port} HTTP/1.1".encode(),
         ]
         broker.close()
         assert_released(device)
