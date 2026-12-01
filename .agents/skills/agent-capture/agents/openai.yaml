@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Request Capture"
+  short_description: "Capture Agent model-request HTTPS plaintext locally"
+  default_prompt: "Use $agent-capture to capture and inspect the plaintext model requests a local Agent client sends to its provider."
