@@ -277,7 +277,7 @@ components:
             - type: "null"
         ingresses:
           type: array
-          maxItems: 1
+          description: Bound endpoints in configuration order. Singular fields describe the first endpoint.
           items:
             $ref: "#/components/schemas/IngressStatus"
         listen_addr:

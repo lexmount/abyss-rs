@@ -28,6 +28,16 @@ to trust the broker's CA. Explicit proxy connections do not require authenticati
 so use network access controls to restrict who can reach an exposed listener.
 The REST control API retains its separate loopback-only listener and bearer token.
 
+## Run additional listeners
+
+Each `[[proxy.additional_ingresses]]` table selects another supported ingress
+mode and its endpoint settings. Each mode can appear once. The broker binds all
+configured listeners before reporting readiness and stops them together.
+`GET /v1/proxy/status` lists each source and its bound endpoint in
+`ingresses`. The singular fields describe the primary `[proxy]` listener.
+See [broker ingress lifecycle](../../docs/broker-multi-ingress.md) for the
+configuration and compatibility contract.
+
 ## Receive Linux TUN traffic
 
 Linux can attach to an administrator-provisioned persistent TUN interface:

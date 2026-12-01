@@ -4,4 +4,4 @@ mod redirect_records;
 mod redirected_tcp;
 mod upstream;
 
-pub use redirected_tcp::IngressEndpoint;
+pub use redirected_tcp::{IngressEndpoint, RedirectedTcpConnection, RedirectedTcpIngress};

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
-    ingress::{ProxyPlan, explicit::ExplicitIngressEndpoint},
+    ingress::{IngressPlan, ProxyPlan, explicit::ExplicitIngressEndpoint},
     platform::PlatformAdapter,
 };
 
@@ -87,9 +87,24 @@ pub struct CaConfig {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProxyConfig {
+    /// Primary endpoint for the legacy single-listener status fields.
+    #[serde(flatten)]
+    pub primary: IngressConfig,
+    /// Other listeners bound and stopped together with the primary endpoint.
+    #[serde(default, skip_serializing_if = "<[IngressConfig]>::is_empty")]
+    pub additional_ingresses: Box<[IngressConfig]>,
+    /// Initial HTTP CONNECT next hop for supported ingress modes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
+}
+
+/// Settings for one ingress in the broker's startup plan.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IngressConfig {
     /// Selected proxy ingress implementation.
     #[serde(default)]
-    pub mode: ProxyIngressMode,
+    pub mode: Option<ProxyIngressMode>,
     /// Optional IPv4 or IPv6 endpoint for explicit-proxy ingress.
     #[serde(default)]
     pub listen_addr: Option<SocketAddr>,
@@ -99,9 +114,6 @@ pub struct ProxyConfig {
     /// Existing persistent Linux TUN device, provisioned outside the broker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_name: Option<String>,
-    /// Initial HTTP CONNECT next hop for supported ingress modes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
 }
 
 /// Artifact-level proxy ingress choices.
@@ -310,16 +322,6 @@ impl BrokerConfig {
                 message: "devtools.log_location must not be empty".to_owned(),
             });
         }
-        if self
-            .proxy
-            .socket_path
-            .as_ref()
-            .is_some_and(|path| path.as_os_str().is_empty())
-        {
-            return Err(BrokerConfigError::Invalid {
-                message: "proxy.socket_path must not be empty".to_owned(),
-            });
-        }
         self.proxy.validate_shape()?;
         Ok(())
     }
@@ -327,20 +329,57 @@ impl BrokerConfig {
     fn resolve_relative_paths(&mut self, base: &Path) {
         resolve_relative_path(&mut self.ca.path, base);
         resolve_relative_path(&mut self.devtools.log_location, base);
-        resolve_relative_path(&mut self.proxy.socket_path, base);
+        std::iter::once(&mut self.proxy.primary)
+            .chain(self.proxy.additional_ingresses.iter_mut())
+            .for_each(|ingress| resolve_relative_path(&mut ingress.socket_path, base));
     }
 }
 
 impl ProxyConfig {
-    /// Resolves this static configuration into a target-supported proxy plan.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the selected mode is unavailable in this artifact
-    /// or its endpoint is invalid.
+    /// Resolves all endpoints before the broker acquires any resources.
     pub fn plan(&self) -> Result<ProxyPlan, BrokerConfigError> {
         self.validate_shape()?;
-        match self.mode {
+        Ok(ProxyPlan {
+            primary: self.primary.plan()?,
+            additional: self
+                .additional_ingresses
+                .iter()
+                .map(IngressConfig::plan)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn validate_shape(&self) -> Result<(), BrokerConfigError> {
+        if let Some(upstream) = &self.upstream {
+            upstream
+                .validate()
+                .map_err(|error| BrokerConfigError::Invalid {
+                    message: error.to_string(),
+                })?;
+        }
+        self.primary.validate_shape()?;
+        for (index, ingress) in self.additional_ingresses.iter().enumerate() {
+            let mode = ingress.mode.ok_or_else(|| BrokerConfigError::Invalid {
+                message: "additional proxy ingresses must specify a mode".to_owned(),
+            })?;
+            if self.primary.mode.unwrap_or_default() == mode
+                || self.additional_ingresses[..index]
+                    .iter()
+                    .any(|earlier| earlier.mode == ingress.mode)
+            {
+                return Err(BrokerConfigError::Invalid {
+                    message: format!("duplicate proxy ingress mode {}", mode.name()),
+                });
+            }
+            ingress.validate_shape()?;
+        }
+        Ok(())
+    }
+}
+
+impl IngressConfig {
+    fn plan(&self) -> Result<IngressPlan, BrokerConfigError> {
+        match self.mode.unwrap_or_default() {
             ProxyIngressMode::Explicit => {
                 let address = self.listen_addr.unwrap_or_else(|| {
                     DEFAULT_EXPLICIT_PROXY_ENDPOINT
@@ -348,12 +387,12 @@ impl ProxyConfig {
                         .expect("built-in explicit endpoint should parse")
                 });
                 let endpoint = ExplicitIngressEndpoint::new(address);
-                Ok(ProxyPlan::explicit(endpoint))
+                Ok(IngressPlan::explicit(endpoint))
             }
             ProxyIngressMode::MacosTun => {
                 #[cfg(target_os = "macos")]
                 {
-                    Ok(ProxyPlan::Tun {
+                    Ok(IngressPlan::Tun {
                         tun: crate::ingress::tun::IngressEndpoint,
                     })
                 }
@@ -365,7 +404,7 @@ impl ProxyConfig {
             ProxyIngressMode::LinuxTun => {
                 #[cfg(target_os = "linux")]
                 {
-                    Ok(ProxyPlan::Tun {
+                    Ok(IngressPlan::Tun {
                         tun: crate::ingress::tun::IngressEndpoint::new(
                             self.device_name.clone().expect("validated TUN device name"),
                         ),
@@ -383,7 +422,7 @@ impl ProxyConfig {
                         .socket_path
                         .clone()
                         .unwrap_or_else(|| PathBuf::from(DEFAULT_FLOW_SOCKET));
-                    Ok(ProxyPlan::transparent(
+                    Ok(IngressPlan::transparent(
                         crate::ingress::platform::TransparentIngressEndpoint::framed_unix(socket),
                     ))
                 }
@@ -401,7 +440,7 @@ impl ProxyConfig {
                             .expect("built-in Windows WFP endpoint should parse")
                     });
                     validate_loopback_address(address, "proxy.listen_addr")?;
-                    Ok(ProxyPlan::transparent(
+                    Ok(IngressPlan::transparent(
                         crate::ingress::platform::TransparentIngressEndpoint::redirected_tcp(
                             address,
                         ),
@@ -419,26 +458,29 @@ impl ProxyConfig {
         BrokerConfigError::Invalid {
             message: format!(
                 "proxy mode `{}` is unavailable in the {} broker artifact",
-                self.mode.name(),
+                self.mode.unwrap_or_default().name(),
                 std::env::consts::OS
             ),
         }
     }
 
     fn validate_shape(&self) -> Result<(), BrokerConfigError> {
-        if self.mode != ProxyIngressMode::LinuxTun && self.device_name.is_some() {
+        if self.mode.unwrap_or_default() != ProxyIngressMode::LinuxTun && self.device_name.is_some()
+        {
             return Err(BrokerConfigError::Invalid {
                 message: "proxy.device_name requires mode=linux_tun".to_owned(),
             });
         }
-        if let Some(upstream) = &self.upstream {
-            upstream
-                .validate()
-                .map_err(|error| BrokerConfigError::Invalid {
-                    message: error.to_string(),
-                })?;
+        if self
+            .socket_path
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
+            return Err(BrokerConfigError::Invalid {
+                message: "proxy.socket_path must not be empty".to_owned(),
+            });
         }
-        match self.mode {
+        match self.mode.unwrap_or_default() {
             ProxyIngressMode::MacosTun => {
                 if self.listen_addr.is_some() || self.socket_path.is_some() {
                     return Err(BrokerConfigError::Invalid {
@@ -568,7 +610,7 @@ listen_addr = "127.0.0.1:28999"
         assert_eq!(config.devtools.log_level, LogLevel::Debug);
         assert!(config.devtools.performance_trace);
         assert_eq!(config.ca.path, Some(ca_path));
-        assert_eq!(config.proxy.mode, ProxyIngressMode::Explicit);
+        assert_eq!(config.proxy.primary.mode, Some(ProxyIngressMode::Explicit));
     }
 
     #[tokio::test]
@@ -596,7 +638,7 @@ socket_path = "run/flow.sock"
         );
         assert_eq!(config.ca.path, Some(std::env::temp_dir().join("ca")));
         assert_eq!(
-            config.proxy.socket_path,
+            config.proxy.primary.socket_path,
             Some(std::env::temp_dir().join("run/flow.sock"))
         );
     }
@@ -757,7 +799,10 @@ socket_path = "run/flow.sock"
     #[test]
     fn explicit_mode_uses_an_ephemeral_loopback_listener_when_omitted() {
         let config = super::ProxyConfig {
-            mode: ProxyIngressMode::Explicit,
+            primary: super::IngressConfig {
+                mode: Some(ProxyIngressMode::Explicit),
+                ..super::IngressConfig::default()
+            },
             ..super::ProxyConfig::default()
         };
 
@@ -766,6 +811,35 @@ socket_path = "run/flow.sock"
             .expect("explicit proxy should be available on every broker artifact");
 
         assert_eq!(plan.endpoint_label(), "127.0.0.1:0");
+    }
+
+    #[tokio::test]
+    async fn additional_ingresses_validate_scope_mode_and_endpoint() {
+        for extra in [
+            "",
+            "mode = 'explicit'",
+            "mode = 'macos_tun'\nlisten_addr = '127.0.0.1:0'",
+            "mode = 'macos_network_extension'\nsocket_path = ''",
+            "mode = 'macos_network_extension'\nsockt_path = 'ignored'",
+            "mode = 'macos_network_extension'\n[[proxy.additional_ingresses]]\nmode = 'macos_network_extension'",
+        ] {
+            let config = format!(
+                "schema_version = 1\n[proxy]\nmode = 'explicit'\n[[proxy.additional_ingresses]]\n{extra}\n"
+            );
+            assert!(load_temp_config(&config).await.is_err(), "{extra}");
+        }
+
+        let config = load_temp_config(
+            "schema_version = 1\n[proxy]\nmode = 'explicit'\n[[proxy.additional_ingresses]]\nmode = 'macos_network_extension'\nsocket_path = 'secondary.sock'\n",
+        ).await.unwrap();
+        assert_eq!(
+            config.proxy.additional_ingresses[0]
+                .socket_path
+                .as_ref()
+                .unwrap(),
+            &std::env::temp_dir().join("secondary.sock")
+        );
+        assert_eq!(config.proxy.plan().is_ok(), cfg!(target_os = "macos"));
     }
 
     #[tokio::test]
@@ -897,7 +971,10 @@ socket_path = "run/flow.sock"
     #[test]
     fn windows_wfp_mode_uses_an_ephemeral_builtin_listener_when_omitted() {
         let config = super::ProxyConfig {
-            mode: ProxyIngressMode::WindowsWfp,
+            primary: super::IngressConfig {
+                mode: Some(ProxyIngressMode::WindowsWfp),
+                ..super::IngressConfig::default()
+            },
             ..super::ProxyConfig::default()
         };
 

@@ -141,6 +141,33 @@ fn broker_command_runs_explicit_ingress() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn second_bind_failure_rolls_back_the_first_listener() {
+    let occupied = TcpListener::bind(loopback_ephemeral_addr()).unwrap();
+    let address = occupied.local_addr().unwrap();
+    let api = reserve_api_loopback_addr();
+    let socket = PathBuf::from(format!(
+        "/tmp/abyss-rollback-{}-{}.sock",
+        std::process::id(),
+        api.port()
+    ));
+    let mut broker = BrokerProcess::spawn_with_options(
+        api,
+        None,
+        json!({
+            "mode": "macos_network_extension",
+            "socket_path": socket,
+            "additional_ingresses": [{"mode": "explicit", "listen_addr": address}],
+        }),
+    );
+    assert!(!broker.wait_for_exit_status().success());
+    assert!(broker.read_log().contains(&address.to_string()));
+    assert!(!socket.exists(), "rollback must remove the primary socket");
+    assert!(!broker.auth_token_file.exists());
+    drop(occupied);
+}
+
+#[test]
 #[cfg(unix)]
 fn broker_sigterm_stops_gracefully_and_removes_control_token() {
     let api_addr = reserve_api_loopback_addr();
