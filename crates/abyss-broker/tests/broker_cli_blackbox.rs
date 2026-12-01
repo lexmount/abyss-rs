@@ -399,7 +399,7 @@ fn broker_command_runs_framed_unix_ingress() {
 fn custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries() {
     let api_addr = reserve_api_loopback_addr();
     let socket_path = std::env::temp_dir().join(format!(
-        "abyss-broker-custom-harness-{}-{}.sock",
+        "ne-{}-{}.sock",
         std::process::id(),
         api_addr.port()
     ));
@@ -460,71 +460,76 @@ fn custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries() 
     );
     assert_eq!(read_plugin_frame(&mut plugin)["protocol_version"], 1_u16);
 
-    let upstream =
-        TcpListener::bind(loopback_ephemeral_addr()).expect("custom Harness upstream should bind");
-    let upstream_addr = upstream
-        .local_addr()
-        .expect("upstream address should resolve");
-    let upstream_task = thread::spawn(move || {
+    let session = uuid::Uuid::new_v4().to_string();
+    let upstream = TcpListener::bind(loopback_ephemeral_addr()).unwrap();
+    let upstream_addr = upstream.local_addr().unwrap();
+    let (request_sender, forwarded_request) = std::sync::mpsc::channel();
+    let server = thread::spawn(move || {
         let (mut connection, _) = upstream.accept().expect("broker should connect upstream");
-        connection
-            .set_read_timeout(Some(HTTP_TIMEOUT))
-            .expect("upstream read timeout should configure");
+        connection.set_read_timeout(Some(HTTP_TIMEOUT)).unwrap();
         let mut request = Vec::new();
         loop {
             let mut chunk = [0_u8; 256];
-            let count = connection
-                .read(&mut chunk)
-                .expect("upstream should receive request bytes");
+            let count = connection.read(&mut chunk).unwrap();
             assert!(count > 0, "broker should forward the complete request body");
             request.extend_from_slice(&chunk[..count]);
-            if complete_http_request_len(&request)
-                .is_some_and(|request_len| request.len() >= request_len)
-            {
+            if complete_http_request_len(&request).is_some_and(|len| request.len() >= len) {
                 break;
             }
         }
-        assert!(
-            String::from_utf8_lossy(&request).contains("POST /v1/responses"),
-            "upstream should receive the OpenAI Responses request"
-        );
-        let body = serde_json::to_vec(&json!({
-            "id": "resp-custom-blackbox",
-            "model": "gpt-test",
-            "output": [{"content": [{"type": "output_text", "text": "hello back"}]}],
-            "usage": {"input_tokens": 2_i32, "output_tokens": 3_i32, "total_tokens": 5_i32}
-        }))
-        .expect("upstream response should serialize");
+        request_sender.send(request).unwrap();
         write!(
             connection,
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{NE_RESPONSE_BODY}",
+            NE_RESPONSE_BODY.len()
         )
-        .expect("upstream response head should write");
-        connection
-            .write_all(&body)
-            .expect("upstream response body should write");
+        .expect("fixture upstream should return the known response");
     });
 
-    send_custom_harness_flow(&socket_path, upstream_addr, &broker.log_file);
-    upstream_task.join().expect("upstream task should complete");
+    let request = format!(
+        "POST /v1/responses HTTP/1.1\r\nHost: gateway.example\r\nSession-Id: {session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{NE_REQUEST_BODY}",
+        NE_REQUEST_BODY.len()
+    );
+    let response = simulate_ne_request(&socket_path, upstream_addr, request.as_bytes());
+    let request = forwarded_request
+        .recv_timeout(HTTP_TIMEOUT)
+        .expect("the original loopback destination must receive the request");
+    let (head, body) = std::str::from_utf8(&request)
+        .unwrap()
+        .split_once("\r\n\r\n")
+        .unwrap();
+    assert_eq!(head.lines().next(), Some("POST /v1/responses HTTP/1.1"));
+    assert_eq!(body, NE_REQUEST_BODY, "forwarded request body");
+    server
+        .join()
+        .expect("upstream should finish serving the request");
 
-    let request_frame = read_plugin_frame(&mut plugin);
-    assert_eq!(request_frame["type"], "agent_event");
-    let request_event = &request_frame["event"];
-    let response_frame = read_plugin_frame(&mut plugin);
-    assert_eq!(response_frame["type"], "agent_event");
-    let response_event = &response_frame["event"];
-    for event in [&request_event, &response_event] {
+    let (head, body) = std::str::from_utf8(&response)
+        .unwrap()
+        .split_once("\r\n\r\n")
+        .unwrap();
+    assert_eq!(head.lines().next(), Some("HTTP/1.1 200 OK"));
+    assert_eq!(
+        body, NE_RESPONSE_BODY,
+        "response delivered to the NE simulator"
+    );
+
+    for (side, role, text) in [
+        ("request", "user", "hello custom Harness"),
+        ("response", "assistant", "hello back"),
+    ] {
+        let event = read_plugin_event(&mut plugin);
+        assert_eq!(event["side"], side);
         assert_eq!(event["agent"]["name"], "acme-agent");
         assert_eq!(event["llm"]["provider"], "gateway.example");
-        assert!(
-            event["session_id"].as_str().is_some(),
-            "published events should include a string session id"
+        assert_eq!(event["session_id"], session);
+        assert_eq!(event["path"], "/v1/responses");
+        assert_eq!(event["response_id"], "resp-custom-blackbox");
+        assert_eq!(
+            event["conversation"]["entries"],
+            json!([{"role": role, "text": text}])
         );
     }
-    assert_eq!(request_event["side"], "request");
-    assert_eq!(response_event["side"], "response");
     let traffic: serde_json::Value = client()
         .get(url(broker.api_addr, "/v1/traffic/snapshot"))
         .bearer_auth(token)
@@ -543,6 +548,13 @@ fn custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries() 
 }
 
 #[cfg(target_os = "macos")]
+const NE_REQUEST_BODY: &str =
+    r#"{"model":"gpt-test","input":[{"role":"user","content":"hello custom Harness"}]}"#;
+
+#[cfg(target_os = "macos")]
+const NE_RESPONSE_BODY: &str = r#"{"id":"resp-custom-blackbox","model":"gpt-test","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello back"}]}],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}"#;
+
+#[cfg(target_os = "macos")]
 fn complete_http_request_len(request: &[u8]) -> Option<usize> {
     let head_len = request
         .windows(4)
@@ -551,18 +563,22 @@ fn complete_http_request_len(request: &[u8]) -> Option<usize> {
     let head = std::str::from_utf8(&request[..head_len]).ok()?;
     let content_len = head
         .lines()
-        .find_map(|line| line.strip_prefix("Content-Length: "))?
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))?
+        .1
+        .trim()
         .parse::<usize>()
         .ok()?;
     head_len.checked_add(content_len)
 }
 
 #[cfg(target_os = "macos")]
-#[expect(
-    clippy::big_endian_bytes,
-    reason = "the framed ingress wire format specifies network-byte-order lengths"
-)]
-fn send_custom_harness_flow(socket_path: &Path, upstream_addr: SocketAddr, broker_log_path: &Path) {
+/// Sends test TCP bytes through the NE wire protocol to a fixture on loopback.
+fn simulate_ne_request(socket_path: &Path, upstream_addr: SocketAddr, request: &[u8]) -> Vec<u8> {
+    assert!(
+        upstream_addr.ip().is_loopback(),
+        "NE simulation requires a loopback fixture"
+    );
     let flow_id = uuid::Uuid::new_v4();
     let mut stream = std::os::unix::net::UnixStream::connect(socket_path)
         .expect("framed flow should connect to the real broker");
@@ -585,18 +601,7 @@ fn send_custom_harness_flow(socket_path: &Path, upstream_addr: SocketAddr, broke
     .expect("FlowOpen should serialize");
     write_flow_frame(&mut stream, 1, 0, flow_id, &open);
 
-    let body = serde_json::to_vec(&json!({
-        "model": "gpt-test",
-        "input": [{"role": "user", "content": "hello custom Harness"}]
-    }))
-    .expect("request body should serialize");
-    let request = format!(
-        "POST /v1/responses HTTP/1.1\r\nHost: gateway.example\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    let mut request_bytes = request.into_bytes();
-    request_bytes.extend_from_slice(&body);
-    write_flow_frame(&mut stream, 2, 1, flow_id, &request_bytes);
+    write_flow_frame(&mut stream, 2, 1, flow_id, request);
     let close = serde_json::to_vec(&json!({
         "flow_id": flow_id,
         "reason": "request_complete"
@@ -604,35 +609,7 @@ fn send_custom_harness_flow(socket_path: &Path, upstream_addr: SocketAddr, broke
     .expect("FlowClose should serialize");
     write_flow_frame(&mut stream, 3, 1, flow_id, &close);
 
-    let mut response = Vec::new();
-    loop {
-        let mut header = [0_u8; 28];
-        stream.read_exact(&mut header).unwrap_or_else(|error| {
-            let broker_log = fs::read_to_string(broker_log_path)
-                .unwrap_or_else(|log_error| format!("<broker log unavailable: {log_error}>"));
-            panic!("broker flow response frame should read: {error}\n{broker_log}");
-        });
-        assert_eq!(
-            &header[..4],
-            b"ABY1",
-            "broker response should use the framed ingress magic"
-        );
-        let payload_len = u32::from_be_bytes([header[24], header[25], header[26], header[27]]);
-        let mut payload = vec![0_u8; usize::try_from(payload_len).unwrap()];
-        stream
-            .read_exact(&mut payload)
-            .expect("broker flow response payload should read");
-        if header[4] == 2 && header[5] == 2 {
-            response.extend_from_slice(&payload);
-        }
-        if header[4] == 3 && header[5] == 2 {
-            break;
-        }
-    }
-    assert!(
-        String::from_utf8_lossy(&response).contains("hello back"),
-        "framed ingress should return the real upstream response"
-    );
+    framed::read_response(&mut stream)
 }
 
 #[cfg(target_os = "macos")]
