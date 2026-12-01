@@ -66,7 +66,7 @@ def route_interface(host):
     ).get("interface")
 
 
-def probe(host, port, context=None):
+def probe(host, port, context=None, expected_cert=None):
     with ExitStack() as stack:
         stream = stack.enter_context(
             socket.create_connection((str(host), port), timeout=5)
@@ -75,6 +75,7 @@ def probe(host, port, context=None):
             stream = stack.enter_context(
                 context.wrap_socket(stream, server_hostname="tls.invalid")
             )
+            assert stream.getpeercert(binary_form=True) == expected_cert
         authority = f"[{host}]" if host.version == 6 else str(host)
         stream.sendall(
             f"GET /probe HTTP/1.1\r\nHost: {authority}:{port}\r\nConnection: close\r\n\r\n".encode()
@@ -148,13 +149,25 @@ def main():
         for host in (host4, host6):
             assert route_interface(host) == device, (host, device)
             probe(host, http_port)
+        subprocess.run(
+            [
+                "openssl",
+                "verify",
+                "-x509_strict",
+                "-CAfile",
+                str(broker.ca_file),
+                str(broker.origin_cert),
+            ],
+            check=True,
+        )
         context = ssl.create_default_context(cafile=str(broker.ca_file))
-        # Check the fixture's certificate chain independently of the packet path.
+        expected_cert = ssl.PEM_cert_to_DER_cert(broker.origin_cert.read_text())
+        # Verify hostname and exact origin identity on both the direct and TUN paths.
         with socket.create_connection(tls_origin.server_address, timeout=5) as raw:
-            with context.wrap_socket(raw, server_hostname="tls.invalid"):
-                pass
+            with context.wrap_socket(raw, server_hostname="tls.invalid") as local:
+                assert local.getpeercert(binary_form=True) == expected_cert
         try:
-            probe(host4, tls_port, context)
+            probe(host4, tls_port, context, expected_cert)
         except OSError:
             print(
                 "TLS origin accepts:",

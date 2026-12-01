@@ -247,6 +247,8 @@ class Broker:
             "basicConstraints=critical,CA:TRUE",
             "-addext",
             "keyUsage=critical,keyCertSign,cRLSign",
+            "-addext",
+            "subjectKeyIdentifier=hash",
             "-keyout",
             self.ca_key,
             "-out",
@@ -281,6 +283,7 @@ class Broker:
         extension.write_text(
             f"subjectAltName={origin_sans}\nbasicConstraints=critical,CA:FALSE\n"
             "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
+            "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
         )
         openssl(
             "x509",
