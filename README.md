@@ -50,9 +50,27 @@ Open the Abyss dashboard to explore sessions, model activity, and token usage:
 abyss dashboard
 ```
 
-Run `abyss tui` for the live terminal dashboard. Use Tab to move between Home, Routes and Settings. See the [terminal dashboard guide](docs/tui.md).
+```bash
+abyss tui
+```
 
-Use `abyss model-route` to import your provider catalog and select a model for each harness. See the [model routing commands and control interface](docs/optimize-model-route.md).
+<p align="center">
+  <a href="docs/tui.md"><img src="docs/assets/abyss-tui-home.png" width="850" alt="Abyss TUI Home showing recent agents including Codex, transfer rates and traffic history from a local sample workload." /></a>
+</p>
+
+Select DeepSeek V4 Pro for Codex using the `team` credential in [your provider catalog](docs/optimize-model-route.md#cli-workflow).
+
+```bash
+abyss model-route import-file ./providers.json
+abyss model-route select codex deepseek team deepseek-v4-pro
+```
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/codex-model-route-dark.svg" />
+    <img src="docs/assets/codex-model-route-light.svg" width="100%" alt="Agents connect through the local Abyss broker to model providers. The highlighted example routes Codex to DeepSeek V4 Pro. Proxy modes include explicit proxy, macOS Network Extension, Windows WFP and TUN." />
+  </picture>
+</p>
 
 See the [Abyss CLI guide](https://abyss.lexmount.com/docs/product/open-source-software/abyss-cli)
 for configuration, capture controls, and lifecycle commands.
