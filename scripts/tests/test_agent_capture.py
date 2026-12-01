@@ -462,6 +462,7 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
 
+@mock.patch.object(system_proxy.sys, "platform", "darwin")
 class SystemProxyTests(unittest.TestCase):
     def test_default_service_uses_default_route(self) -> None:
         proxy = system_proxy.MacOSSystemProxy(_wifi_runner())
