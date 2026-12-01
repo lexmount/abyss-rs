@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="208" viewBox="0 0 620 208" role="img" aria-labelledby="title desc">
+  <title id="title">A Codex request routed to DeepSeek</title>
+  <desc id="desc">The Abyss broker forwards a Codex request to deepseek-v4-pro. The terminal dashboard reads the broker's list of agents observed in the last minute.</desc>
+  <style>
+    text { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #20202b; }
+    .name { font-size: 24px; font-weight: 650; }
+    .detail { font-size: 15px; fill: #535062; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+
+  <rect x="1" y="1" width="618" height="206" rx="16" fill="#faf9fd" stroke="#dedbe8"/>
+  <!-- Solid arrows carry the request. The dotted branch carries a status snapshot. -->
+  <g fill="none" stroke="#634bab" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M148 62h51m-7-6 7 6-7 6"/>
+    <path d="M372 62h43m-7-6 7 6-7 6"/>
+  </g>
+  <path d="M286 97v37" fill="none" stroke="#73648c" stroke-width="2.5" stroke-dasharray="2 5" stroke-linecap="round"/>
+  <path d="m281 128 5 6 5-6" fill="none" stroke="#73648c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="19" y="26" width="129" height="72" rx="10" fill="#ffffff" stroke="#dedbe8"/>
+  <text x="38" y="57" class="name">Codex</text>
+  <text x="38" y="80" class="detail">Agent</text>
+
+  <rect x="204" y="26" width="168" height="72" rx="10" fill="#f0ebfb" stroke="#634bab"/>
+  <text x="226" y="57" class="name">Abyss</text>
+  <text x="226" y="80" class="detail">Local broker</text>
+
+  <rect x="420" y="26" width="181" height="72" rx="10" fill="#ffffff" stroke="#dedbe8"/>
+  <text x="438" y="57" class="name">DeepSeek</text>
+  <text x="438" y="80" class="mono detail">deepseek-v4-pro</text>
+
+  <rect x="124" y="139" width="372" height="49" rx="8" fill="#292437" stroke="#73648c"/>
+  <g fill="none" stroke="#d6cee7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m141 158 6 5-6 5m10 0h5"/>
+    <path d="M277 149v29" opacity=".5"/>
+  </g>
+  <text x="168" y="169" class="mono" style="font-size:18px;fill:#f8f4ff">abyss tui</text>
+  <text x="292" y="159" style="font-size:15px;fill:#d6cee7">Observed agents · 60s</text>
+  <text x="292" y="178" class="mono" style="font-size:17px;fill:#f8f4ff">codex</text>
+</svg>
