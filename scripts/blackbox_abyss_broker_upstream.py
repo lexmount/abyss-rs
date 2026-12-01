@@ -233,9 +233,15 @@ class Broker:
         ca.mkdir()
         self.ca_file = ca / "abyss-root-ca.pem"
         self.ca_key = ca / "abyss-root-ca-key.pem"
+        # LibreSSL appends -addext to extensions inherited from the configured
+        # req section. A private config keeps each CA extension unique.
+        req_config = directory / "req.cnf"
+        req_config.write_text("[req]\ndistinguished_name=dn\n[dn]\n")
         openssl(
             "req",
             "-x509",
+            "-config",
+            req_config,
             "-newkey",
             "rsa:2048",
             "-nodes",
@@ -269,6 +275,8 @@ class Broker:
         openssl(
             "req",
             "-new",
+            "-config",
+            req_config,
             "-newkey",
             "rsa:2048",
             "-nodes",
@@ -285,28 +293,18 @@ class Broker:
             "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
             "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
         )
-        # Issue from an explicit temporary CA database so the issuer, serial and
-        # leaf extensions are independent of the system OpenSSL configuration.
-        ca_config = directory / "issuer.cnf"
-        (ca / "index").touch()
-        (ca / "serial").write_text("01\n")
-        ca_config.write_text(
-            "[ca]\ndefault_ca=issuer\n[issuer]\ndefault_md=sha256\n"
-            f"database={(ca / 'index').as_posix()}\nserial={(ca / 'serial').as_posix()}\nnew_certs_dir={ca.as_posix()}\n"
-            "default_days=1\npolicy=subject_policy\n[subject_policy]\ncommonName=supplied\n"
-        )
         openssl(
-            "ca",
-            "-batch",
-            "-notext",
-            "-config",
-            ca_config,
-            "-cert",
-            self.ca_file,
-            "-keyfile",
-            self.ca_key,
+            "x509",
+            "-req",
             "-in",
             origin_csr,
+            "-CA",
+            self.ca_file,
+            "-CAkey",
+            self.ca_key,
+            "-CAcreateserial",
+            "-days",
+            "1",
             "-extfile",
             extension,
             "-out",
