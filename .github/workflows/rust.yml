@@ -164,15 +164,9 @@ jobs:
         if: runner.os == 'macOS'
         run: make test-blackbox-broker-config-api
 
-      - name: Run custom Harness event black-box
+      - name: Verify redirection and observation through simulated macOS NE ingress
         if: runner.os == 'macOS'
-        run: |
-          cargo test --locked \
-            --all-features \
-            --package abyss-broker \
-            --test broker_cli_blackbox \
-            custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries \
-            -- --exact --nocapture
+        run: make test-blackbox-macos-ne-redirect
 
       - name: Verify CLI model routing with the real broker and plugin
         if: runner.os != 'Windows'

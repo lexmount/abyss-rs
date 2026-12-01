@@ -62,6 +62,12 @@ test-blackbox-broker-wireguard:
 	cargo build --locked --package abyss-broker
 	python3 scripts/blackbox_abyss_broker_wireguard.py
 
+.PHONY: test-blackbox-macos-ne-redirect
+test-blackbox-macos-ne-redirect:
+	@test "$$(uname -s)" = Darwin || { echo "macOS is required for NE ingress"; exit 1; }
+	cargo test --locked --all-features --package abyss-broker --test broker_cli_blackbox \
+	  custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries -- --exact
+
 .PHONY: test-blackbox-broker-transparent-upstream
 test-blackbox-broker-transparent-upstream:
 	cargo build --locked --package abyss-broker
