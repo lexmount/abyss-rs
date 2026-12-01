@@ -213,7 +213,10 @@ impl BrokerEndpoint {
         let mode = status.mode.as_ref();
         let stopped =
             allow_stopped && mode.is_none() && matches!(status.lifecycle, ProxyLifecycle::Stopped);
-        if status.explicit_listen_addr().is_none() && !stopped {
+        // Older brokers report their mode without publishing any listener addresses.
+        let legacy_explicit =
+            status.ingresses.is_empty() && matches!(mode, Some(ProxyMode::Explicit));
+        if !stopped && !legacy_explicit && status.explicit_listen_addr().is_none() {
             return Err(self.identity_error(&format!(
                 "the endpoint is serving mode={}",
                 mode.map_or("unknown", ProxyMode::as_str)
