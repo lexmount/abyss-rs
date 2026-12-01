@@ -50,18 +50,25 @@ Open the Abyss dashboard to explore sessions, model activity, and token usage:
 abyss dashboard
 ```
 
-Open [`abyss tui`](docs/tui.md) in another terminal. When Codex sends a request, look for its name in the list of agents seen in the last minute.
+```bash
+abyss tui
+```
 
-To use DeepSeek V4 Pro for Codex, import your provider catalog with [`abyss model-route`](docs/optimize-model-route.md#cli-workflow). Select the model using the credential name from your catalog (`team` in this example).
+<p align="center">
+  <a href="docs/tui.md"><img src="docs/assets/abyss-tui-home.png" width="850" alt="Abyss TUI Home showing recent agents including Codex, transfer rates and traffic history from a local sample workload." /></a>
+</p>
+
+Select DeepSeek V4 Pro for Codex using the `team` credential in [your provider catalog](docs/optimize-model-route.md#cli-workflow).
 
 ```bash
+abyss model-route import-file ./providers.json
 abyss model-route select codex deepseek team deepseek-v4-pro
 ```
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/codex-model-route-dark.svg" />
-    <img src="docs/assets/codex-model-route-light.svg" width="680" alt="Codex sends a request through the Abyss broker to DeepSeek's deepseek-v4-pro. The broker reports recent Codex activity to abyss tui." />
+    <img src="docs/assets/codex-model-route-light.svg" width="100%" alt="Agents connect through the local Abyss broker to model providers. The highlighted example routes Codex to DeepSeek V4 Pro. Proxy modes include explicit proxy, macOS Network Extension, Windows WFP and TUN." />
   </picture>
 </p>
 

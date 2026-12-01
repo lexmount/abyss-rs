@@ -1,19 +1,7 @@
-# A routed request in the Quick Start
+# Model routing and the terminal in the Quick Start
 
-The example follows the Codex session launched earlier in the English Quick
-Start. Home in the [terminal dashboard](tui.md) lists agents observed by the
-local broker in the past minute. After importing a provider catalog, the user
-can [select a model](optimize-model-route.md#cli-workflow) for that harness.
-The example uses a credential alias from the user's catalog. The
-[compatibility matrix](../scripts/agent_matrix_ci/catalog.py) includes Codex
-using the Responses API with DeepSeek's `deepseek-v4-pro`.
+The English Quick Start pairs each command with its own visual. The screenshot links to the [terminal guide](tui.md). It shows the Home screen of the compiled CLI, including the observed agents list, current transfer rates and history. A local broker API fixture supplies synthetic traffic samples to the running terminal. The screenshot contains no user sessions.
 
-The solid arrows trace one request from Codex through the local broker to
-DeepSeek. A dotted branch carries the broker's activity snapshot to the TUI.
-Both SVGs use the same geometry and labels. A native HTML picture element
-selects the dark palette and supplies a light fallback with alternative text.
+The routing picture adapts the agent cards, curved connections and contrasting central panel of [Magpie’s architecture illustration](https://github.com/yetone/magpie/blob/61c2da9b371168fcf27607c2489127b485e1c16a/site/public/img/architecture.svg). Both SVGs carry the source and icon license notices. The Abyss panel uses the mark from the terminal dashboard and names the protocols, model selection and proxy modes for this runtime. The right column shows API keys, the supported Claude subscription, and configurable HTTPS providers. The highlighted Codex path and the command use DeepSeek’s `deepseek-v4-pro`, which appears in the [compatibility matrix](../scripts/agent_matrix_ci/catalog.py). The example assumes the imported catalog defines the `deepseek` provider and its `team` credential alias.
 
-Verify the example against the CLI, route catalog and TUI behavior. Render
-the Quick Start at desktop and mobile widths in both color schemes and check
-that the selected image loads and its links resolve. The pull request links
-to the rendered README for visual review.
+Verify both pictures and guide links in the rendered README with light and dark preferences at desktop and phone widths. Exercise the interactive TUI and model-route CLI black boxes and confirm that importing the example catalog and selecting the model returns the documented choice.
