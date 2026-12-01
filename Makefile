@@ -7,6 +7,10 @@ test:
 lint:
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 
+.PHONY: test-agent-capture
+test-agent-capture:
+	python3 -m unittest discover -s scripts/tests -p 'test_agent_capture*.py'
+
 .PHONY: test-sdks test-sdks-unit test-blackbox-sdks
 test-sdks: test-sdks-unit test-blackbox-sdks
 
