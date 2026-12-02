@@ -325,21 +325,27 @@ where
     C: AsyncRead + AsyncWrite + Unpin,
     U: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut sequence = 0_u64;
+    let scope = WebSocketScope {
+        flow,
+        upgrade,
+        control,
+    };
     let mut client_sequence = 0_u64;
-    let mut pending = PendingResponse {
-        boundary: control.websocket_turns(flow, &upgrade.request),
-        ..PendingResponse::default()
+    let mut progress = RelayProgress {
+        pending: PendingResponse {
+            boundary: control.websocket_turns(flow, &upgrade.request),
+            ..PendingResponse::default()
+        },
+        ..RelayProgress::default()
     };
     let mut waiting = WaitingRequests::default();
-    let mut outcome = WebSocketRelayOutcome::default();
 
     loop {
         tokio::select! {
-            client_message = client_ws.next_client_or_queued(&mut waiting, pending.state()) => {
+            client_message = client_ws.next_client_or_queued(&mut waiting, progress.pending.state()) => {
                 let client_message = client_ws.check_client_message(client_message, control, flow).await?;
                 let Some(input) = client_message else { break; };
-                let PlannedMessage { mut forwarded, turn } = match waiting.prepare(input, pending.state(), control, flow, &upgrade.request).await {
+                let PlannedMessage { mut forwarded, turn } = match waiting.prepare(input, progress.pending.state(), &scope, false).await {
                     Ok(Some(planned)) => planned,
                     Ok(None) => continue,
                     Err(rejection) => {
@@ -355,6 +361,11 @@ where
                     tokio::pin!(decision);
                     loop {
                         tokio::select! {
+                            incoming = client_ws.next_forwarded_message(FlowOperation::ReadAgentWebSocket) => {
+                                if !waiting.hold_during_decision(incoming, client_ws, upstream_ws, &scope, progress.pending.state(), &mut progress.outcome).await? {
+                                    return Ok(progress.outcome);
+                                }
+                            }
                             result = &mut decision => {
                                 match result {
                                     Ok(result) => break result,
@@ -365,8 +376,8 @@ where
                                 }
                             }
                             message = upstream_ws.next_forwarded_message(FlowOperation::ReadProviderWebSocket) => {
-                                if !forward_provider_message(message?, client_ws, (flow, upgrade), &mut sequence, hooks, &mut outcome, &mut pending).await? {
-                                    return Ok(outcome);
+                                if !forward_provider_message(message?, client_ws, upstream_ws, &scope, hooks, &mut waiting, &mut progress).await? {
+                                    return Ok(progress.outcome);
                                 }
                             }
                         }
@@ -389,30 +400,43 @@ where
                     body.extensions_mut().extend(result.annotations);
                     forwarded.captured_body = Some(body);
                 }
-                if let Some(mut message) = forwarded.hook_message(flow, upgrade, &mut sequence)? {
+                if let Some(mut message) = forwarded.hook_message(flow, upgrade, &mut progress.sequence)? {
                     if let Some(turn) = turn {
-                        pending.start(turn.inspector);
+                        progress.pending.start(turn.inspector);
                     }
-                    if let Some(inspector) = &mut pending.inspector
+                    if let Some(inspector) = &mut progress.pending.inspector
                         && let Err(rejection) = inspector.websocket(&mut message).await {
                         client_ws.reject(&rejection).await?;
                         return Err(rejection.into());
                     }
                     hooks.submit_websocket_message(message);
                 }
-                if !upstream_ws.send_client_message(forwarded, &mut outcome).await? {
+                if !upstream_ws.send_client_message(forwarded, &mut progress.outcome).await? {
                     break;
                 }
             }
             upstream_message = upstream_ws.next_forwarded_message(FlowOperation::ReadProviderWebSocket) => {
-                if !forward_provider_message(upstream_message?, client_ws, (flow, upgrade), &mut sequence, hooks, &mut outcome, &mut pending).await? {
+                if !forward_provider_message(upstream_message?, client_ws, upstream_ws, &scope, hooks, &mut waiting, &mut progress).await? {
                     break;
                 }
             }
         }
     }
 
-    Ok(outcome)
+    Ok(progress.outcome)
+}
+
+struct WebSocketScope<'a, F> {
+    flow: &'a FlowContext,
+    upgrade: &'a WebSocketUpgrade,
+    control: &'a F,
+}
+
+#[derive(Default)]
+struct RelayProgress {
+    sequence: u64,
+    pending: PendingResponse,
+    outcome: WebSocketRelayOutcome,
 }
 
 /// A create snapshots its participants as soon as it arrives, including an
@@ -444,9 +468,8 @@ impl WaitingRequests {
         &mut self,
         input: ClientInput,
         pending: TurnState,
-        control: &F,
-        flow: &FlowContext,
-        head: &Request<()>,
+        scope: &WebSocketScope<'_, F>,
+        hold_data: bool,
     ) -> Result<Option<PlannedMessage>, super::LocalRejection> {
         let forwarded = match input {
             ClientInput::Ready(planned) => return Ok(Some(planned)),
@@ -454,8 +477,13 @@ impl WaitingRequests {
         };
         let turn = if pending.is_boundary(&forwarded) {
             Some(TurnPlan {
-                inspector: control
-                    .response_inspection(flow, head, super::ResponseTransport::WebSocket)
+                inspector: scope
+                    .control
+                    .response_inspection(
+                        scope.flow,
+                        &scope.upgrade.request,
+                        super::ResponseTransport::WebSocket,
+                    )
                     .await,
             })
         } else {
@@ -463,11 +491,51 @@ impl WaitingRequests {
         };
         let is_data = forwarded.message.is_text() || forwarded.message.is_binary();
         let planned = PlannedMessage { forwarded, turn };
-        if is_data && (!self.messages.is_empty() || pending.must_wait(planned.turn.as_ref())) {
-            self.push(planned, flow)?;
+        if is_data
+            && (hold_data || !self.messages.is_empty() || pending.must_wait(planned.turn.as_ref()))
+        {
+            self.push(planned, scope.flow)?;
             return Ok(None);
         }
         Ok(Some(planned))
+    }
+
+    /// Queue data in wire order while a plugin is deciding. Close and EOF end
+    /// the relay immediately, discarding work that has not reached the origin.
+    async fn hold_during_decision<C, U, F: super::RequestForwardingControl>(
+        &mut self,
+        incoming: Result<Option<ForwardedWebSocketMessage>, TransparentFlowError>,
+        client: &mut DecodedWebSocketStream<C>,
+        upstream: &mut DecodedWebSocketStream<U>,
+        scope: &WebSocketScope<'_, F>,
+        active: TurnState,
+        outcome: &mut WebSocketRelayOutcome,
+    ) -> Result<bool, TransparentFlowError>
+    where
+        C: AsyncRead + AsyncWrite + Unpin,
+        U: AsyncRead + AsyncWrite + Unpin,
+    {
+        let Some(message) = client
+            .check_client_message(incoming, scope.control, scope.flow)
+            .await?
+        else {
+            return Ok(false);
+        };
+        match self
+            .prepare(ClientInput::Incoming(message), active, scope, true)
+            .await
+        {
+            Ok(None) => Ok(true),
+            Ok(Some(control)) => {
+                upstream
+                    .send_client_message(control.forwarded, outcome)
+                    .await
+            }
+            Err(rejection) => {
+                client.reject(&rejection).await?;
+                Err(rejection.into())
+            }
+        }
     }
 
     fn push(
@@ -553,15 +621,30 @@ impl TurnState {
     }
 }
 
-async fn forward_provider_message<C: AsyncRead + AsyncWrite + Unpin>(
+#[expect(
+    clippy::integer_division_remainder_used,
+    reason = "tokio::select! uses remainder internally"
+)]
+async fn forward_provider_message<C, U, F: super::RequestForwardingControl>(
     message: Option<ForwardedWebSocketMessage>,
     client: &mut DecodedWebSocketStream<C>,
-    (flow, upgrade): (&FlowContext, &WebSocketUpgrade),
-    sequence: &mut u64,
+    upstream: &mut DecodedWebSocketStream<U>,
+    scope: &WebSocketScope<'_, F>,
     hooks: &HookDispatcher,
-    outcome: &mut WebSocketRelayOutcome,
-    pending: &mut PendingResponse,
-) -> Result<bool, TransparentFlowError> {
+    waiting: &mut WaitingRequests,
+    progress: &mut RelayProgress,
+) -> Result<bool, TransparentFlowError>
+where
+    C: AsyncRead + AsyncWrite + Unpin,
+    U: AsyncRead + AsyncWrite + Unpin,
+{
+    let RelayProgress {
+        sequence,
+        outcome,
+        pending,
+    } = progress;
+    let active = pending.state();
+    let (flow, upgrade) = (scope.flow, scope.upgrade);
     let Some(mut forwarded) = message else {
         return Ok(false);
     };
@@ -584,7 +667,21 @@ async fn forward_provider_message<C: AsyncRead + AsyncWrite + Unpin>(
                 return Err(rejection.into());
             }
             pending.messages.push(forwarded.message);
-            let release = inspector.websocket(&mut message).await;
+            let release = {
+                let decision = inspector.websocket(&mut message);
+                tokio::pin!(decision);
+                loop {
+                    tokio::select! {
+                        biased;
+                        incoming = client.next_forwarded_message(FlowOperation::ReadAgentWebSocket) => {
+                            if !waiting.hold_during_decision(incoming, client, upstream, scope, active, outcome).await? {
+                                return Ok(false);
+                            }
+                        }
+                        result = &mut decision => break result,
+                    }
+                }
+            };
             hooks.submit_websocket_message(message);
             match release {
                 Ok(false) => return Ok(true),

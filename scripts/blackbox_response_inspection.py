@@ -138,8 +138,9 @@ class Origin(socketserver.BaseRequestHandler):
                 if envelope.get("type") == "session.update":
                     self.request.sendall(frame({"type": "session.updated"}))
                     continue
-                if envelope.get("input") == "one":
+                if envelope.get("input") in ("one", "close-during-allow"):
                     assert self.server.release_sse.wait(4)
+                    closing_trial = envelope.get("input") == "close-during-allow"
                 text = DENIED if b"case-b" in payload else ALLOWED
                 self.request.sendall(
                     frame({"type": "response.output_text.delta", "delta": text})
@@ -204,6 +205,29 @@ def queued_plugin_disconnect(broker, endpoint, origin):
     print("PASS queued create keeps its selected plugin through disconnect", flush=True)
 
 
+def close_while_plugin_decides(broker, origin):
+    origin.early_close.clear()
+    try:
+        with broker.connect("plain.invalid:80") as client:
+            open_responses(client)
+            websocket_send(
+                client, b'{"type":"response.create","input":"close-during-allow"}'
+            )
+            websocket_send(client, b'{"type":"response.create","input":"queued"}')
+            websocket_send(client, b"ready", opcode=9)
+            assert websocket_read(client)[0] == 10
+            origin.release_sse.set()
+            assert origin.decision_started.wait(3)
+            websocket_send(client, b"", opcode=8)
+            assert origin.early_close.wait(3)
+    finally:
+        origin.finish_decision.set()
+        origin.release_sse.clear()
+    print(
+        "PASS client close cancels queued inference while a plugin decides", flush=True
+    )
+
+
 def compatible_completion(broker):
     with broker.connect("plain.invalid:80") as client:
         open_responses(client)
@@ -251,6 +275,9 @@ def exercise(broker, endpoint, origin):
             if event.conversation
         }
         seen.append((context, entries))
+        if "close-during-allow" in entries.get("request", []):
+            origin.decision_started.set()
+            assert origin.finish_decision.wait(5)
         return (
             ResponseDecision.block(REASON)
             if DENIED in entries.get("response", [])
@@ -396,6 +423,10 @@ def exercise(broker, endpoint, origin):
                 ["done-case-a"],
                 ["done-case-b"],
             ]
+            close_while_plugin_decides(broker, origin)
+            # A cancelled agent connection does not retire the plugin's IPC stream.
+            assert request(broker, b'{"input":"case-b"}').startswith(b"HTTP/1.1 403")
+            assert seen[-1][1]["request"] == ["case-b"]
         finally:
             broker.close()
             reader.result(timeout=5)
@@ -406,6 +437,8 @@ def main():
     origin.early_close = threading.Event()
     origin.queued_before_disconnect = threading.Event()
     origin.resume_after_disconnect = threading.Event()
+    origin.decision_started = threading.Event()
+    origin.finish_decision = threading.Event()
     tls_origin = LocalServer(Origin)
     proxy.tls_origin = tls_origin
     proxy.origin = origin
