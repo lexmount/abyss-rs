@@ -93,7 +93,7 @@ impl NormalizableExchange for ParsedClaudeCodeCall {
     fn continuation(&self) -> Continuation<'_> {
         Continuation {
             response_id: Some(&self.message_id),
-            previous_response_id: None,
+            previous_response_id: self.previous_message_id.as_deref(),
         }
     }
 

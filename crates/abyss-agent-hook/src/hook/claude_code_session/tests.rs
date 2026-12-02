@@ -88,6 +88,18 @@ fn stop(id: &str) -> String {
     message(id, &json!({"type":"message_stop"}))
 }
 
+fn start_by(id: &str, fields: &Value) -> String {
+    let mut payload = json!({"type":"stream_event","api_message_id":id,"event":start_event(id)});
+    for (name, value) in fields.as_object().unwrap() {
+        payload[name] = value.clone();
+    }
+    sse(&payload)
+}
+
+fn text(content: &str) -> String {
+    sse(&json!({"type":"user","message":{"role":"user","content":content}}))
+}
+
 #[tokio::test]
 async fn emits_interleaved_calls_at_message_stop_and_replays_response_ids() {
     let (hook, sink, flow) = fixture();
@@ -238,4 +250,64 @@ async fn policy_reset_discards_an_unfinished_call() {
         .await
         .unwrap();
     assert!(sink.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn continues_each_agent_after_its_last_finished_call_within_named_turns() {
+    let (hook, sink, flow) = fixture();
+    let mut observer = hook
+        .observe_http_response(&flow, &request(PATH), &response())
+        .unwrap();
+    let wire = [
+        text("first"),
+        start_by("msg_a", &json!({"user_message_uuid":"turn_1"})),
+        stop("msg_a"),
+        start("msg_b"),
+        start_by("msg_sub", &json!({"parent_tool_use_id":"toolu_task"})),
+        start("msg_overlap"),
+        stop("msg_sub"),
+        stop("msg_overlap"),
+        stop("msg_b"),
+        sse(&json!({"type":"result","subtype":"success"})),
+        start("msg_untracked"),
+        stop("msg_untracked"),
+        text("second"),
+        start_by("msg_c", &json!({"user_message_uuid":"turn_2"})),
+        stop("msg_c"),
+    ]
+    .concat();
+    observer
+        .on_http_response_chunk(SystemTime::UNIX_EPOCH, wire.as_bytes())
+        .await
+        .unwrap();
+    let requests: Vec<_> = sink
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|event| event.side == AgentEventSide::Request)
+        .map(|event| {
+            (
+                event.response_id.clone().unwrap(),
+                event.previous_response_id.clone(),
+                event.turn_id.clone(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("msg_a", None, Some("turn_1")),
+        ("msg_sub", None, Some("turn_1")),
+        ("msg_overlap", Some("msg_a"), Some("turn_1")),
+        ("msg_b", Some("msg_a"), Some("turn_1")),
+        ("msg_untracked", Some("msg_b"), None),
+        ("msg_c", Some("msg_untracked"), Some("turn_2")),
+    ]
+    .map(|(id, previous, turn)| {
+        (
+            id.to_owned(),
+            previous.map(str::to_owned),
+            turn.map(str::to_owned),
+        )
+    });
+    assert_eq!(requests, expected);
 }

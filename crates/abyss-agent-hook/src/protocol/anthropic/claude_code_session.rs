@@ -1,7 +1,7 @@
 //! Decodes the Claude Desktop Code session stream into individual model calls.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     time::{Duration, SystemTime},
 };
 
@@ -42,6 +42,11 @@ pub fn session_segment<B>(request: &Request<B>) -> Option<&str> {
 pub struct ParsedClaudeCodeCall {
     pub session_id: String,
     pub message_id: String,
+    /// The call this one continues after: the last call of the same agent that
+    /// had finished in the stream when this one started.
+    pub previous_message_id: Option<String>,
+    /// The user message the call works for, from `user_message_uuid`.
+    pub turn_id: Option<String>,
     pub model: Option<String>,
     pub request_conversation: Conversation,
     pub request_images: Vec<ParsedImageAttachment>,
@@ -53,10 +58,18 @@ pub struct ParsedClaudeCodeCall {
 
 /// A session stream holds the observed inputs since its last completed call
 /// and the in-progress Messages responses. Dropping the stream drops both.
+///
+/// The worker writes one agent's calls in the order it makes them, so a call
+/// continues after the last call of its agent that finished earlier in the
+/// stream. Agents are told apart by `parent_tool_use_id`, absent for the main
+/// agent. A turn starts at the main agent call that names its
+/// `user_message_uuid` and ends at the worker's `result`.
 pub struct ClaudeCodeSession {
     session_id: String,
     requests: Documents,
     responses: VecDeque<PendingResponse>,
+    finished: HashMap<Option<String>, String>,
+    turn: Option<String>,
 }
 
 impl ClaudeCodeSession {
@@ -67,12 +80,16 @@ impl ClaudeCodeSession {
                 .map_or_else(|| session.to_owned(), |suffix| format!("session_{suffix}")),
             requests: Documents::default(),
             responses: VecDeque::new(),
+            finished: HashMap::new(),
+            turn: None,
         }
     }
 
     pub fn reset(&mut self) {
         self.requests = Documents::default();
         self.responses.clear();
+        self.finished.clear();
+        self.turn = None;
     }
 
     pub fn push(&mut self, data: &str, at: SystemTime) -> Option<ParsedClaudeCodeCall> {
@@ -87,13 +104,16 @@ impl ClaudeCodeSession {
             "stream_event" => {
                 let event = payload.get_mut("event")?.take();
                 let message_id = payload["api_message_id"].as_str()?;
-                self.push_response(
-                    message_id,
-                    event,
-                    data.len(),
-                    at,
-                    payload["ttft_ms"].as_u64(),
-                )
+                let start = (event["type"] == "message_start").then(|| CallStart {
+                    agent: payload["parent_tool_use_id"].as_str().map(str::to_owned),
+                    user_message: payload["user_message_uuid"].as_str().map(str::to_owned),
+                    ttft_ms: payload["ttft_ms"].as_u64(),
+                });
+                self.push_response(message_id, event, data.len(), at, start)
+            }
+            "result" => {
+                self.turn = None;
+                None
             }
             _ => None,
         }
@@ -105,12 +125,11 @@ impl ClaudeCodeSession {
         event: Value,
         bytes: usize,
         at: SystemTime,
-        ttft_ms: Option<u64>,
+        start: Option<CallStart>,
     ) -> Option<ParsedClaudeCodeCall> {
         let kind = event["type"].as_str()?;
         if kind == "message_start" {
-            let request_at = ttft_ms.and_then(|ms| at.checked_sub(Duration::from_millis(ms)));
-            self.start_response(message_id, event, bytes, request_at);
+            self.start_response(message_id, event, bytes, at, start?);
             return None;
         }
         let index = self
@@ -125,7 +144,10 @@ impl ClaudeCodeSession {
                 self.responses[index].usage.merge_fields(&event["usage"]);
             }
             "message_stop" => {
-                return Some(self.responses.remove(index)?.finish(
+                let response = self.responses.remove(index)?;
+                self.finished
+                    .insert(response.agent.clone(), response.message_id.clone());
+                return Some(response.finish(
                     &self.session_id,
                     std::mem::take(&mut self.requests),
                     at,
@@ -141,8 +163,15 @@ impl ClaudeCodeSession {
         message_id: &str,
         event: Value,
         bytes: usize,
-        request_at: Option<SystemTime>,
+        at: SystemTime,
+        start: CallStart,
     ) {
+        if start.agent.is_none() && start.user_message.is_some() {
+            self.turn = start.user_message;
+        }
+        let request_at = start
+            .ttft_ms
+            .and_then(|ms| at.checked_sub(Duration::from_millis(ms)));
         let message = &event["message"];
         let model = message["model"].as_str().map(str::to_owned);
         let mut usage = UsageCounters::default();
@@ -152,6 +181,9 @@ impl ClaudeCodeSession {
         self.responses.push_back(PendingResponse {
             documents,
             message_id: message_id.to_owned(),
+            previous_message_id: self.finished.get(&start.agent).cloned(),
+            turn_id: self.turn.clone(),
+            agent: start.agent,
             model,
             usage,
             request_at,
@@ -159,9 +191,19 @@ impl ClaudeCodeSession {
     }
 }
 
+/// What a `stream_event` says about the call its `message_start` opens.
+struct CallStart {
+    agent: Option<String>,
+    user_message: Option<String>,
+    ttft_ms: Option<u64>,
+}
+
 struct PendingResponse {
     documents: Documents,
     message_id: String,
+    previous_message_id: Option<String>,
+    turn_id: Option<String>,
+    agent: Option<String>,
     model: Option<String>,
     usage: UsageCounters,
     request_at: Option<SystemTime>,
@@ -183,6 +225,8 @@ impl PendingResponse {
         ParsedClaudeCodeCall {
             session_id: session_id.to_owned(),
             message_id: self.message_id,
+            previous_message_id: self.previous_message_id,
+            turn_id: self.turn_id,
             model: self.model,
             request_conversation: AnthropicRequest::parse(&request, requests.truncated)
                 .conversation(),
@@ -244,7 +288,17 @@ mod tests {
             .requests
             .push(input.clone(), DEFAULT_MAX_HTTP1_BODY_BYTES);
         stream.requests.push(input, 1);
-        stream.start_response("msg_test", json!({"message":{"id":"msg_test"}}), 1, None);
+        stream.start_response(
+            "msg_test",
+            json!({"message":{"id":"msg_test"}}),
+            1,
+            SystemTime::UNIX_EPOCH,
+            CallStart {
+                agent: None,
+                user_message: None,
+                ttft_ms: None,
+            },
+        );
         let call = stream
             .push_response(
                 "msg_test",
