@@ -499,6 +499,36 @@ async fn inspects_a_complete_early_response_with_the_upload_still_open() {
 }
 
 #[tokio::test]
+async fn allowed_early_response_preserves_subsequent_upload_data_and_trailers() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    let mut sender = fixture.sender.clone().ready().await.unwrap();
+    let request = Request::post(format!("https://{}/early-allow", fixture.authority))
+        .body(())
+        .unwrap();
+    let (response, mut upload) = sender.send_request(request, false).unwrap();
+    upload
+        .send_data(Bytes::from_static(b"first"), false)
+        .unwrap();
+    let response = timeout(Duration::from_secs(2), response)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let mut response = response.into_body();
+    assert_eq!(response.data().await.unwrap().unwrap(), b"accepted"[..]);
+    upload
+        .send_data(Bytes::from_static(b"last"), false)
+        .unwrap();
+    let mut trailers = http::HeaderMap::new();
+    trailers.insert("x-upload", "complete".parse().unwrap());
+    upload.send_trailers(trailers).unwrap();
+    let captures = fixture.captured(1).await;
+    assert_eq!(captures[0].request.body().bytes(), b"firstlast");
+    drop(sender);
+    fixture.close().await;
+}
+
+#[tokio::test]
 async fn model_prefix_is_inspected_while_unrecognized_duplex_requests_keep_streaming() {
     let fixture = Fixture::start(InspectOutput, 1024).await;
     for (payload, status) in [
@@ -956,6 +986,24 @@ async fn serve_open_upload(
     }
     let first = body.data().await.unwrap().unwrap();
     body.flow_control().release_capacity(first.len()).unwrap();
+    if path == "/early-allow" {
+        let response = Response::builder()
+            .status(StatusCode::ACCEPTED)
+            .body(())
+            .unwrap();
+        respond
+            .send_response(response, false)
+            .unwrap()
+            .send_data(Bytes::from_static(b"accepted"), true)
+            .unwrap();
+        assert_eq!(body.data().await.unwrap().unwrap(), b"last"[..]);
+        assert!(body.data().await.is_none());
+        assert_eq!(
+            body.trailers().await.unwrap().unwrap()["x-upload"],
+            "complete"
+        );
+        return;
+    }
     if first.starts_with(b"{") {
         send_early_error(respond);
         return;
@@ -987,7 +1035,7 @@ async fn serve_origin(
             let ended_on_headers = body.is_end_stream();
             let head = Request::from_parts(parts, ());
             let mut bytes = Vec::new();
-            if matches!(head.uri().path(), "/duplex" | "/early") {
+            if matches!(head.uri().path(), "/duplex" | "/early" | "/early-allow") {
                 serve_open_upload(head.uri().path(), body, &mut respond).await;
                 return;
             }
