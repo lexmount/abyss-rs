@@ -218,6 +218,27 @@ def run_checks(broker, proxy, replacement):
     )
 
 
+def check_simultaneous_listeners(broker):
+    config = broker.directory / "broker-config.toml"
+    with config.open("a") as output:
+        output.write('\n[[proxy]]\nmode = "explicit"\n')
+    broker.restart()
+    status = broker.request("GET", "/v1/proxy/status")
+    assert status["mode"] == "transparent" and status["listen_addr"] is None
+    assert status["socket_path"] == str(broker.flow_socket)
+    native, explicit = status["ingresses"]
+    assert native["source"] == "macos_network_extension"
+    assert explicit["source"] == "explicit_http"
+    host, port = explicit["listen_addr"].rsplit(":", 1)
+    # Keep the explicit tunnel open while a framed request completes.
+    with socket.create_connection((host, int(port)), timeout=5) as tunnel:
+        tunnel.sendall(b"CONNECT plain.invalid:80 HTTP/1.1\r\nHost: plain.invalid:80\r\n\r\n")
+        assert read_head(tunnel).startswith(b"HTTP/1.1 200")
+        assert request(broker).endswith(b"secure")
+        tunnel.sendall(b"GET /probe HTTP/1.1\r\nHost: plain.invalid\r\nConnection: close\r\n\r\n")
+        assert read_all(tunnel).endswith(b"secure")
+
+
 def main():
     if sys.platform != "darwin":
         raise SystemExit("macOS Network Extension ingress is required")
@@ -232,6 +253,7 @@ def main():
             try:
                 broker = Broker(directory, proxy, transparent=True)
                 run_checks(broker, proxy, replacement)
+                check_simultaneous_listeners(broker)
                 broker.close()
             except BaseException:
                 if broker:
@@ -241,7 +263,7 @@ def main():
                     print(log.read_text()[-18000:])
                 raise
         print(
-            "PASS: macOS framed ingress, proxy DNS, fake-IP/SNI, TLS, streaming, live route updates, direct mode, no fallback, proxy diagnostics"
+            "PASS: concurrent explicit and macOS framed ingress, proxy DNS, fake-IP/SNI, TLS, streaming, live route updates, direct mode, no fallback, proxy diagnostics"
         )
     finally:
         if broker and not broker.log.closed:

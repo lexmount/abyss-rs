@@ -1,6 +1,6 @@
 //! Local proxy listeners controlled by the broker REST API.
 //!
-//! Each concrete ingress is monomorphized into its own worker. Lifecycle state
+//! The configured listeners share one connection worker. Lifecycle state
 //! retains only one task control handle and its common status snapshot, keeping
 //! dynamic dispatch out of the connection path.
 
@@ -30,8 +30,8 @@ use crate::{
     diagnostics::{FlowDiagnosticContext, FlowDiagnostics, RecordFlowDiagnostics},
     error::BrokerError,
     ingress::{
-        Ingress, IngressConnection, IngressFactory, IngressRuntimeStatus, PlatformFlow, ProxyMode,
-        ProxyPlan, StartedIngress,
+        Ingress, IngressConnection, IngressRuntimeStatus, IngressSet, PlatformFlow, ProxyMode,
+        ProxyPlan,
     },
     traffic::{TrafficFlowHandle, TrafficMonitor},
 };
@@ -72,7 +72,7 @@ pub enum ProxyStatus {
 pub struct StartedProxyStatus {
     process_id: u32,
     mode: ProxyMode,
-    ingress: IngressRuntimeStatus,
+    ingresses: Box<[IngressRuntimeStatus]>,
 }
 
 /// Status fields that always exist while the proxy is stopped.
@@ -119,8 +119,8 @@ impl StartedProxyStatus {
 
     /// Returns the active bound ingress.
     #[must_use]
-    pub const fn ingress(&self) -> &IngressRuntimeStatus {
-        &self.ingress
+    pub fn ingress(&self) -> &IngressRuntimeStatus {
+        &self.ingresses[0]
     }
 }
 
@@ -146,7 +146,7 @@ impl Serialize for ProxyStatus {
             lifecycle: self.lifecycle(),
             process_id: self.process_id(),
             mode: started.map(StartedProxyStatus::mode),
-            ingresses: ingress.map_or(&[], std::slice::from_ref),
+            ingresses: started.map_or(&[], |status| &*status.ingresses),
             listen_addr: ingress.and_then(IngressRuntimeStatus::listen_addr),
             socket_path: ingress.and_then(IngressRuntimeStatus::socket_path),
         }
@@ -189,7 +189,7 @@ struct StartedProxyRuntime {
 }
 
 struct IngressTask {
-    status: IngressRuntimeStatus,
+    statuses: Box<[IngressRuntimeStatus]>,
     shutdown: oneshot::Sender<()>,
     completed: watch::Receiver<WorkerExit>,
     #[cfg(all(test, unix))]
@@ -274,7 +274,7 @@ impl ProxyService {
         let mode = started_status.mode();
         tracing::info!(
             ?mode,
-            ingress_count = 1_usize,
+            ingress_count = started_status.ingresses.len(),
             ?listen_addr,
             ?socket_path,
             "broker proxy started"
@@ -304,7 +304,7 @@ impl ProxyService {
         let ProxyRuntimeState::Stopping(stopping) = &*state else {
             unreachable!("stopped runtime was handled before shutdown");
         };
-        let endpoint = stopping.status.ingress.endpoint_label();
+        let endpoint = stopping.status.ingress().endpoint_label();
         let completed = stopping.completed.clone();
         // The supervisor needs this mutex to publish Stopped before notifying us.
         drop(state);
@@ -359,60 +359,27 @@ impl StoppedProxyRuntime {
         services: ProxyWorkerServices,
         state: &Arc<Mutex<ProxyRuntimeState>>,
     ) -> Result<StartedProxyStatus, BrokerError> {
-        let requested_plan = plan.clone();
-        match plan {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            ProxyPlan::Tun { tun } => {
-                let started =
-                    Self::bind_factory(tun.into_factory(services.network.clone())).await?;
-                Ok(self.publish(started, requested_plan, services, state).await)
-            }
-            ProxyPlan::Explicit { explicit } => {
-                let started =
-                    Self::bind_factory(explicit.into_factory(services.network.clone())).await?;
-                Ok(self.publish(started, requested_plan, services, state).await)
-            }
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            ProxyPlan::Transparent { transparent } => {
-                let factory = transparent.into_factory(services.network.clone());
-                let started = Self::bind_factory(factory).await?;
-                Ok(self.publish(started, requested_plan, services, state).await)
-            }
-        }
-    }
-
-    /// Binding is complete; publish the run before its supervisor can finish it.
-    async fn publish<I: Ingress + 'static>(
-        self,
-        bound: StartedIngress<I>,
-        requested_plan: ProxyPlan,
-        services: ProxyWorkerServices,
-        state: &Arc<Mutex<ProxyRuntimeState>>,
-    ) -> StartedProxyStatus {
+        let (listeners, statuses) = IngressSet::bind(&plan, &services.network).await?;
+        // Publish under the state lock before the supervisor can report an early exit.
         let mut current = state.lock().await;
         let run_id = Uuid::new_v4();
-        let task = Self::spawn_started(bound, services, Arc::downgrade(state), run_id);
+        let task =
+            Self::spawn_started(listeners, statuses, services, Arc::downgrade(state), run_id);
         let started = StartedProxyRuntime {
             process_id: self.process_id,
             run_id,
-            requested_plan,
+            requested_plan: plan,
             task,
         };
         let status = started.status();
         *current = ProxyRuntimeState::Started(started);
         drop(current);
-        status
-    }
-
-    async fn bind_factory<F>(factory: F) -> Result<StartedIngress<F::Ingress>, BrokerError>
-    where
-        F: IngressFactory,
-    {
-        Ok(factory.start().await?)
+        Ok(status)
     }
 
     fn spawn_started<I>(
-        started: StartedIngress<I>,
+        ingress: I,
+        statuses: Box<[IngressRuntimeStatus]>,
         services: ProxyWorkerServices,
         state: Weak<Mutex<ProxyRuntimeState>>,
         run_id: Uuid,
@@ -420,7 +387,6 @@ impl StoppedProxyRuntime {
     where
         I: Ingress + 'static,
     {
-        let (ingress, status) = started.into_parts();
         let (shutdown, shutdown_rx) = oneshot::channel();
         let join_handle = tokio::spawn(
             ProxyWorker::new(
@@ -437,7 +403,7 @@ impl StoppedProxyRuntime {
         let abort_handle = join_handle.abort_handle();
         tokio::spawn(WorkerSupervisor::new(state, run_id, completion).run(join_handle));
         IngressTask {
-            status,
+            statuses,
             shutdown,
             completed,
             #[cfg(all(test, unix))]
@@ -465,7 +431,7 @@ impl StartedProxyRuntime {
         StartedProxyStatus {
             process_id: self.process_id,
             mode: self.requested_plan.mode(),
-            ingress: self.task.status.clone(),
+            ingresses: self.task.statuses.clone(),
         }
     }
 
@@ -951,14 +917,21 @@ mod tests {
     }
 
     fn test_plan() -> ProxyPlan {
-        ProxyPlan::explicit(ExplicitIngressEndpoint::new(loopback_ephemeral_addr()))
+        ProxyPlan {
+            primary: crate::ingress::IngressPlan::explicit(ExplicitIngressEndpoint::new(
+                loopback_ephemeral_addr(),
+            )),
+            additional: Box::default(),
+        }
     }
 
     fn different_plan() -> ProxyPlan {
-        ProxyPlan::explicit(ExplicitIngressEndpoint::new(SocketAddr::from((
-            [127, 0, 0, 1],
-            1,
-        ))))
+        ProxyPlan {
+            primary: crate::ingress::IngressPlan::explicit(ExplicitIngressEndpoint::new(
+                SocketAddr::from(([127, 0, 0, 1], 1)),
+            )),
+            additional: Box::default(),
+        }
     }
 
     fn test_platform_flow(io: tokio::io::DuplexStream) -> PlatformFlow {

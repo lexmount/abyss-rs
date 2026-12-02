@@ -14,7 +14,7 @@ use crate::{
     credential::CliCredentialStore,
     delivery::{DeliveryConnection, DeliveryWorker},
     error::CliError,
-    local_config::{LocalConfig, LocalRuntimePolicy},
+    local_config::{self, load_runtime_policy, load_startup},
     paths::CliPaths,
     platform::platform_adapter,
     product_config::CliProductConfig,
@@ -68,15 +68,16 @@ pub fn ensure_started_with_progress(
     requested_port: Option<u16>,
     progress: &mut dyn FnMut(RuntimeStartProgress),
 ) -> Result<RunningBroker, CliError> {
-    ensure_config(paths)?;
-    let mut config = LocalConfig::load(&paths.config_file())?;
-    config.require_explicit_mode()?;
-    let config_changed = requested_port.is_some_and(|port| config.set_explicit_proxy_port(port));
+    let mut config = ensure_config(paths)?;
+    let config_changed = requested_port
+        .map(|port| config.set_explicit_proxy_port(port))
+        .transpose()?
+        .unwrap_or(false);
     if config_changed {
-        config.write(&paths.config_file())?;
+        local_config::write_startup(&config, &paths.config_file())?;
     }
     let platform = platform_adapter();
-    let ca_path = config.ca_path(&paths.config_file())?;
+    let ca_path = local_config::ca_path(&config, &paths.config_file());
     let store = CaStore::at(ca_path);
     store.load_or_generate_with(platform.ca_material_persistence())?;
     progress(RuntimeStartProgress::InstallingCa);
@@ -113,20 +114,24 @@ fn sync_delivery_credential(
 }
 
 /// Loads, validates, and seeds the CLI-owned configuration files.
-pub fn ensure_config(paths: &CliPaths) -> Result<(), CliError> {
+fn ensure_config(paths: &CliPaths) -> Result<abyss_broker_config::startup::BrokerConfig, CliError> {
     let config_path = paths.config_file();
-    let config = LocalConfig::load(&config_path)?;
-    config.require_explicit_mode()?;
+    let config = load_startup(&config_path)?;
+    config.require_explicit_ingress()?;
+    config
+        .proxy
+        .startup_entries()
+        .map_err(|error| CliError::InvalidConfiguration(error.to_string()))?;
     let policy_path = paths.runtime_policy_file();
-    let policy = LocalRuntimePolicy::load(&policy_path)?;
+    let policy = load_runtime_policy(&policy_path)?;
     CliProductConfig::load(&paths.product_config_file())?;
     if !config_path.exists() {
-        config.write(&config_path)?;
+        local_config::write_startup(&config, &config_path)?;
     }
     if !policy_path.exists() {
-        policy.write(&policy_path)?;
+        local_config::write_state_toml(&policy, &policy_path)?;
     }
-    Ok(())
+    Ok(config)
 }
 
 fn wait_for_broker(endpoint: &BrokerEndpoint) -> Result<SocketAddr, CliError> {
@@ -148,7 +153,7 @@ mod tests {
     use std::{fs, path::PathBuf, time::SystemTime};
 
     use super::ensure_config;
-    use crate::{local_config::LocalConfig, paths::CliPaths};
+    use crate::{local_config::load_startup, paths::CliPaths};
 
     const PRODUCT_CONFIG: &str = r#"{
         "schema_version": 1,
@@ -183,10 +188,10 @@ mod tests {
             .expect("product configuration should write");
 
         ensure_config(&paths).expect("missing open configuration should be seeded");
-        let config = LocalConfig::load(&paths.config_file())
-            .expect("seeded startup configuration should load");
+        let config =
+            load_startup(&paths.config_file()).expect("seeded startup configuration should load");
         config
-            .require_explicit_mode()
+            .require_explicit_ingress()
             .expect("seeded configuration must stay explicit");
         assert!(paths.runtime_policy_file().is_file());
         assert!(paths.product_config_file().is_file());
@@ -228,16 +233,71 @@ mod tests {
     }
 
     #[test]
+    fn invalid_list_is_rejected_before_port_changes_or_platform_setup() {
+        let root = test_root("invalid-list");
+        let paths = CliPaths::at(root.clone());
+        fs::create_dir_all(&root).unwrap();
+        fs::write(paths.product_config_file(), PRODUCT_CONFIG).unwrap();
+        for (list, reason) in [
+            ("proxy = []", "at least one listener"),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_tun'\nlisten_addr='127.0.0.1:0'",
+                "accepts no listen_addr",
+            ),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='linux_tun'",
+                "device_name",
+            ),
+            #[cfg(not(target_os = "macos"))]
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_tun'",
+                "unavailable",
+            ),
+            #[cfg(target_os = "macos")]
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='linux_tun'\ndevice_name='abyss0'",
+                "unavailable",
+            ),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_network_extension'",
+                "first proxy listener",
+            ),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='windows_wfp'",
+                "first proxy listener",
+            ),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_tun'\n[[proxy]]\nmode='macos_tun'",
+                "duplicate proxy ingress mode",
+            ),
+        ] {
+            let original = format!("schema_version = 2\n{list}\n");
+            fs::write(paths.config_file(), &original).unwrap();
+            let result = super::ensure_started_with_progress(&paths, None, Some(5678), &mut |_| {
+                panic!("invalid configuration reached platform setup")
+            });
+            assert!(result.err().unwrap().to_string().contains(reason));
+            assert_eq!(fs::read_to_string(paths.config_file()).unwrap(), original);
+            assert!(!paths.runtime_policy_file().exists());
+            assert!(!root.join("ca").exists());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn transparent_proxy_configuration_is_rejected_without_rewriting_it() {
         let root = test_root("transparent");
         let paths = CliPaths::at(root.clone());
         fs::create_dir_all(&root).expect("test state root should create");
-        let contents = b"schema_version = 1\n[proxy]\nmode = \"windows_wfp\"\n";
+        let contents = b"schema_version = 2\n[[proxy]]\nmode = \"windows_wfp\"\n";
         fs::write(paths.config_file(), contents).expect("test config should write");
 
-        let error =
-            ensure_config(&paths).expect_err("the CLI must never accept a transparent proxy mode");
-        assert!(error.to_string().contains("proxy.mode=explicit"));
+        let error = ensure_config(&paths).expect_err("the CLI needs an explicit ingress");
+        assert!(
+            error
+                .to_string()
+                .contains("requires an explicit proxy ingress")
+        );
         assert_eq!(
             fs::read(paths.config_file()).expect("rejected config should remain readable"),
             contents

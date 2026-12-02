@@ -52,7 +52,7 @@ fn broker_command_rejects_dual_proxy_mode() {
     let config_path = runtime_root.join("broker-config.toml");
     fs::write(
         &config_path,
-        b"schema_version = 1\n[proxy]\nmode = \"dual\"\n",
+        b"schema_version = 2\n[[proxy]]\nmode = \"dual\"\n",
     )
     .expect("invalid config fixture should write");
     let output = Command::new(broker_binary())
@@ -138,6 +138,32 @@ fn broker_command_runs_explicit_ingress() {
     assert_eq!(stopped.mode, None);
     assert!(stopped.ingresses.is_empty());
     broker.wait_for_exit();
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn second_bind_failure_rolls_back_the_first_listener() {
+    let occupied = TcpListener::bind(loopback_ephemeral_addr()).unwrap();
+    let address = occupied.local_addr().unwrap();
+    let api = reserve_api_loopback_addr();
+    let socket = PathBuf::from(format!(
+        "/tmp/abyss-rollback-{}-{}.sock",
+        std::process::id(),
+        api.port()
+    ));
+    let mut broker = BrokerProcess::spawn_with_options(
+        api,
+        None,
+        &[
+            json!({"mode": "macos_network_extension", "socket_path": socket}),
+            json!({"mode": "explicit", "listen_addr": address}),
+        ],
+    );
+    assert!(!broker.wait_for_exit_status().success());
+    assert!(broker.read_log().contains(&address.to_string()));
+    assert!(!socket.exists(), "rollback must remove the primary socket");
+    assert!(!broker.auth_token_file.exists());
+    drop(occupied);
 }
 
 #[test]
@@ -1535,10 +1561,10 @@ impl BrokerProcess {
         Self::spawn_with_options(
             api_addr,
             None,
-            json!({
+            &[json!({
                 "mode": "explicit",
                 "listen_addr": proxy_addr,
-            }),
+            })],
         )
     }
 
@@ -1547,9 +1573,9 @@ impl BrokerProcess {
         Self::spawn_with_options(
             api_addr,
             None,
-            json!({
+            &[json!({
                 "mode": "windows_wfp",
-            }),
+            })],
         )
     }
 
@@ -1558,10 +1584,10 @@ impl BrokerProcess {
         Self::spawn_with_options(
             api_addr,
             None,
-            json!({
+            &[json!({
                 "mode": "macos_network_extension",
                 "socket_path": socket_path,
-            }),
+            })],
         )
     }
 
@@ -1574,17 +1600,17 @@ impl BrokerProcess {
         Self::spawn_with_options(
             api_addr,
             Some(startup_info_file),
-            json!({
+            &[json!({
                 "mode": "macos_network_extension",
                 "socket_path": socket_path,
-            }),
+            })],
         )
     }
 
     fn spawn_with_options(
         api_addr: SocketAddr,
         startup_info_file: Option<&Path>,
-        proxy_config: Value,
+        proxy_config: &[Value],
     ) -> Self {
         Self::spawn_with_bootstrap_options(api_addr, startup_info_file, None, proxy_config)
     }
@@ -1593,7 +1619,7 @@ impl BrokerProcess {
         api_addr: SocketAddr,
         startup_info_file: Option<&Path>,
         stdin: Option<Stdio>,
-        proxy_config: Value,
+        proxy_config: &[Value],
     ) -> Self {
         let auth_token_file = auth_token_path(api_addr);
         let ca_dir = ca_dir_path(api_addr);
@@ -1603,14 +1629,14 @@ impl BrokerProcess {
         let config_path = runtime_root.join("broker-config.toml");
         write_ca_fixture(&ca_dir);
         fs::create_dir_all(&runtime_root).expect("broker runtime root should create");
-        let mut broker_config = json!({
-            "schema_version": 1_u32,
+        let broker_config = json!({
+            "schema_version": 2_u32,
             "devtools": {
                 "log_location": runtime_log_dir,
             },
             "ca": {"path": ca_dir},
+            "proxy": proxy_config,
         });
-        broker_config["proxy"] = proxy_config;
         fs::write(
             &config_path,
             toml::to_string_pretty(&broker_config).expect("broker config fixture should serialize"),
@@ -1668,7 +1694,7 @@ impl BrokerProcess {
         fs::write(
             broker_home.join("broker-config.toml"),
             format!(
-                "schema_version = 1\n\n[devtools]\nlog_level = \"error\"\nperformance_trace = true\nlog_location = \"relative-logs\"\n\n[ca]\npath = \"relative-ca\"\n\n[proxy]\nmode = \"explicit\"\nlisten_addr = \"{}\"\n",
+                "schema_version = 2\n\n[devtools]\nlog_level = \"error\"\nperformance_trace = true\nlog_location = \"relative-logs\"\n\n[ca]\npath = \"relative-ca\"\n\n[[proxy]]\nmode = \"explicit\"\nlisten_addr = \"{}\"\n",
                 loopback_ephemeral_addr()
             ),
         )
@@ -1752,10 +1778,10 @@ impl BrokerProcess {
                 api_addr,
                 Some(startup_info_file),
                 stdin,
-                json!({
+                &[json!({
                     "mode": "explicit",
                     "listen_addr": loopback_ephemeral_addr(),
-                }),
+                })],
             )
         }
         #[cfg(target_os = "macos")]
@@ -1769,10 +1795,10 @@ impl BrokerProcess {
                 api_addr,
                 Some(startup_info_file),
                 stdin,
-                json!({
+                &[json!({
                     "mode": "macos_network_extension",
                     "socket_path": socket_path,
-                }),
+                })],
             )
         }
         #[cfg(target_os = "windows")]
@@ -1781,9 +1807,9 @@ impl BrokerProcess {
                 api_addr,
                 Some(startup_info_file),
                 stdin,
-                json!({
+                &[json!({
                     "mode": "windows_wfp",
-                }),
+                })],
             )
         }
     }

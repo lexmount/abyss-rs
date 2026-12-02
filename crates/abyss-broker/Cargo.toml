@@ -12,6 +12,7 @@ categories = ["command-line-utilities", "network-programming"]
 publish = ["crates-io"]
 
 [dependencies]
+abyss-broker-config.workspace = true
 abyss-agent-hook.workspace = true
 abyss-mitm.workspace = true
 abyss-plugin-protocol.workspace = true

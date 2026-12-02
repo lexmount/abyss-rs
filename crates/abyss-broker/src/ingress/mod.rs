@@ -5,6 +5,8 @@
 //! keeps MITM handling independent from explicit HTTP proxying, WFP, Network
 //! Extension, or future IPC transport details.
 
+mod collection;
+pub use collection::IngressSet;
 pub mod explicit;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -50,9 +52,31 @@ pub enum ProxyMode {
     Transparent,
 }
 
-/// Validated ingress endpoints for one broker proxy runtime.
+/// An ordered, nonempty set of requested endpoints. The primary endpoint
+/// supplies the singular fields in the existing status contract.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ProxyPlan {
+pub struct ProxyPlan {
+    pub primary: IngressPlan,
+    pub additional: Box<[IngressPlan]>,
+}
+
+impl ProxyPlan {
+    pub const fn mode(&self) -> ProxyMode {
+        self.primary.mode()
+    }
+
+    pub fn endpoint_label(&self) -> String {
+        std::iter::once(&self.primary)
+            .chain(self.additional.iter())
+            .map(IngressPlan::endpoint_label)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Validated endpoint for one ingress implementation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum IngressPlan {
     /// One native TUN interface.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     Tun {
@@ -72,7 +96,7 @@ pub enum ProxyPlan {
     },
 }
 
-impl ProxyPlan {
+impl IngressPlan {
     /// Creates an explicit-only proxy plan.
     #[must_use]
     pub const fn explicit(endpoint: explicit::ExplicitIngressEndpoint) -> Self {

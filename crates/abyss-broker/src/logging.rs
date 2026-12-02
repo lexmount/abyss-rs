@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use abyss_broker_config::startup::{DevtoolsConfig, LogLevel};
 use tracing_subscriber::{
     Layer as _,
     filter::{LevelFilter, Targets},
@@ -18,10 +19,7 @@ use tracing_subscriber::{
     util::SubscriberInitExt as _,
 };
 
-use crate::{
-    config::{DevtoolsConfig, LogLevel},
-    platform::PlatformAdapter,
-};
+use crate::platform::PlatformAdapter;
 
 const ABYSS_TARGET_PREFIX: &str = "abyss_";
 const LOG_FILE_NAME: &str = "abyss-broker.log";
@@ -118,9 +116,9 @@ fn abyss_targets(level: LogLevel) -> Targets {
     let level = match level {
         LogLevel::Trace => LevelFilter::TRACE,
         LogLevel::Debug => LevelFilter::DEBUG,
-        LogLevel::Info => LevelFilter::INFO,
         LogLevel::Warn => LevelFilter::WARN,
         LogLevel::Error => LevelFilter::ERROR,
+        _ => LevelFilter::INFO,
     };
 
     Targets::new().with_target(ABYSS_TARGET_PREFIX, level)
@@ -152,11 +150,8 @@ mod tests {
 
     #[cfg(unix)]
     use super::create_log_dir;
-    use super::{abyss_targets, broker_log_targets, log_file_path};
-    use crate::{
-        config::{DevtoolsConfig, LogLevel},
-        platform::PlatformAdapter,
-    };
+    use super::{DevtoolsConfig, LogLevel, abyss_targets, broker_log_targets, log_file_path};
+    use crate::platform::PlatformAdapter;
 
     struct TestPlatformAdapter {
         home: PathBuf,

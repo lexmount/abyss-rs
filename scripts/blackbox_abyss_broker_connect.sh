@@ -280,14 +280,14 @@ import sys
 config_path, ca_path, listen_addr, log_location = sys.argv[1:]
 with open(config_path, "w", encoding="utf-8") as config_file:
     config_file.write(
-        "schema_version = 1\n\n"
+        "schema_version = 2\n\n"
         "[devtools]\n"
         "log_level = \"info\"\n"
         "performance_trace = false\n"
         f"log_location = {json.dumps(log_location)}\n\n"
         "[ca]\n"
         f"path = {json.dumps(ca_path)}\n\n"
-        "[proxy]\n"
+        "[[proxy]]\n"
         "mode = \"explicit\"\n"
         f"listen_addr = {json.dumps(listen_addr)}\n"
     )

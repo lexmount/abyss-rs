@@ -10,7 +10,7 @@ different owners.
 | `product-config.json` | JSON | Product distributor | Delivery destination, authentication mode, optional control-plane URL, and optional product integration. |
 
 The open CLI defaults for the first two files live in
-`crates/abyss-cli/defaults/`. They contain no deployment endpoints. The CLI can
+`crates/abyss-broker-config/defaults/`. They contain no deployment endpoints. The CLI can
 seed these public defaults when the files are missing and preserves existing
 files during subsequent starts.
 
@@ -389,7 +389,7 @@ plugin example and the deferred explicit CONNECT behavior.
 
 ## SOCKS5 next hop
 
-`proxy.upstream.protocol = "socks5"` selects TCP CONNECT through a
+`upstream.protocol = "socks5"` selects TCP CONNECT through a
 `socks5://host:port` endpoint. The broker resolves the proxy host only; target
 domains are resolved by SOCKS5. The existing timeout and absolute credentials
 file settings apply, while `ca_file` is HTTPS-only. See the

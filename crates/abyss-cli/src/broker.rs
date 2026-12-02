@@ -14,7 +14,8 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::{error::CliError, local_config::LocalMitmConfig};
+use crate::error::CliError;
+use abyss_broker_config::runtime::MitmConfig;
 
 pub use endpoint::{BrokerConnection, BrokerEndpoint};
 const BROKER_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -30,6 +31,7 @@ pub struct ProxyStatusResponse {
     /// Active proxy mode, or `None` while stopped.
     pub mode: Option<ProxyMode>,
     /// Bound ingress endpoints.
+    #[serde(default)]
     pub ingresses: Vec<IngressStatus>,
     /// Compatibility projection of the active TCP ingress.
     pub listen_addr: Option<SocketAddr>,
@@ -39,19 +41,33 @@ pub struct ProxyStatusResponse {
 }
 
 impl ProxyStatusResponse {
+    /// Returns the bound explicit address, including for legacy single-listener status.
+    pub(crate) fn explicit_listen_addr(&self) -> Option<SocketAddr> {
+        if self.ingresses.is_empty() && matches!(self.mode, Some(ProxyMode::Explicit)) {
+            return self.listen_addr;
+        }
+        self.ingresses
+            .iter()
+            .find(|ingress| matches!(ingress.source, IngressSource::ExplicitHttp))
+            .and_then(|ingress| ingress.listen_addr)
+    }
+
+    /// Describes the CLI listener or, for an external broker, its primary endpoint.
+    pub(crate) fn listener_label(&self) -> String {
+        if let Some(address) = self.explicit_listen_addr() {
+            return format!("explicit:{address}");
+        }
+        let mode = self.mode.as_ref().map_or("unknown", ProxyMode::as_str);
+        let address = self
+            .listen_addr
+            .map_or_else(|| "unknown".to_owned(), |addr| addr.to_string());
+        format!("{mode}:{address}")
+    }
+
     /// Returns an address local clients can use to reach the explicit listener.
     fn connect_addr(&self) -> Result<SocketAddr, CliError> {
-        let mode = self.mode.as_ref();
-        if !matches!(mode, Some(ProxyMode::Explicit)) {
-            return Err(CliError::InvalidConfiguration(format!(
-                "broker endpoint is not an explicit proxy (mode={})",
-                mode.map_or("unknown", ProxyMode::as_str)
-            )));
-        }
-        let mut address = self.listen_addr.ok_or_else(|| {
-            CliError::InvalidConfiguration(
-                "broker proxy is running without a TCP listener".to_owned(),
-            )
+        let mut address = self.explicit_listen_addr().ok_or_else(|| {
+            CliError::InvalidConfiguration("broker has no explicit TCP listener".to_owned())
         })?;
         // Wildcard addresses describe binding scope, not a client destination.
         let connect_ip = match address.ip() {
@@ -224,7 +240,7 @@ impl BrokerClient {
     }
 
     /// Returns the effective broker MITM configuration.
-    pub fn mitm_config(&self) -> Result<LocalMitmConfig, CliError> {
+    pub fn mitm_config(&self) -> Result<MitmConfig, CliError> {
         self.request_json("GET", "/v1/mitm/config", None)
     }
 
@@ -399,7 +415,7 @@ mod tests {
     use super::{
         BrokerLogResponse, HealthResponse, ProxyLifecycle, ProxyMode, ProxyStatusResponse,
     };
-    use crate::local_config::LocalMitmConfig;
+    use abyss_broker_config::runtime::MitmConfig;
 
     #[test]
     fn proxy_status_uses_the_complete_broker_response_schema() {
@@ -459,6 +475,23 @@ mod tests {
     }
 
     #[test]
+    fn explicit_clients_select_their_listener_by_source() {
+        let mut value = json!({
+            "lifecycle": "running", "process_id": 42_u32, "mode": "transparent",
+            "listen_addr": "127.0.0.1:20001",
+            "ingresses": [
+                {"source": "windows_wfp", "listen_addr": "127.0.0.1:20001"},
+                {"source": "explicit_http", "listen_addr": "127.0.0.1:20002"}
+            ]
+        });
+        let status: ProxyStatusResponse = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(status.connect_addr().unwrap().port(), 20002);
+        value["ingresses"].as_array_mut().unwrap().pop();
+        let status: ProxyStatusResponse = serde_json::from_value(value).unwrap();
+        assert!(status.connect_addr().is_err());
+    }
+
+    #[test]
     fn broker_endpoints_deserialize_into_their_response_types() {
         let _health: HealthResponse = serde_json::from_value(json!({
             "service": "abyss-broker",
@@ -466,7 +499,7 @@ mod tests {
         }))
         .expect("health response should deserialize");
 
-        let mitm: LocalMitmConfig = serde_json::from_value(json!({
+        let mitm: MitmConfig = serde_json::from_value(json!({
             "tls_decryption": {
                 "default_action": "passthrough",
                 "missing_sni_action": "passthrough",

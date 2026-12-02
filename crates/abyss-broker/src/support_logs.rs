@@ -13,7 +13,8 @@ use tokio::{
     io::{AsyncReadExt as _, AsyncSeekExt as _},
 };
 
-use crate::{config::DevtoolsConfig, logging, platform::PlatformAdapter};
+use crate::{logging, platform::PlatformAdapter};
+use abyss_broker_config::startup::DevtoolsConfig;
 
 const DEFAULT_MAX_BYTES_PER_FILE: u64 = 10 * 1024 * 1024;
 const MAX_BYTES_PER_FILE_LIMIT: u64 = 64 * 1024 * 1024;

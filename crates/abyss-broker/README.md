@@ -10,7 +10,7 @@ plugin event stream. Platform adapters can feed the same shared ingress pipeline
 `proxy.listen_addr` accepts an IPv4 or bracketed IPv6 address and port. For example:
 
 ```toml
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "0.0.0.0:8080"
 ```
@@ -28,12 +28,22 @@ to trust the broker's CA. Explicit proxy connections do not require authenticati
 so use network access controls to restrict who can reach an exposed listener.
 The REST control API retains its separate loopback-only listener and bearer token.
 
+## Run additional listeners
+
+In startup configuration v2, each `[[proxy]]` table selects one supported ingress
+mode and its endpoint settings. Each mode can appear once. The broker binds all
+configured listeners before reporting readiness and stops them together.
+`GET /v1/proxy/status` lists each source and its bound endpoint in
+`ingresses`. The singular fields describe the first listener in the list.
+See [broker ingress lifecycle](../../docs/broker-multi-ingress.md) for the
+configuration and compatibility contract.
+
 ## Receive Linux TUN traffic
 
 Linux can attach to an administrator-provisioned persistent TUN interface:
 
 ```toml
-[proxy]
+[[proxy]]
 mode = "linux_tun"
 device_name = "abyss0"
 ```
@@ -114,11 +124,11 @@ Add an upstream table to `broker-config.toml` when the broker should use a
 next-hop HTTP, HTTPS or SOCKS5 proxy:
 
 ```toml
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "127.0.0.1:8080"
 
-[proxy.upstream]
+[upstream]
 protocol = "http_connect"
 endpoint = "http://127.0.0.1:3128"
 connect_timeout_ms = 10000
@@ -142,7 +152,7 @@ HTTP/1.1 CONNECT supports both plain TCP (`http://`) and verified TLS
 curl's `-U user:password`. For example:
 
 ```toml
-[proxy.upstream]
+[upstream]
 protocol = "http_connect"
 endpoint = "https://proxy.example.com:8001"
 credentials_file = "/absolute/path/proxy-credentials.json"
@@ -173,7 +183,7 @@ are not supported.
 SOCKS5 TCP CONNECT uses a matching protocol and endpoint:
 
 ```toml
-[proxy.upstream]
+[upstream]
 protocol = "socks5"
 endpoint = "socks5://127.0.0.1:1080"
 # Optional RFC 1929 username/password authentication:
@@ -213,7 +223,7 @@ The broker supports an in-process WireGuard tunnel without a system VPN interfac
 host route changes, or administrator privileges:
 
 ```toml
-[proxy.upstream]
+[upstream]
 protocol = "wireguard"
 endpoint = "wireguard://vpn.example.com:51820"
 wireguard_file = "/absolute/path/wireguard.json"
@@ -275,7 +285,7 @@ Docker and container `NET_ADMIN` are required, with no host network changes.
 
 ## macOS transparent routing
 
-`[proxy.upstream]` also applies to `mode = "macos_network_extension"`.
+`[upstream]` also applies to `mode = "macos_network_extension"`.
 Keep its existing `socket_path`; do not add a TCP `listen_addr`.
 The Network Extension continues delivering normalized flows. The broker owns
 CONNECT negotiation and uses the same MITM/capture pipeline inside the tunnel.
@@ -283,7 +293,7 @@ No loopback interception or proxy-vendor integration is needed.
 
 ## Windows transparent routing
 
-`[proxy.upstream]` also applies to `mode = "windows_wfp"`. Keep the dynamic
+`[upstream]` also applies to `mode = "windows_wfp"`. Keep the dynamic
 loopback endpoint supplied by the Host; do not configure `listen_addr` or
 `socket_path`. The broker transfers the accepted connection's opaque WFP redirect
 records to each next-hop socket before connecting. Query or association failures
@@ -317,7 +327,7 @@ existing streams. Endpoint, protocol, and both timeout fields use this same
 update path, subject to the supported protocol and platform capabilities.
 An explicit direct override survives restarts even when startup TOML contains
 an upstream. At startup, a persisted override takes precedence over
-`[proxy.upstream]`; neither file is watched or reread when accepting connections.
+`[upstream]`; neither file is watched or reread when accepting connections.
 This schema extension requires an updated broker;
 older brokers reject the new `network` policy table.
 
@@ -391,12 +401,12 @@ the relative CA path is resolved against this file's directory:
 
 ```bash
 cat > "$ABYSS_HOME/broker-config.toml" <<'EOF'
-schema_version = 1
+schema_version = 2
 
 [ca]
 path = "ca"
 
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "127.0.0.1:8080"
 EOF

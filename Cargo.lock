@@ -29,6 +29,7 @@ name = "abyss-broker"
 version = "2.0.0"
 dependencies = [
  "abyss-agent-hook",
+ "abyss-broker-config",
  "abyss-mitm",
  "abyss-plugin-protocol",
  "abyss-storage",
@@ -67,10 +68,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "abyss-broker-config"
+version = "2.0.0"
+dependencies = [
+ "abyss-agent-hook",
+ "abyss-mitm",
+ "serde",
+ "thiserror 2.0.18",
+ "toml",
+]
+
+[[package]]
 name = "abyss-cli"
 version = "2.0.0"
 dependencies = [
  "abyss-agent-hook",
+ "abyss-broker-config",
  "abyss-delivery-plugin",
  "abyss-mitm",
  "abyss-sdk",

@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{test_plan, test_proxy_service};
 use crate::{
     error::BrokerError,
-    ingress::{Ingress, IngressError, IngressRuntimeStatus, PlatformFlow, StartedIngress},
+    ingress::{Ingress, IngressError, IngressRuntimeStatus, PlatformFlow},
     proxy::{
         ProxyLifecycle, ProxyRuntimeState, ProxyService, StartedProxyRuntime, StoppedProxyRuntime,
         lifecycle::{WorkerExit, WorkerSupervisor},
@@ -37,12 +37,10 @@ async fn install<I: Ingress + 'static>(service: &ProxyService, ingress: I) -> Ru
     let mut state = service.state.lock().await;
     let run_id = Uuid::new_v4();
     let task = StoppedProxyRuntime::spawn_started(
-        StartedIngress::new(
-            ingress,
-            IngressRuntimeStatus::ExplicitHttp {
-                listen_addr: "127.0.0.1:0".parse().unwrap(),
-            },
-        ),
+        ingress,
+        Box::new([IngressRuntimeStatus::ExplicitHttp {
+            listen_addr: "127.0.0.1:0".parse().unwrap(),
+        }]),
         service.worker_services.clone(),
         Arc::downgrade(&service.state),
         run_id,

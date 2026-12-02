@@ -102,7 +102,7 @@ config = {
     "log_location": json.dumps(str(root / "logs")),
     "ca_path": json.dumps(str(root / "ca")),
 }
-contents = f"""schema_version = 1
+contents = f"""schema_version = 2
 
 [devtools]
 log_level = "info"
@@ -112,7 +112,7 @@ log_location = {config["log_location"]}
 [ca]
 path = {config["ca_path"]}
 
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "127.0.0.1:0"
 """

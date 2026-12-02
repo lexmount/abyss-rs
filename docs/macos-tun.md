@@ -7,8 +7,8 @@ and a private state directory. The existing Network Extension bridge is still
 the macOS default.
 
 ```toml
-schema_version = 1
-[proxy]
+schema_version = 2
+[[proxy]]
 mode = "macos_tun"
 ```
 
@@ -17,7 +17,7 @@ On each start, the kernel allocates an available interface. Read its actual
 The ingress reports `source=macos_tun` and a null TCP listen address. Configure
 an interface address and routes for the intended client traffic after startup.
 Routes must exclude the broker's own upstream connections. One option is a
-separately reachable HTTP CONNECT next hop configured under `[proxy.upstream]`.
+separately reachable HTTP CONNECT next hop configured under `[upstream]`.
 Select only destinations intended for TCP observation. Leave DNS and other UDP
 traffic on the ordinary network. Remove the test routes when finished. Closing
 the descriptor releases the interface. Read status again after a restart.

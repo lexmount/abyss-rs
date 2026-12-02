@@ -24,7 +24,7 @@ leaving **40 default CI cells**. A manual dispatch selecting only excluded
 cells records a skip before scheduling and aggregation.
 
 Automatic PR runs are limited to changes under `crates/abyss-broker/`,
-`crates/abyss-agent-hook/`, and `crates/abyss-mitm/`. A matching PR targeting
+`crates/abyss-broker-config/`, `crates/abyss-agent-hook/`, and `crates/abyss-mitm/`. A matching PR targeting
 `main` triggers all four groups. Keep the four entry workflows' path filters
 aligned.
 Changes confined to other crates (including `abyss-plugin-protocol` and

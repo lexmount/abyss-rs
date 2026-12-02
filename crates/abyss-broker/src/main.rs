@@ -36,8 +36,8 @@ use std::{process::ExitCode, sync::Arc};
 use abyss_agent_hook::{
     AgentEventSink, HarnessUsageHook, HarnessUsageHookConfig, HooksRuntimeConfig,
 };
+use abyss_broker_config::startup::StartupSettings;
 use cli::Cli;
-use config::BrokerConfig;
 use error::BrokerError;
 use platform::{PlatformAdapter, platform_adapter};
 use plugin::PluginServer;
@@ -62,7 +62,7 @@ fn main() -> ExitCode {
         }
     };
     let broker_config =
-        match runtime.block_on(BrokerConfig::load(cli.config.as_deref(), platform.as_ref())) {
+        match runtime.block_on(config::load(cli.config.as_deref(), platform.as_ref())) {
             Ok(config) => config,
             Err(error) => {
                 eprintln!("abyss-broker: {error}");
@@ -89,9 +89,10 @@ fn main() -> ExitCode {
 async fn run(
     cli: Cli,
     platform: Box<dyn PlatformAdapter>,
-    broker_config: BrokerConfig,
+    broker_config: StartupSettings,
 ) -> Result<(), BrokerError> {
-    let ca_dir = broker_config.ca_path(platform.as_ref());
+    let abyss_home = platform.abyss_home();
+    let ca_dir = broker_config.ca_directory;
     let ca = tokio::task::spawn_blocking(move || abyss_mitm::CaStore::at(ca_dir).load_required())
         .await
         .map_err(|source| BrokerError::task("load broker MITM root CA", source))??;
@@ -99,15 +100,14 @@ async fn run(
         fingerprint_sha256 = %ca.fingerprint_sha256(),
         "abyss-broker external MITM root CA loaded"
     );
-    let proxy_plan = broker_config.proxy.plan()?;
-    let abyss_home = platform.abyss_home();
+    let proxy_plan = config::proxy_plan(&broker_config.proxy)?;
     let traffic = traffic::TrafficMonitor::new();
     let plugin_server = PluginServer::bind(&abyss_home, traffic.observed_agents.clone()).await?;
     let plugin_event_sink = plugin_server.client();
-    let runtime_policy_path = RuntimePolicies::default_path(&abyss_home);
-    let runtime_policies = RuntimePolicies::load(&runtime_policy_path).await?;
+    let runtime_policy_path = runtime_config::default_path(&abyss_home);
+    let runtime_policies = runtime_config::load(&runtime_policy_path).await?;
     let network = network_config::NetworkRuntime::new(
-        broker_config.proxy.upstream.clone(),
+        broker_config.upstream.clone(),
         runtime_policies.network.clone(),
     )?;
     let runtime = BrokerRuntime::from_policies(&ca, runtime_policies)?
