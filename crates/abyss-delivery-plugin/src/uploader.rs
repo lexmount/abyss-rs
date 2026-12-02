@@ -1,15 +1,14 @@
 //! Translation, HTTP delivery, and plugin-owned failed-delivery persistence.
 
-use std::{path::PathBuf, sync::Arc};
+mod batch;
+mod spool;
+
+use std::sync::Arc;
 
 use abyss_sdk::plugin::{AgentEvent, Conversation, ImageAttachment, TokenUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::{
-    fs::{self, OpenOptions},
-    io::AsyncWriteExt as _,
-    sync::Mutex,
-};
+use tokio::sync::Mutex;
 
 use crate::{
     authentication::DeliveryAuthenticationManager, config::DeliveryPluginConfig,
@@ -21,9 +20,9 @@ pub struct EventUploader {
     client: reqwest::Client,
     endpoint: String,
     spool_enabled: bool,
-    spool_path: PathBuf,
+    spool_file: spool::SpoolFile,
     authentication: Arc<DeliveryAuthenticationManager>,
-    delivery_lock: Mutex<()>,
+    delivery_lock: Mutex<batch::PendingBatch>,
 }
 
 /// Result of one failed-event spool replay attempt.
@@ -53,9 +52,9 @@ impl EventUploader {
             client,
             endpoint: config.delivery.endpoint.clone(),
             spool_enabled: config.delivery.spool_enabled,
-            spool_path: config.spool_path(),
+            spool_file: spool::SpoolFile::new(config.spool_path()),
             authentication,
-            delivery_lock: Mutex::new(()),
+            delivery_lock: Mutex::new(batch::PendingBatch::empty()),
         })
     }
 
@@ -68,9 +67,16 @@ impl EventUploader {
     pub async fn deliver(&self, event: AgentEvent) -> Result<(), DeliveryPluginError> {
         let request = IngestEventsRequest::try_from(event)?;
         let _guard = self.delivery_lock.lock().await;
-        if let Err(error) = self.post(&request).await {
+        self.deliver_request(&request).await
+    }
+
+    async fn deliver_request(
+        &self,
+        request: &IngestEventsRequest,
+    ) -> Result<(), DeliveryPluginError> {
+        if let Err(error) = self.post(request).await {
             if self.spool_enabled {
-                self.spool(&request, &error.to_string()).await?;
+                self.spool(request, &error.to_string()).await?;
                 return Ok(());
             }
             return Err(error);
@@ -101,11 +107,13 @@ impl EventUploader {
         bearer_token: &str,
         audience: &str,
     ) -> Result<ReplaySummary, DeliveryPluginError> {
-        let _guard = self.delivery_lock.lock().await;
-        self.authentication
-            .set_managed_bearer(bearer_token, audience)
-            .await?;
-        self.replay_spool_locked().await
+        let credential = self.authentication.managed_bearer(bearer_token, audience)?;
+        let mut pending = self.delivery_lock.lock().await;
+        pending.flush(self).await?;
+        self.authentication.install_bearer(credential).await;
+        let replay = self.replay_spool_locked().await;
+        drop(pending);
+        replay
     }
 
     /// Clears product-managed authentication after any in-flight destination
@@ -115,12 +123,16 @@ impl EventUploader {
     ///
     /// Returns an error when managed authentication is not configured.
     pub async fn clear_managed_bearer(&self) -> Result<(), DeliveryPluginError> {
-        let _guard = self.delivery_lock.lock().await;
-        self.authentication.clear_managed_bearer().await
+        self.authentication.require_managed()?;
+        let mut pending = self.delivery_lock.lock().await;
+        let delivery = pending.flush(self).await;
+        self.authentication.clear_managed_bearer().await?;
+        drop(pending);
+        delivery
     }
 
     async fn replay_spool_locked(&self) -> Result<ReplaySummary, DeliveryPluginError> {
-        let body = match fs::read(&self.spool_path).await {
+        let body = match self.spool_file.read().await {
             Ok(body) => body,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(ReplaySummary {
@@ -149,27 +161,35 @@ impl EventUploader {
             replayed = replayed.saturating_add(1);
         }
         let remaining = records.split_off(replayed);
+        let remaining_count = remaining.len();
         if replayed > 0 || remaining.is_empty() {
-            self.replace_spool(&remaining).await?;
+            self.spool_file
+                .replace(remaining)
+                .await
+                .map_err(|source| self.spool_error(source.to_string()))?;
         }
         Ok(ReplaySummary {
             replayed,
-            remaining: remaining.len(),
+            remaining: remaining_count,
         })
     }
 
-    /// Counts durable failed-event records for product-facing status.
+    /// Counts events across all durable requests for product-facing status.
     ///
     /// # Errors
     ///
     /// Returns an error when the spool cannot be read.
     pub async fn spooled_event_count(&self) -> Result<usize, DeliveryPluginError> {
         let _guard = self.delivery_lock.lock().await;
-        match fs::read(&self.spool_path).await {
-            Ok(body) => Ok(body
+        match self.spool_file.read().await {
+            Ok(body) => body
                 .split(|byte| *byte == b'\n')
                 .filter(|line| !line.is_empty())
-                .count()),
+                .try_fold(0_usize, |total, line| {
+                    let record: SpoolEventCount = serde_json::from_slice(line)
+                        .map_err(|source| self.spool_error(source.to_string()))?;
+                    Ok(total.saturating_add(record.request.events.len()))
+                }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
             Err(source) => Err(self.spool_error(source.to_string())),
         }
@@ -229,102 +249,21 @@ impl EventUploader {
         request: &IngestEventsRequest,
         reason: &str,
     ) -> Result<(), DeliveryPluginError> {
-        if let Some(parent) = self.spool_path.parent() {
-            fs::create_dir_all(parent)
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))?;
-        }
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.spool_path)
-            .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
         let mut line = serde_json::to_vec(&SpoolRecord {
             reason: reason.to_owned(),
-            request: request.clone(),
+            request,
         })
         .map_err(|source| self.spool_error(source.to_string()))?;
         line.push(b'\n');
-        file.write_all(&line)
+        self.spool_file
+            .append(line)
             .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
-        file.flush()
-            .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
-        Ok(())
-    }
-
-    async fn replace_spool(&self, records: &[SpoolRecord]) -> Result<(), DeliveryPluginError> {
-        if records.is_empty() {
-            return match fs::remove_file(&self.spool_path).await {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(source) => Err(self.spool_error(source.to_string())),
-            };
-        }
-        let parent = self
-            .spool_path
-            .parent()
-            .ok_or_else(|| self.spool_error("spool path has no parent directory".to_owned()))?;
-        fs::create_dir_all(parent)
-            .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
-        let temporary = self
-            .spool_path
-            .with_extension(format!("tmp.{}", std::process::id()));
-        let mut options = fs::OpenOptions::new();
-        options.create(true).write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            options.mode(0o600);
-        }
-        let result = async {
-            let mut file = options
-                .open(&temporary)
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))?;
-            for record in records {
-                let mut line = serde_json::to_vec(record)
-                    .map_err(|source| self.spool_error(source.to_string()))?;
-                line.push(b'\n');
-                file.write_all(&line)
-                    .await
-                    .map_err(|source| self.spool_error(source.to_string()))?;
-            }
-            file.flush()
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))?;
-            drop(file);
-            Self::replace_file(&temporary, &self.spool_path)
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))
-        }
-        .await;
-        if result.is_err() {
-            drop(fs::remove_file(&temporary).await);
-        }
-        result
-    }
-
-    async fn replace_file(
-        temporary: &std::path::Path,
-        path: &std::path::Path,
-    ) -> std::io::Result<()> {
-        match fs::rename(temporary, path).await {
-            Ok(()) => Ok(()),
-            #[cfg(windows)]
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                fs::remove_file(path).await?;
-                fs::rename(temporary, path).await
-            }
-            Err(error) => Err(error),
-        }
+            .map_err(|source| self.spool_error(source.to_string()))
     }
 
     fn spool_error(&self, detail: String) -> DeliveryPluginError {
         DeliveryPluginError::Spool {
-            path: self.spool_path.clone(),
+            path: self.spool_file.path().to_owned(),
             detail,
         }
     }
@@ -512,10 +451,21 @@ struct IngestEventsResponse {
     errors: Vec<String>,
 }
 
+// Status only needs array lengths. IgnoredAny skips each payload without allocating it.
+#[derive(Deserialize)]
+struct SpoolEventCount {
+    request: EventCount,
+}
+
+#[derive(Deserialize)]
+struct EventCount {
+    events: Vec<serde::de::IgnoredAny>,
+}
+
 #[derive(Deserialize, Serialize)]
-struct SpoolRecord {
+struct SpoolRecord<T = IngestEventsRequest> {
     reason: String,
-    request: IngestEventsRequest,
+    request: T,
 }
 
 fn token_counter(name: &str, value: u64) -> Result<i64, DeliveryPluginError> {

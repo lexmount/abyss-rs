@@ -230,6 +230,8 @@ relative to `product-config.json`. The `managed_bearer` mode requires
 `product.control_plane` and preserves the terminal login flow. An optional
 `product.dashboard.url` is shown by `abyss status` and `abyss proxy start`, and
 opened in the default browser by `abyss dashboard`.
+Configure `delivery_worker.delivery.batch` to collect short bursts before uploading. See the [batch settings and example](../crates/abyss-delivery-plugin/README.md#batch-uploads).
+
 Product URLs, SSO settings, update settings, and managed credentials belong in
 the distributing repository.
 

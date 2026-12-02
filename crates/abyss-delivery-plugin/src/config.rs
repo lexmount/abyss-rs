@@ -1,6 +1,9 @@
 //! Product-owned configuration for the official Agent event delivery plugin.
 
-use std::path::{Path, PathBuf};
+use std::{
+    num::{NonZeroU32, NonZeroUsize},
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 
@@ -41,10 +44,34 @@ struct ProductConfigFile {
 pub struct DeliveryConfig {
     /// Backend ingest URL. The default points at a local Abyss backend.
     pub endpoint: String,
+    /// Limits for one live ingest request.
+    pub batch: BatchConfig,
     /// Whether a failed request is appended to the plugin's JSONL spool.
     pub spool_enabled: bool,
     /// Optional spool path. A product-local default is used when absent.
     pub spool_path: Option<PathBuf>,
+}
+
+/// Limits for collecting translated events before delivery.
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BatchConfig {
+    /// Maximum events in one request. One selects immediate delivery.
+    pub max_events: NonZeroUsize,
+    /// Maximum compact JSON body size, except for an indivisible singleton.
+    pub max_bytes: NonZeroUsize,
+    /// Maximum collection time from the first event, in milliseconds.
+    pub max_wait_ms: NonZeroU32,
+}
+
+impl Default for BatchConfig {
+    fn default() -> Self {
+        Self {
+            max_events: NonZeroUsize::MIN,
+            max_bytes: NonZeroUsize::new(1024 * 1024).expect("positive byte limit"),
+            max_wait_ms: NonZeroU32::new(250).expect("positive wait"),
+        }
+    }
 }
 
 /// Authentication applied by the official delivery plugin.
@@ -193,6 +220,7 @@ impl Default for DeliveryConfig {
     fn default() -> Self {
         Self {
             endpoint: DEFAULT_DELIVERY_ENDPOINT.to_owned(),
+            batch: BatchConfig::default(),
             spool_enabled: true,
             spool_path: None,
         }

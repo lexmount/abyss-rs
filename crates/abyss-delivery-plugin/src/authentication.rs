@@ -135,9 +135,25 @@ impl DeliveryAuthenticationManager {
         bearer_token: &str,
         audience: &str,
     ) -> Result<(), DeliveryPluginError> {
-        if !matches!(self.mode, DeliveryAuthenticationMode::ManagedBearer) {
-            return Err(DeliveryPluginError::AuthenticationMutationUnsupported);
+        let authentication = self.managed_bearer(bearer_token, audience)?;
+        self.install_bearer(authentication).await;
+        Ok(())
+    }
+
+    pub(crate) const fn require_managed(&self) -> Result<(), DeliveryPluginError> {
+        if matches!(self.mode, DeliveryAuthenticationMode::ManagedBearer) {
+            Ok(())
+        } else {
+            Err(DeliveryPluginError::AuthenticationMutationUnsupported)
         }
+    }
+
+    pub(crate) fn managed_bearer(
+        &self,
+        bearer_token: &str,
+        audience: &str,
+    ) -> Result<DeliveryAuthentication, DeliveryPluginError> {
+        self.require_managed()?;
         let bearer_token = bearer_token.trim();
         if bearer_token.is_empty() {
             return Err(DeliveryPluginError::InvalidCredentialUpdate(
@@ -151,11 +167,14 @@ impl DeliveryAuthenticationManager {
                 self.endpoint_origin
             )));
         }
+        Ok(DeliveryAuthentication::from_bearer(bearer_token))
+    }
+
+    pub(crate) async fn install_bearer(&self, authentication: DeliveryAuthentication) {
         let mut runtime = self.runtime.write().await;
-        runtime.authentication = DeliveryAuthentication::from_bearer(bearer_token);
+        runtime.authentication = authentication;
         runtime.state = DeliveryAuthenticationState::Configured;
         drop(runtime);
-        Ok(())
     }
 
     /// Clears in-memory managed authentication.
