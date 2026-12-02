@@ -25,6 +25,17 @@ struct Entry {
 }
 
 impl Preview {
+    /// An unkeyed tool result has no emitter lookup but still witnesses an
+    /// earlier call, so this request cannot establish the start of a branch.
+    pub(super) fn is_initial_request(&self) -> bool {
+        self.is_complete()
+            && self
+                .chunks
+                .iter()
+                .flat_map(|chunk| &chunk.entries)
+                .all(|entry| matches!(entry.role.as_str(), "system" | "developer" | "user"))
+    }
+
     pub(super) fn is_complete(&self) -> bool {
         let mut next = 0_usize;
         self.completeness.as_deref() == Some("complete")

@@ -21,6 +21,7 @@ struct Exchange {
     base: Option<String>,
     base_segment: Option<String>,
     no_base_reason: Option<String>,
+    rule: Option<String>,
     request: Option<Preview>,
     response: Option<Preview>,
     request_pk: Option<Uuid>,
@@ -82,13 +83,13 @@ impl Branch<'_> {
             if !visited.insert(cursor) {
                 return Ok(Outcome::gap("cyclic context ancestry", exchange.evidence()));
             }
+            if !self.has_observed_ancestry(&exchange)? {
+                return Ok(Outcome::gap(
+                    "incomplete branch ancestry",
+                    exchange.request_pk.or(exchange.response_pk),
+                ));
+            }
             let Some(parent) = exchange.base.clone() else {
-                if !self.is_observed_root(&exchange)? {
-                    return Ok(Outcome::gap(
-                        "incomplete branch ancestry",
-                        exchange.evidence(),
-                    ));
-                }
                 chain.push(exchange);
                 break;
             };
@@ -112,22 +113,33 @@ impl Branch<'_> {
         Ok(assessment.finish())
     }
 
-    fn is_observed_root(&self, exchange: &Exchange) -> Result<bool, Error> {
+    fn has_observed_ancestry(&mut self, exchange: &Exchange) -> Result<bool, Error> {
         let Some(request) = &exchange.request else {
             return Ok(false);
         };
-        if exchange.no_base_reason.as_deref() != Some("no_output")
-            || Some(request.event_pk) != exchange.request_pk
-            || !request.is_complete()
-        {
+        if Some(request.event_pk) != exchange.request_pk {
             return Ok(false);
         }
-        // A dangling previous_response_id with a user-only request also maps to
-        // no_output. The segment DTO omits that pointer; check the root event.
-        let root = self.client.event(request.event_pk)?;
-        Ok(root.id == request.event_pk
-            && root.session_pk == self.session
-            && root
+        let supported = match (exchange.base.as_deref(), exchange.rule.as_deref()) {
+            (Some(_), Some("pointer")) => return Ok(true),
+            (Some(_), Some("results_only" | "last_output")) => request.is_complete(),
+            (None, None) => {
+                exchange.no_base_reason.as_deref() == Some("no_output")
+                    && request.is_initial_request()
+            }
+            _ => false,
+        };
+        if !supported {
+            return Ok(false);
+        }
+        // A dangling explicit parent can look like a root or an inferred base
+        // when the server falls back to content identities. The pointer itself
+        // is available on the request event, outside the segment preview.
+        let event = self.client.event(request.event_pk)?;
+        self.budget.include(&event)?;
+        Ok(event.id == request.event_pk
+            && event.session_pk == self.session
+            && event
                 .fields
                 .get("previous_response_id")
                 .is_none_or(serde_json::Value::is_null))

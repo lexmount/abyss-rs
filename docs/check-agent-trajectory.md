@@ -11,8 +11,9 @@ base through its containing segment back to the root. Process just this chain
 in forward order. Canonical response events already collapse upload retries.
 Read only response-side tool calls in entry order. The request may replay a
 whole conversation, and distinct response entries can legitimately call the
-same tool. Segment text previews are cut to zero. Read the root request event once to
-detect a dangling previous-response pointer. Only names and evidence locations
+same tool. Segment text previews are cut to zero. Read the root request event and each request with an inferred parent to
+detect a dangling previous-response pointer. A request containing a tool result
+without a call ID also implies missing history when the server finds no base. Only names and evidence locations
 appear in the result.
 
 Return the first difference with a one-based step and the event API URL plus
