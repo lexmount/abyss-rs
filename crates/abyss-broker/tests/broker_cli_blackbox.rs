@@ -422,7 +422,7 @@ fn broker_command_runs_framed_unix_ingress() {
     clippy::too_many_lines,
     reason = "the black-box scenario keeps the real Broker setup and end-to-end assertions together"
 )]
-fn custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries() {
+fn ne_redirect_custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries() {
     let api_addr = reserve_api_loopback_addr();
     let socket_path = std::env::temp_dir().join(format!(
         "ne-{}-{}.sock",
@@ -516,7 +516,9 @@ fn custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries() 
         "POST /v1/responses HTTP/1.1\r\nHost: gateway.example\r\nSession-Id: {session}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{NE_REQUEST_BODY}",
         NE_REQUEST_BODY.len()
     );
-    let response = simulate_ne_request(&socket_path, upstream_addr, request.as_bytes());
+    let response =
+        ne_redirect::SimulatedFlow::submit(&socket_path, upstream_addr, request.as_bytes())
+            .response();
     let request = forwarded_request
         .recv_timeout(HTTP_TIMEOUT)
         .expect("the original loopback destination must receive the request");
@@ -596,46 +598,6 @@ fn complete_http_request_len(request: &[u8]) -> Option<usize> {
         .parse::<usize>()
         .ok()?;
     head_len.checked_add(content_len)
-}
-
-#[cfg(target_os = "macos")]
-/// Sends test TCP bytes through the NE wire protocol to a fixture on loopback.
-fn simulate_ne_request(socket_path: &Path, upstream_addr: SocketAddr, request: &[u8]) -> Vec<u8> {
-    assert!(
-        upstream_addr.ip().is_loopback(),
-        "NE simulation requires a loopback fixture"
-    );
-    let flow_id = uuid::Uuid::new_v4();
-    let mut stream = std::os::unix::net::UnixStream::connect(socket_path)
-        .expect("framed flow should connect to the real broker");
-    stream
-        .set_read_timeout(Some(REST_TIMEOUT))
-        .expect("framed flow read timeout should configure");
-    let open = serde_json::to_vec(&json!({
-        "flow_id": flow_id,
-        "platform": "macos",
-        "protocol": "tcp",
-        "source_pid": null,
-        "source_pid_version": null,
-        "source_process": "/usr/local/bin/acme-agent",
-        "source_application_id": "com.acme.agent",
-        "destination_host": "gateway.example",
-        "destination_ip": upstream_addr.ip(),
-        "destination_port": upstream_addr.port(),
-        "original_tls_sni": null
-    }))
-    .expect("FlowOpen should serialize");
-    write_flow_frame(&mut stream, 1, 0, flow_id, &open);
-
-    write_flow_frame(&mut stream, 2, 1, flow_id, request);
-    let close = serde_json::to_vec(&json!({
-        "flow_id": flow_id,
-        "reason": "request_complete"
-    }))
-    .expect("FlowClose should serialize");
-    write_flow_frame(&mut stream, 3, 1, flow_id, &close);
-
-    framed::read_response(&mut stream)
 }
 
 #[cfg(target_os = "macos")]
@@ -1528,6 +1490,10 @@ mod opencode;
 #[cfg(target_os = "macos")]
 #[path = "scenarios/process_entry_points.rs"]
 mod process_entry_points;
+
+#[cfg(target_os = "macos")]
+#[path = "scenarios/ne_redirect.rs"]
+mod ne_redirect;
 
 #[cfg(target_os = "macos")]
 #[path = "scenarios/framed.rs"]
