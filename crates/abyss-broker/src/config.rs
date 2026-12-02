@@ -330,7 +330,7 @@ impl BrokerConfig {
                     message: error.to_string(),
                 })?;
         }
-        self.proxy.validate_shape()
+        self.proxy.validated_entries().map(|_| ())
     }
 
     fn resolve_relative_paths(&mut self, base: &Path) {
@@ -345,8 +345,7 @@ impl BrokerConfig {
 impl IngressList {
     /// Resolves all endpoints before the broker acquires any resources.
     pub fn plan(&self) -> Result<ProxyPlan, BrokerConfigError> {
-        self.validate_shape()?;
-        let (first, rest) = self.0.split_first().ok_or_else(Self::empty_list)?;
+        let (first, rest) = self.validated_entries()?;
         Ok(ProxyPlan {
             primary: first.plan()?,
             additional: rest
@@ -356,16 +355,13 @@ impl IngressList {
         })
     }
 
-    fn empty_list() -> BrokerConfigError {
-        BrokerConfigError::Invalid {
-            message: "proxy must contain at least one listener".to_owned(),
-        }
-    }
-
-    fn validate_shape(&self) -> Result<(), BrokerConfigError> {
-        if self.0.is_empty() {
-            return Err(Self::empty_list());
-        }
+    fn validated_entries(&self) -> Result<(&IngressConfig, &[IngressConfig]), BrokerConfigError> {
+        let entries = self
+            .0
+            .split_first()
+            .ok_or_else(|| BrokerConfigError::Invalid {
+                message: "proxy must contain at least one listener".to_owned(),
+            })?;
         for (index, ingress) in self.0.iter().enumerate() {
             let mode = ingress.mode;
             if self.0[..index].iter().any(|earlier| earlier.mode == mode) {
@@ -388,7 +384,7 @@ impl IngressList {
             }
             ingress.validate_shape()?;
         }
-        Ok(())
+        Ok(entries)
     }
 }
 

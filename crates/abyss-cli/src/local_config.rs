@@ -96,7 +96,7 @@ impl Default for LocalCaConfig {
 }
 
 /// Cross-platform proxy modes accepted by the shared startup schema.
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LocalProxyMode {
     #[default]
@@ -193,7 +193,7 @@ impl LocalConfig {
     pub fn load(path: &Path) -> Result<Self, CliError> {
         let config: Self = load_toml_or_packaged(path, PACKAGED_BROKER_CONFIG)?;
         config.validate_schema("broker")?;
-        config.validate_upstream()?;
+        config.validate_proxy()?;
         Ok(config)
     }
 
@@ -218,6 +218,7 @@ impl LocalConfig {
         &mut self,
         requested_port: u16,
     ) -> Result<bool, CliError> {
+        self.validate_proxy()?;
         let index = self.explicit_index()?;
         let ingress = &mut self.proxy[index];
         let mut desired = ingress
@@ -237,31 +238,48 @@ impl LocalConfig {
     }
 
     fn explicit_index(&self) -> Result<usize, CliError> {
-        let mut matches = self
-            .proxy
+        self.proxy
             .iter()
-            .enumerate()
-            .filter(|(_, ingress)| matches!(ingress.mode, LocalProxyMode::Explicit));
-        let (index, _) = matches.next().ok_or_else(|| {
-            CliError::InvalidConfiguration(
-                "the Abyss CLI requires an explicit proxy ingress".to_owned(),
-            )
-        })?;
-        if matches.next().is_some() {
-            return Err(CliError::InvalidConfiguration(
-                "duplicate proxy ingress mode explicit".to_owned(),
-            ));
-        }
-        Ok(index)
+            .position(|entry| matches!(entry.mode, LocalProxyMode::Explicit))
+            .ok_or_else(|| {
+                CliError::InvalidConfiguration(
+                    "the Abyss CLI requires an explicit proxy ingress".to_owned(),
+                )
+            })
     }
 
     /// Writes the static configuration atomically using the platform file policy.
     pub fn write(&self, path: &Path) -> Result<(), CliError> {
-        self.validate_upstream()?;
+        self.validate_proxy()?;
         write_state_toml(self, path)
     }
 
-    fn validate_upstream(&self) -> Result<(), CliError> {
+    fn validate_proxy(&self) -> Result<(), CliError> {
+        if self.proxy.is_empty() {
+            return Err(CliError::InvalidConfiguration(
+                "proxy must contain at least one listener".to_owned(),
+            ));
+        }
+        for (index, entry) in self.proxy.iter().enumerate() {
+            if self.proxy[..index]
+                .iter()
+                .any(|other| other.mode == entry.mode)
+            {
+                return Err(CliError::InvalidConfiguration(
+                    "each proxy mode may appear only once".to_owned(),
+                ));
+            }
+            if index != 0
+                && matches!(
+                    entry.mode,
+                    LocalProxyMode::MacosNetworkExtension | LocalProxyMode::WindowsWfp
+                )
+            {
+                return Err(CliError::InvalidConfiguration(
+                    "the desktop adapter must be the first proxy listener".to_owned(),
+                ));
+            }
+        }
         if let Some(upstream) = &self.upstream {
             upstream
                 .validate()

@@ -230,6 +230,40 @@ mod tests {
     }
 
     #[test]
+    fn invalid_list_is_rejected_before_port_changes_or_platform_setup() {
+        let root = test_root("invalid-list");
+        let paths = CliPaths::at(root.clone());
+        fs::create_dir_all(&root).unwrap();
+        fs::write(paths.product_config_file(), PRODUCT_CONFIG).unwrap();
+        for (list, reason) in [
+            ("proxy = []", "at least one listener"),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_network_extension'",
+                "first proxy listener",
+            ),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='windows_wfp'",
+                "first proxy listener",
+            ),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_tun'\n[[proxy]]\nmode='macos_tun'",
+                "only once",
+            ),
+        ] {
+            let original = format!("schema_version = 2\n{list}\n");
+            fs::write(paths.config_file(), &original).unwrap();
+            let result = super::ensure_started_with_progress(&paths, None, Some(5678), &mut |_| {
+                panic!("invalid configuration reached platform setup")
+            });
+            assert!(result.err().unwrap().to_string().contains(reason));
+            assert_eq!(fs::read_to_string(paths.config_file()).unwrap(), original);
+            assert!(!paths.runtime_policy_file().exists());
+            assert!(!root.join("ca").exists());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn transparent_proxy_configuration_is_rejected_without_rewriting_it() {
         let root = test_root("transparent");
         let paths = CliPaths::at(root.clone());
