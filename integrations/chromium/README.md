@@ -32,8 +32,12 @@ Use a separate profile if you need other browsing to retain its usual proxy.
    `explicit_http` even when a transparent listener comes first.
 3. In `chrome://extensions`, enable Developer mode, click **Load unpacked**
    and select the `extension` directory. Open **Abyss Proxy** and click
-   **Connect**. The popup shows its listener, host count and any excluded
-   process-specific rules. Click **Disconnect** to return to the prior proxy.
+   **Connect**. The popup shows the broker name, explicit listener and connection status.
+   Click **Disconnect** to restore the prior proxy.
+4. Choose **Manage proxies** in the popup to open the settings tab. Edit the
+   proxy name and choose **Save changes**. Open **Routing policy** to see the
+   live host patterns and any excluded process-specific rules. **Refresh broker**
+   reads the current endpoint and policy. The **Documentation** tab includes setup instructions.
 
 The extension has no page access. The PAC matches exact domains and one-label
 wildcards. Rules requiring process identity do not apply to explicit ingress.

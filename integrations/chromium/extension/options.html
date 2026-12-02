@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Abyss Proxy Manager</title>
+    <link rel="icon" href="abyss-icon.png" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <img src="abyss-icon.png" width="32" height="32" alt="" /><strong
+          >Abyss</strong
+        ><span>Proxy Manager</span>
+      </div>
+      <nav aria-label="Proxy manager">
+        <a href="#proxies"
+          ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h15l-3-3M20 17H5l3 3" /></svg
+          >Proxies</a
+        ><a href="#policy"
+          ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16M4 12h10M4 18h6" /></svg
+          >Routing policy</a
+        >
+        <p class="group-title">Help &amp; resources</p>
+        <a href="#documentation"
+          ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6" /></svg
+          >Documentation</a
+        >
+      </nav>
+    </aside>
+    <main>
+      <section id="proxies">
+        <div class="page-head">
+          <div>
+            <h1>Manage proxies</h1>
+            <p>Manage the local broker used by this Chromium profile.</p>
+          </div>
+          <button type="button" class="btn refresh">Refresh broker</button>
+        </div>
+        <form id="profile" class="panel">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col"><label for="name">Proxy name</label></th>
+                  <th scope="col">Protocol and endpoint</th>
+                  <th scope="col">Routing policy</th>
+                  <th scope="col">Connection</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <input
+                      type="text"
+                      id="name"
+                      required
+                      maxlength="64"
+                      autocomplete="off"
+                    />
+                  </td>
+                  <td>
+                    <div class="protocol">HTTP</div>
+                    <span id="listener" class="endpoint">Checking…</span>
+                  </td>
+                  <td><a id="policy-link" href="#policy">View domains</a></td>
+                  <td>
+                    <span class="state"
+                      ><i class="dot" aria-hidden="true"></i
+                      ><span id="status">Checking…</span></span
+                    >
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="actions">
+            <p id="saved" role="status"></p>
+            <button class="btn primary" type="submit" id="save" disabled>
+              Save changes
+            </button>
+          </div>
+        </form>
+      </section>
+      <section id="policy" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Routing policy</h1>
+            <p>
+              These domains use the shared broker while connected. Other sites
+              connect directly.
+            </p>
+          </div>
+          <button type="button" class="btn refresh">Refresh broker</button>
+        </div>
+        <div class="panel">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Host pattern</th>
+                <th scope="col">Match</th>
+              </tr>
+            </thead>
+            <tbody id="domains"></tbody>
+          </table>
+          <p id="empty" class="empty">Checking policy…</p>
+        </div>
+        <p id="skipped" class="footnote" hidden></p>
+      </section>
+      <p id="notice" role="status" class="notice" hidden></p>
+      <section id="documentation" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Documentation</h1>
+            <p>
+              Connect Chromium to the explicit listener of your shared Abyss
+              broker.
+            </p>
+          </div>
+        </div>
+        <article class="panel docs">
+          <h2>Register the broker</h2>
+          <p>
+            Enable a loopback explicit listener alongside your transparent
+            listener. From the integration directory, run the companion
+            installer with Python 3.11 or later. Use your broker’s startup and
+            runtime-policy files.
+          </p>
+          <pre>
+python3 register.py \
+  --user-data-dir "/path/to/chromium-user-data" \
+  --startup-info "/path/to/startup.json" \
+  --runtime-policy "/path/to/runtime-policy.toml"</pre>
+          <h2>Connect and disconnect</h2>
+          <p>
+            Open Abyss Proxy in the toolbar and select <strong>Connect</strong>.
+            Matching hosts use the broker and other hosts connect directly.
+            <strong>Disconnect</strong> restores the underlying Chromium proxy
+            setting.
+          </p>
+          <h2>Change the routed domains</h2>
+          <p>
+            Update the shared broker policy, then choose
+            <strong>Refresh broker</strong> to see its current host patterns. A
+            wildcard such as <code>*.example.com</code> matches one subdomain
+            label.
+          </p>
+        </article>
+      </section>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

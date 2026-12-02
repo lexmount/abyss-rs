@@ -114,9 +114,42 @@ def exercise(root, chrome, screenshot, interactive):
             expect(page.locator("body")).to_have_text(expected)
 
         visit("before", "previous")
+        expect(popup.locator("#status")).to_have_text("No proxy connected")
+        expect(popup.locator("#listener")).to_have_text(explicit["listen_addr"])
+        with context.expect_page() as manager_page:
+            popup.get_by_role("button", name="Manage proxies").click()
+        manager = manager_page.value
+        manager.wait_for_url(ORIGIN + "options.html")
+        expect(manager.locator("#listener")).to_have_text(explicit["listen_addr"])
+        expect(manager.locator("#status")).to_have_text("No proxy connected")
+        manager.get_by_label("Proxy name").fill("My Abyss broker")
+        manager.get_by_role("button", name="Save changes").click()
+        expect(manager.locator("#saved")).to_have_text("Changes saved")
+        manager.reload()
+        expect(manager.get_by_label("Proxy name")).to_have_value("My Abyss broker")
+        expect(manager.locator("#policy-link")).to_have_text("1 host pattern")
+        if screenshot:
+            folder = Path(screenshot).parent
+            manager.screenshot(path=folder / "options.png")
+        manager.locator("#policy-link").click()
+        expect(manager.get_by_role("cell", name="plain.invalid")).to_be_visible()
+        if screenshot:
+            manager.screenshot(path=folder / "policy.png")
+        manager.get_by_role("link", name="Documentation").click()
+        expect(
+            manager.get_by_role("heading", name="Register the broker")
+        ).to_be_visible()
+        manager.get_by_role("link", name="Proxies", exact=True).click()
+        popup.reload()
+        expect(popup.locator("#name")).to_have_text("My Abyss broker")
+        expect(popup.locator("#status")).to_have_text("No proxy connected")
+        expect(popup.locator("#listener")).to_have_text(explicit["listen_addr"])
+        if screenshot:
+            popup.locator("main").screenshot(path=folder / "popup-disconnected.png")
+        visit("after-manage", "previous")
         popup.get_by_role("button", name="Connect", exact=True).click()
-        expect(popup.locator("#status")).to_have_text("Routing enabled")
-        expect(popup.locator("#detail")).to_contain_text(explicit["listen_addr"])
+        expect(popup.locator("#status")).to_have_text("Proxy connected")
+        expect(popup.locator("#listener")).to_have_text(explicit["listen_addr"])
         if screenshot:
             popup.locator("main").screenshot(path=screenshot)
         visit("enabled", "secure")
@@ -129,11 +162,15 @@ def exercise(root, chrome, screenshot, interactive):
         # Policy changes made through the live broker must reach the active PAC.
         original = broker.request("GET", "/v1/mitm/config")
         broker.request("PUT", "/v1/mitm/config", {"tls_decryption": {"rules": []}})
-        popup.reload()
-        expect(popup.locator("#detail")).to_contain_text("0 host patterns")
+        manager.get_by_role("button", name="Refresh broker").click()
+        expect(manager.locator("#policy-link")).to_have_text("0 host patterns")
         broker.request("PUT", "/v1/mitm/config", original)
-        popup.reload()
-        expect(popup.locator("#detail")).to_contain_text("1 host pattern via")
+        manager.get_by_role("button", name="Refresh broker").click()
+        expect(manager.locator("#policy-link")).to_have_text("1 host pattern")
+        print(
+            "Management UI: native options tab, saved name, domain list and non-mutating offline discovery passed.",
+            flush=True,
+        )
         # Restart with routing enabled but its periodic wakeup removed.
         # Check the service worker directly: opening the popup would refresh it.
         assert popup.evaluate("chrome.alarms.clear('refresh-routing')")
@@ -156,7 +193,8 @@ def exercise(root, chrome, screenshot, interactive):
         broker.request("PUT", "/v1/mitm/config", original)
         popup = context.new_page()
         popup.goto(ORIGIN + "popup.html")
-        expect(popup.locator("#detail")).to_contain_text("1 host pattern via")
+        expect(popup.locator("#listener")).to_have_text(explicit["listen_addr"])
+        expect(popup.locator("#name")).to_have_text("My Abyss broker")
         page = context.new_page()
         print(
             "Browser restart: restored missing alarm and updated retained PAC before opening popup.",
@@ -170,7 +208,7 @@ def exercise(root, chrome, screenshot, interactive):
         expect(popup.locator("#status")).to_have_text("Route needs attention")
         visit("cached", "secure")
         popup.get_by_role("button", name="Disconnect").click()
-        expect(popup.locator("#status")).to_have_text("Routing disabled")
+        expect(popup.locator("#status")).to_have_text("No proxy connected")
         visit("after", "previous")
         assert any(b"plain.invalid/after " in item for item in previous.requests)
         assert not any(
@@ -187,7 +225,7 @@ def exercise(root, chrome, screenshot, interactive):
         visit("failed-connect", "previous")
         hidden.rename(handoff)
         popup.reload()
-        expect(popup.locator("#status")).to_have_text("Routing disabled")
+        expect(popup.locator("#status")).to_have_text("No proxy connected")
         print(
             "Unavailable companion data: retained active route, disconnect and failed connect preserved underlying proxy.",
             flush=True,

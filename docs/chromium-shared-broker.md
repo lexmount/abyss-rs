@@ -26,6 +26,18 @@ Disconnect clears the extension's preference even when the companion is
 unavailable. Clearing lets Chromium resolve the underlying preference, including
 changes made while connected. Proxy selection affects new connections.
 
+## Extension surfaces
+
+The popup groups profile status, one shared broker row and links to the manager
+and documentation. Chromium opens the manager as a full options tab. Its Proxies
+view saves a display name in this profile's local extension storage. Its Routing
+policy view shows the host patterns supplied by the same native snapshot used
+to generate the PAC. Discovery for a disconnected profile reads the snapshot
+without installing a proxy setting. The companion continues to own listener and
+policy discovery; editing a label never changes the native configuration.
+
+## Verification
+
 Validation combines policy and PAC tests with the browser black-box scenario
 in the integration README. A fresh profile loads the unpacked extension and its
 native host. A local origin reachable through the shared broker distinguishes

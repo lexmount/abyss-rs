@@ -1,39 +1,95 @@
 body {
-  width: 270px;
-  margin: 0;
-  background: #f6f8fa;
-  color: #152a38;
-  font:
-    15px/1.45 system-ui,
-    sans-serif;
+  width: 396px;
 }
 main {
-  padding: 20px;
+  padding-bottom: 18px;
 }
-h1 {
-  font-size: 20px;
-  margin: 0 0 16px;
+header {
+  padding: 15px 14px 15px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
-#status {
-  font-weight: 600;
-  margin: 0;
+.brand span {
+  font-size: 14px;
+  font-weight: 450;
+  letter-spacing: 0;
 }
-#detail {
-  overflow-wrap: anywhere;
-  color: #435968;
-  margin: 6px 0 16px;
-}
-button {
-  width: 100%;
-  background: #15565b;
-  color: white;
+#close {
+  background: transparent;
   border: 0;
-  border-radius: 6px;
-  padding: 10px;
-  font: inherit;
-  cursor: pointer;
+  color: var(--muted);
+  font-size: 27px;
+  line-height: 26px;
+  width: 28px;
+  height: 28px;
 }
-button:disabled {
-  opacity: 0.65;
-  cursor: default;
+.summary {
+  border-bottom: 1px solid var(--line);
+  padding: 19px 14px 18px;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 16px;
+}
+.hint {
+  margin: 5px 0 0 17px;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 325px;
+}
+.picker {
+  margin: 16px 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.picker h2 {
+  padding: 10px 15px;
+  font-size: 14px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.proxy-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 15px;
+}
+.proxy-info {
+  min-width: 0;
+}
+.proxy-info strong,
+.endpoint {
+  overflow-wrap: anywhere;
+}
+.endpoint {
+  color: var(--muted);
+  margin-top: 3px;
+}
+.notice {
+  padding: 0 15px 12px;
+}
+footer {
+  display: flex;
+  justify-content: center;
+  gap: 36px;
+  padding: 17px 12px;
+}
+footer a,
+footer button {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: none;
+}
+footer a:hover,
+footer button:hover {
+  color: var(--accent);
 }

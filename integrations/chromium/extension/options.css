@@ -1,0 +1,253 @@
+body {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 245px minmax(0, 1fr);
+}
+aside {
+  padding: 17px 14px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+aside .brand {
+  gap: 7px;
+  margin-bottom: 22px;
+}
+aside .brand strong {
+  font-size: 20px;
+}
+aside .brand span {
+  font-size: 13px;
+}
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 6px;
+  padding: 9px 10px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 500;
+}
+nav a:hover {
+  color: var(--ink);
+  background: #241e30;
+}
+nav a[aria-current="page"] {
+  color: #e2d2ff;
+  background: #31263f;
+}
+.nav-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.group-title {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 30px 10px 5px;
+}
+main {
+  width: 100%;
+  min-width: 0;
+  max-width: 1500px;
+  padding: 35px 32px;
+}
+.page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 34px;
+}
+h1 {
+  font-size: 30px;
+  line-height: 1.25;
+  letter-spacing: -1px;
+  font-weight: 650;
+}
+.page-head p {
+  color: var(--muted);
+  margin-top: 9px;
+}
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--canvas);
+}
+table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: left;
+}
+th,
+td {
+  padding: 12px 14px;
+  font-size: 13px;
+  vertical-align: middle;
+  border-right: 1px solid var(--line);
+}
+th {
+  color: var(--muted);
+  font-weight: 550;
+  background: #17131e;
+  border-bottom: 1px solid var(--line);
+}
+th:last-child,
+td:last-child {
+  border-right: none;
+}
+tbody tr + tr td {
+  border-top: 1px solid var(--line);
+}
+input {
+  width: 100%;
+  max-width: 255px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+}
+.protocol {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.state {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.actions {
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 15px;
+}
+#saved,
+.footnote,
+.empty {
+  font-size: 13px;
+  color: var(--muted);
+}
+.empty {
+  padding: 15px;
+}
+.footnote,
+.notice {
+  margin-top: 12px;
+}
+.docs {
+  padding: 20px;
+  max-width: 840px;
+}
+.docs h2 {
+  font-size: 17px;
+  margin: 23px 0 6px;
+}
+.docs h2:first-child {
+  margin-top: 0;
+}
+.docs p {
+  color: var(--muted);
+}
+pre {
+  background: var(--panel);
+  padding: 14px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#policy table {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+#profile table {
+  min-width: 620px;
+}
+#profile th:first-child {
+  width: 28%;
+}
+@media (max-width: 860px) {
+  body {
+    grid-template-columns: 195px minmax(0, 1fr);
+  }
+  main {
+    padding: 28px 20px;
+  }
+}
+@media (max-width: 650px) {
+  body {
+    display: block;
+  }
+  aside {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 12px;
+  }
+  aside .brand {
+    margin-bottom: 9px;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  nav a {
+    gap: 5px;
+    padding: 7px;
+    font-size: 13px;
+  }
+  .group-title {
+    display: none;
+  }
+  .page-head {
+    align-items: start;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  main {
+    padding: 24px 14px;
+  }
+  h1 {
+    font-size: 25px;
+  }
+  #profile table,
+  #profile tbody,
+  #profile tr {
+    display: block;
+    min-width: 0;
+  }
+  #profile thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #profile td {
+    display: block;
+    border: 0;
+    padding: 7px 14px;
+  }
+  #profile td:first-child {
+    padding-top: 14px;
+  }
+  #profile td:last-child {
+    padding-bottom: 14px;
+  }
+  #profile input {
+    max-width: none;
+  }
+}

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Abyss Proxy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "120",
   "description": "Route selected domains through your shared local Abyss broker.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApT9ozKJCniXtUlHYzotE0pfYzhbKEQd6hMwCL2jgKg56Y1jyUp91EwJnkT83RVmHugJV/4Hs2AJJfTwlEKbBj36pmC7brSPsPbgJthH0REnPVBIX+xgu8ar61hWwm2mGvcsWDpv60iMYo3kTAA9PRom3qh15bVXVNtx+wu78+bJnIWvqhtMlYF0a7zLD1EnsifhQSzs7DLW8ILa3uYJSgl3tcgYLUwq8iYsATsyuaD+Lcb9HHW5lGoVG48uEIQsKcKxGuXsHcJ3EGJAHpY4KlWbp4Zbu7fuC58W+1WEZw6+I7ME+duJJYUNV3obUSfp/k3lZCBmT5GBkoooQ/w/+8wIDAQAB",
@@ -14,5 +14,12 @@
   "background": {
     "service_worker": "worker.js",
     "type": "module"
+  },
+  "icons": {
+    "128": "abyss-icon.png"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   }
 }

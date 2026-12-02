@@ -1,13 +1,52 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" />
-  <title>Abyss Proxy</title>
-  <link rel="stylesheet" href="popup.css" />
-  <main>
-    <h1>Abyss Proxy</h1>
-    <p id="status" role="status">Checking routing…</p>
-    <p id="detail"></p>
-    <button id="toggle" disabled>Connect</button>
-  </main>
-  <script type="module" src="popup.js"></script>
+  <head>
+    <meta charset="utf-8" />
+    <title>Abyss Proxy</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1 class="brand">
+          <img src="abyss-icon.png" alt="" width="29" height="29" /><strong
+            >Abyss</strong
+          ><span>Proxy Extension</span>
+        </h1>
+        <button type="button" id="close" aria-label="Close popup">
+          &times;
+        </button>
+      </header>
+      <section class="summary">
+        <div class="connection">
+          <i class="dot" aria-hidden="true"></i>
+          <p id="status" role="status">Checking connection…</p>
+        </div>
+        <p class="hint">
+          Only broker-selected domains use this proxy. Other sites connect
+          directly.
+        </p>
+      </section>
+      <section class="picker" aria-labelledby="select-heading">
+        <h2 id="select-heading">Select proxy</h2>
+        <div class="proxy-row">
+          <div class="proxy-info">
+            <strong id="name">Local Abyss broker</strong>
+            <p class="endpoint" id="listener">Discovering endpoint…</p>
+          </div>
+          <button type="button" id="toggle" class="btn" disabled>
+            Connect
+          </button>
+        </div>
+        <p id="notice" class="notice" hidden></p>
+      </section>
+      <footer>
+        <a href="options.html#documentation" target="_blank" rel="noopener"
+          >Documentation</a
+        ><button type="button" id="manage">Manage proxies</button>
+      </footer>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
 </html>

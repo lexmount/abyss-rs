@@ -30,6 +30,11 @@ async function route(action) {
       { op: "routing" },
     );
     if (snapshot.error) throw new Error(snapshot.error);
+    // An open extension page can discover the endpoint before Connect.
+    // Background refreshes still leave disconnected profiles idle.
+    if (action === "inspect" && !enabled && !routingRequested) {
+      return { enabled, ...snapshot };
+    }
     const data = routingScript(snapshot);
     if (!enabled || current.value.pacScript?.data !== data) {
       await settings.set({
@@ -48,11 +53,12 @@ async function route(action) {
       await chrome.storage.local.set({ routingRequested: true });
     return {
       enabled: true,
-      listener: snapshot.listener,
-      count: snapshot.domains.length,
-      skipped: snapshot.skipped,
+      ...snapshot,
     };
   } catch (error) {
+    if (action === "inspect" && !enabled && !routingRequested) {
+      return { enabled, unavailable: error.message };
+    }
     return {
       enabled:
         (await settings.get({ incognito: false })).levelOfControl ===
@@ -73,8 +79,10 @@ function run(action) {
 
 chrome.runtime.onMessage.addListener((action, sender, respond) => {
   if (
-    sender.url !== chrome.runtime.getURL("popup.html") ||
-    !["refresh", "connect", "disconnect"].includes(action)
+    !["popup.html", "options.html"].some(
+      (file) => sender.url?.split("#")[0] === chrome.runtime.getURL(file),
+    ) ||
+    !["inspect", "connect", "disconnect"].includes(action)
   )
     return;
   run(action).then(respond, (error) => respond({ error: error.message }));
