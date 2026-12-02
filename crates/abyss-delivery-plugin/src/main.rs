@@ -11,7 +11,10 @@ use abyss_delivery_plugin::{
     DeliveryAuthenticationManager, DeliveryControlServer, DeliveryPluginConfig,
     DeliveryPluginError, EventUploader, WorkerStartupInfoGuard,
 };
-use abyss_sdk::plugin::BrokerPlugin;
+use abyss_sdk::plugin::{BrokerPlugin, BrokerPluginError};
+use futures_util::StreamExt as _;
+
+mod shutdown;
 use clap::Parser;
 
 /// Runs the official Agent event delivery plugin.
@@ -78,6 +81,8 @@ async fn run_worker(
         plugin = plugin.with_endpoint(endpoint);
     }
     let mut events = plugin.connect().await?;
+    let stopping = shutdown::listen().map_err(DeliveryPluginError::ShutdownSignal)?;
+    tokio::pin!(stopping);
     let _startup_info = arguments
         .startup_info_file
         .map(|path| {
@@ -90,7 +95,19 @@ async fn run_worker(
             )
         })
         .transpose()?;
-    let receive = uploader.deliver_stream(&mut events, &config.delivery.batch);
+    let receive = async {
+        // Stop reading at an event boundary. An in-flight POST or spool write runs to completion.
+        let mut input = events.by_ref().take_until(stopping);
+        uploader
+            .deliver_stream(&mut input, &config.delivery.batch)
+            .await?;
+        if input.take_result().is_none() {
+            events
+                .take_close()
+                .ok_or(BrokerPluginError::UnexpectedEof)?;
+        }
+        Ok(())
+    };
     tokio::pin!(receive);
     tokio::select! {
         result = &mut receive => result,

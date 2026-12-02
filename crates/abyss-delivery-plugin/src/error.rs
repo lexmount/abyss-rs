@@ -124,6 +124,9 @@ pub enum DeliveryPluginError {
         /// File-system or serialization failure.
         detail: String,
     },
+    /// The process stop notifications could not be registered.
+    #[error("register delivery worker shutdown notifications: {0}")]
+    ShutdownSignal(#[source] std::io::Error),
     /// The broker plugin runtime failed.
     #[error(transparent)]
     Plugin(#[from] abyss_sdk::plugin::BrokerPluginError),

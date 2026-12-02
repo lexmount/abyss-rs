@@ -74,5 +74,7 @@ three events or 1 MiB and flush a partial batch after 250 milliseconds.
 All three settings are positive integers. Defaults are 1 event, 1 MiB and
 250 ms. The byte limit includes JSON envelope bytes and separators. An event
 larger than the limit travels alone. The first event starts the timer. A
-broker close flushes the tail before exit. Each failed batch is spooled and
+broker close or graceful worker stop (SIGTERM or SIGINT on Unix, Ctrl+C or
+Ctrl+Break on Windows) flushes the tail before exit. A forced kill can lose
+the in-memory batch. Each failed batch is spooled and
 replayed as one request with its original IDs when spooling is enabled.

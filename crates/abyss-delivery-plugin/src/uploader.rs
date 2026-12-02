@@ -70,14 +70,14 @@ impl EventUploader {
     pub async fn deliver(&self, event: AgentEvent) -> Result<(), DeliveryPluginError> {
         let request = IngestEventsRequest::try_from(event)?;
         let _guard = self.delivery_lock.lock().await;
-        self.deliver_request(request).await
+        self.deliver_request(&request).await
     }
 
     async fn deliver_request(
         &self,
-        request: IngestEventsRequest,
+        request: &IngestEventsRequest,
     ) -> Result<(), DeliveryPluginError> {
-        if let Err(error) = self.post(&request).await {
+        if let Err(error) = self.post(request).await {
             if self.spool_enabled {
                 self.spool(request, &error.to_string()).await?;
                 return Ok(());
@@ -245,7 +245,7 @@ impl EventUploader {
 
     async fn spool(
         &self,
-        request: IngestEventsRequest,
+        request: &IngestEventsRequest,
         reason: &str,
     ) -> Result<(), DeliveryPluginError> {
         if let Some(parent) = self.spool_path.parent() {
@@ -543,9 +543,9 @@ struct EventCount {
 }
 
 #[derive(Deserialize, Serialize)]
-struct SpoolRecord {
+struct SpoolRecord<T = IngestEventsRequest> {
     reason: String,
-    request: IngestEventsRequest,
+    request: T,
 }
 
 fn token_counter(name: &str, value: u64) -> Result<i64, DeliveryPluginError> {

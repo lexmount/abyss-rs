@@ -176,6 +176,63 @@ fn count_deadline_and_close_deliver_ordered_batches() {
 }
 
 #[test]
+fn sigterm_drains_a_partial_batch_after_an_in_flight_request() {
+    let dir = tempdir().unwrap();
+    let socket = dir.path().join("plugins.sock");
+    let broker = UnixListener::bind(&socket).unwrap();
+    let (destination, received) = spawn_batch_destination(2);
+    let config = dir.path().join("product.json");
+    std::fs::write(
+        &config,
+        product_config(&serde_json::json!({
+            "broker_endpoint": socket, "delivery": {
+                "endpoint": destination, "spool_enabled": false,
+                "batch": {"max_events": 3_usize, "max_bytes": 16_usize * 1024, "max_wait_ms": 60_000_u32}
+            }
+        })),
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_abyss-delivery-plugin"))
+        .env("ABYSS_HOME", dir.path())
+        .arg("--config")
+        .arg(config)
+        .spawn()
+        .unwrap();
+    let (mut stream, _) = broker.accept().unwrap();
+    assert!(matches!(
+        read_frame(&mut stream),
+        PluginMessage::PluginHello(_)
+    ));
+    write_frame(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()));
+    for id in ["before-stop", "pending-at-stop"] {
+        let mut event = fixture_agent_event();
+        event.path = "x".repeat(10 * 1024);
+        event.event_id = id.into();
+        write_frame(
+            &mut stream,
+            &BrokerMessage::AgentEvent {
+                event: event.into(),
+            },
+        );
+    }
+    let next = || {
+        let request = received.recv_timeout(Duration::from_secs(5)).unwrap();
+        serde_json::from_slice::<Value>(&request).unwrap()["events"][0]["event_id"].clone()
+    };
+    // The first POST proves the worker already read the second event: only the pair exceeds max_bytes.
+    assert_eq!(next(), "before-stop");
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(next(), "pending-at-stop");
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
 fn startup_publishes_readiness_while_spool_replay_waits_for_the_destination() {
     let directory = tempdir().expect("temporary directory should exist");
     let socket_path = directory.path().join("plugins.sock");
