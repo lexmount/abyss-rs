@@ -15,6 +15,7 @@ mod auth;
 mod cli;
 mod config;
 mod connection;
+mod connectors;
 mod diagnostics;
 mod error;
 mod ingress;

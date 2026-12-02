@@ -21,6 +21,9 @@ use signal_hook::{
 use crate::{
     broker::ProxyLifecycle, error::CliError, model_route::ModelRouteCommand, paths::CliPaths,
 };
+use abyss_broker_config::connectors::{
+    Authentication, ConnectorChange, ConnectorInfo, event_subscription,
+};
 use routes::{Picker, RouteMenu};
 use service::{Action, ActionSender, Reply, Sample, Service, Update};
 use settings::{Setting, Toggle};
@@ -31,21 +34,25 @@ enum Page {
     Home,
     Routes,
     Settings,
+    Connectors,
 }
 
 impl Page {
-    const ALL: [Self; 3] = [Self::Home, Self::Routes, Self::Settings];
+    const ALL: [Self; 4] = [Self::Home, Self::Routes, Self::Settings, Self::Connectors];
 
     const fn next(self, reverse: bool) -> Self {
         match (self, reverse) {
             (Self::Home, false) | (Self::Settings, true) => Self::Routes,
-            (Self::Routes, false) | (Self::Home, true) => Self::Settings,
-            (Self::Settings, false) | (Self::Routes, true) => Self::Home,
+            (Self::Routes, false) | (Self::Connectors, true) => Self::Settings,
+            (Self::Settings, false) | (Self::Home, true) => Self::Connectors,
+            (Self::Connectors, false) | (Self::Routes, true) => Self::Home,
         }
     }
 }
 
 enum Input {
+    ConnectorUrl(String),
+    ConnectorAuth { url: String, token: String },
     Catalog(String),
     Model(String),
 }
@@ -62,6 +69,8 @@ struct App {
     sample: Option<Sample>,
     connection: Option<String>,
     history: VecDeque<(u64, u64)>,
+    connectors: Box<[ConnectorInfo]>,
+    connector_pid: Option<u32>,
     routes: RouteMenu,
     settings: Box<[(Setting, Toggle)]>,
     row: usize,
@@ -78,10 +87,20 @@ impl App {
             Update::Sample(result) => {
                 let previous_pid = self.sample.as_ref().and_then(Sample::control_pid);
                 self.sample(result);
+                if self.page == Page::Connectors {
+                    return;
+                }
                 let pid = self.control_pid();
                 if pid != previous_pid {
                     self.generation = self.generation.wrapping_add(1);
                     self.message = None;
+                    self.connectors = Box::default();
+                    if matches!(
+                        self.input,
+                        Some(Input::ConnectorUrl(_) | Input::ConnectorAuth { .. })
+                    ) {
+                        self.input = None;
+                    }
                     self.settings = Box::default();
                     self.routes = RouteMenu::default();
                     if matches!(self.input, Some(Input::Model(_))) {
@@ -121,6 +140,14 @@ impl App {
                         }
                         self.routes.load(routes);
                         self.row = 0;
+                    }
+                    Ok(Reply::Connectors(pid, rows)) => {
+                        self.connector_pid = Some(pid);
+                        if pending.write {
+                            self.input = None;
+                        }
+                        self.row = self.row.min(rows.len().saturating_sub(1));
+                        self.connectors = rows;
                     }
                     Ok(Reply::Models(items)) => self.routes.models(items),
                     Err(error) => self.message = Some(error.to_string()),
@@ -167,6 +194,9 @@ impl App {
     }
 
     fn control_pid(&self) -> Option<u32> {
+        if self.page == Page::Connectors {
+            return self.connector_pid;
+        }
         self.live().and_then(Sample::control_pid)
     }
 
@@ -174,7 +204,21 @@ impl App {
         self.pending.as_ref().is_some_and(|pending| pending.write)
     }
 
+    fn notice(&self) -> Option<&String> {
+        match self.page {
+            Page::Connectors => self.message.as_ref(),
+            _ => self.message.as_ref().or(self.connection.as_ref()),
+        }
+    }
+
     fn status(&self) -> &'static str {
+        if self.page == Page::Connectors {
+            return if self.connector_pid.is_some() {
+                "Online"
+            } else {
+                "Connecting"
+            };
+        }
         if let Some(s) = self.live() {
             return match s.status.lifecycle {
                 ProxyLifecycle::Running => "Online",
@@ -195,9 +239,10 @@ impl App {
         let action = match self.page {
             Page::Routes => Action::Routes(ModelRouteCommand::State),
             Page::Settings => Action::Settings,
+            Page::Connectors => Action::Connectors(None),
             Page::Home => return,
         };
-        if self.control_pid().is_some() {
+        if self.page == Page::Connectors || self.control_pid().is_some() {
             self.submit(action, actions);
         } else {
             self.refresh_deferred = true;
@@ -205,7 +250,10 @@ impl App {
     }
 
     fn submit(&mut self, action: Action, actions: &ActionSender) {
-        let Some(pid) = self.control_pid() else {
+        let Some(pid) = self
+            .control_pid()
+            .or_else(|| matches!(action, Action::Connectors(None)).then_some(0))
+        else {
             return;
         };
         let write = action.is_write();
@@ -225,6 +273,7 @@ impl App {
         match self.page {
             Page::Routes => self.routes.rows.len(),
             Page::Settings => self.settings.len(),
+            Page::Connectors => self.connectors.len(),
             Page::Home => self
                 .live()
                 .and_then(|s| s.traffic.observed_agents.as_deref())
@@ -234,6 +283,17 @@ impl App {
 
     fn activate(&mut self, actions: &ActionSender) {
         match self.page {
+            Page::Connectors => {
+                if let Some(row) = self.connectors.get(self.row) {
+                    self.submit(
+                        Action::Connectors(Some(ConnectorChange::SetEnabled {
+                            id: row.id.clone(),
+                            enabled: !row.enabled,
+                        })),
+                        actions,
+                    );
+                }
+            }
             Page::Settings => {
                 if let Some((setting, enabled)) = self.settings.get(self.row) {
                     self.submit(
@@ -264,14 +324,43 @@ impl App {
         let Some(input) = &mut self.input else {
             return;
         };
-        let (Input::Model(text) | Input::Catalog(text)) = input;
+        let text = match input {
+            Input::Model(text) | Input::Catalog(text) | Input::ConnectorUrl(text) => text,
+            Input::ConnectorAuth { token, .. } => token,
+        };
         match key {
             KeyCode::Char(c) if !c.is_control() => text.push(c),
             KeyCode::Backspace => {
                 text.pop();
             }
-            KeyCode::Enter if !text.trim().is_empty() && self.pending.is_none() => {
+            KeyCode::Enter if self.pending.is_none() => {
+                if let Input::ConnectorAuth { url, token } = input {
+                    let auth = if token.is_empty() {
+                        Authentication::None
+                    } else {
+                        Authentication::Bearer {
+                            token: token.clone(),
+                        }
+                    };
+                    let change = ConnectorChange::Add {
+                        url: url.clone(),
+                        callbacks: event_subscription(),
+                        auth,
+                    };
+                    self.submit(Action::Connectors(Some(change)), actions);
+                    return;
+                }
                 let command = match input {
+                    Input::ConnectorUrl(url) if !url.trim().is_empty() => {
+                        self.input = Some(Input::ConnectorAuth {
+                            url: url.clone(),
+                            token: String::new(),
+                        });
+                        return;
+                    }
+                    Input::ConnectorUrl(_) | Input::ConnectorAuth { .. } => None,
+                    Input::Catalog(path) if path.trim().is_empty() => None,
+                    Input::Model(model) if model.trim().is_empty() => None,
                     Input::Catalog(path) => Some(ModelRouteCommand::ImportFile {
                         file: path.as_str().into(),
                     }),
@@ -312,6 +401,10 @@ impl App {
             _ => None,
         };
         if let Some(page) = target {
+            if page == Page::Connectors {
+                self.connector_pid = None;
+                self.connectors = Box::default();
+            }
             self.page = page;
             self.row = 0;
             self.message = None;
@@ -320,8 +413,13 @@ impl App {
             }
             return true;
         }
+        if key.code == KeyCode::Char('r') && self.page == Page::Connectors && self.pending.is_none()
+        {
+            self.refresh(actions);
+            return true;
+        }
         if (self.pending.is_some() || self.control_pid().is_none())
-            && matches!(self.page, Page::Routes | Page::Settings)
+            && matches!(self.page, Page::Routes | Page::Settings | Page::Connectors)
         {
             return true;
         }
@@ -332,6 +430,17 @@ impl App {
                     .row
                     .saturating_add(1)
                     .min(self.count().saturating_sub(1));
+            }
+            KeyCode::Char('a') if self.page == Page::Connectors => {
+                self.input = Some(Input::ConnectorUrl(String::new()));
+            }
+            KeyCode::Char('d') if self.page == Page::Connectors => {
+                if let Some(row) = self.connectors.get(self.row) {
+                    self.submit(
+                        Action::Connectors(Some(ConnectorChange::Delete { id: row.id.clone() })),
+                        actions,
+                    );
+                }
             }
             KeyCode::Char('r') => self.refresh(actions),
             KeyCode::Enter | KeyCode::Char(' ') => self.activate(actions),
@@ -446,7 +555,8 @@ mod tests {
         assert!(App::numbered_page('1') == Some(Page::Home));
         assert!(App::numbered_page('2') == Some(Page::Routes));
         assert!(App::numbered_page('3') == Some(Page::Settings));
-        assert!(App::numbered_page('4').is_none());
+        assert!(App::numbered_page('4') == Some(Page::Connectors));
+        assert!(App::numbered_page('5').is_none());
     }
 
     #[test]

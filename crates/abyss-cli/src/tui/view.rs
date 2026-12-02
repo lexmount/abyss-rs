@@ -50,7 +50,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
         return;
     }
     let body = area.inner(Margin::new(1, 0));
-    let error = app.message.as_ref().or(app.connection.as_ref());
+    let error = app.notice();
     let notice = u16::from(error.is_some()).saturating_mul(2);
     let [brand, nav, content, message, keys] = Layout::vertical([
         Constraint::Length(2),
@@ -79,6 +79,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
             Page::Home => "Home",
             Page::Routes => "Routes",
             Page::Settings => "Settings",
+            Page::Connectors => "Connectors",
         };
         let tab = Span::raw(format!(" {label} "));
         tabs.push(if app.page == page {
@@ -90,6 +91,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
     }
     frame.render_widget(Paragraph::new(Line::from(tabs)), nav);
     match app.page {
+        Page::Connectors => connectors(frame, content, app),
         Page::Home => home(frame, content, app),
         Page::Routes => routes(frame, content, app),
         Page::Settings => {
@@ -121,7 +123,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App) {
         (_, _, Some(_)) => "Enter save   Esc cancel",
         _ if app.write_pending() => "Saving…   q quit",
         _ if app.pending.is_some() => "Working…   Tab page   q quit",
-        (Page::Routes | Page::Settings, _, _) if app.control_pid().is_none() => "Tab page   q quit",
+        (Page::Routes | Page::Settings | Page::Connectors, _, _) if app.control_pid().is_none() => {
+            "Tab page   q quit"
+        }
+        (Page::Connectors, _, _) => "a add   Space toggle   d delete   r refresh",
         (Page::Settings, _, _) => "Tab page   ↑↓ select   Space toggle   r refresh   q quit",
         (Page::Routes, Picker::Model { .. }, _) => "Enter apply   m type model   Esc back   q quit",
         (Page::Routes, Picker::Harness, _) => {
@@ -311,11 +316,45 @@ fn list(
     );
 }
 
+impl ListLabel for abyss_broker_config::connectors::ConnectorInfo {
+    fn label(&self) -> String {
+        format!(
+            "{}  {}",
+            if self.enabled { "On " } else { "Off" },
+            clean(&self.url)
+        )
+    }
+}
+
+fn connectors(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let field = match &app.input {
+        Some(Input::ConnectorUrl(url)) => Some(("HTTPS URL", clean(url))),
+        Some(Input::ConnectorAuth { token, .. }) => Some((
+            "Bearer token (empty for none)",
+            "•".repeat(token.chars().count()),
+        )),
+        _ => None,
+    };
+    if let Some((title, text)) = field {
+        frame.render_widget(Paragraph::new(text).block(panel(title)), area);
+    } else {
+        list(
+            frame,
+            area,
+            "Connectors",
+            &app.connectors,
+            app.row,
+            "No connectors",
+        );
+    }
+}
+
 fn routes(frame: &mut Frame<'_>, area: Rect, app: &App) {
     if let Some(input) = &app.input {
         let (title, text) = match input {
             Input::Catalog(s) => ("Catalog file", s),
             Input::Model(s) => ("Model ID", s),
+            Input::ConnectorUrl(_) | Input::ConnectorAuth { .. } => return,
         };
         frame.render_widget(
             Paragraph::new(format!(" {}▏", clean(text)))

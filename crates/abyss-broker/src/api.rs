@@ -32,6 +32,8 @@ use crate::{
 
 #[derive(Clone)]
 struct AppState {
+    connector_auth: AuthState,
+    connectors: Arc<crate::connectors::Connectors>,
     proxy: ProxyService,
     runtime_config: RuntimeConfigService,
     diagnostics: BrokerDiagnosticsService,
@@ -129,7 +131,11 @@ pub async fn serve(
     let shutdown_handle = ShutdownHandle {
         sender: Arc::new(Mutex::new(Some(shutdown_tx))),
     };
+    let (connectors, connector_auth) =
+        connector_services(&runtime_policy_path, &auth_token_file, &plugin_endpoint)?;
     let state = AppState {
+        connector_auth,
+        connectors,
         proxy: proxy.clone(),
         runtime_config: RuntimeConfigService::new(mitm, hooks, network, runtime_policy_path),
         diagnostics,
@@ -217,6 +223,18 @@ where
     }
 }
 
+fn connector_services(
+    policy: &std::path::Path,
+    token: &std::path::Path,
+    endpoint: &str,
+) -> Result<(Arc<crate::connectors::Connectors>, AuthState), BrokerError> {
+    let path = policy.with_file_name("connectors").join("registry.json");
+    let registry = crate::connectors::Connectors::open(path, endpoint.into())?;
+    let bearer_token = crate::connectors::control::issue(token)
+        .map_err(|source| BrokerError::io("issue connector management credential", source))?;
+    Ok((Arc::new(registry), AuthState { bearer_token }))
+}
+
 fn router(state: AppState) -> Router {
     let auth = state.auth.clone();
     let protected_routes = Router::new()
@@ -238,11 +256,35 @@ fn router(state: AppState) -> Router {
         .route("/v1/broker/shutdown", post(shutdown_broker))
         .route_layer(middleware::from_fn_with_state(auth, authorize_request));
 
+    let connector_routes = Router::new()
+        .route(
+            "/v1/connectors",
+            get(list_connectors).post(change_connector),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            state.connector_auth.clone(),
+            authorize_request,
+        ));
+
     Router::new()
+        .merge(connector_routes)
         .route("/healthz", get(health))
         .route("/v1/proxy/status", get(proxy_status))
         .merge(protected_routes)
         .with_state(state)
+}
+
+async fn list_connectors(
+    State(state): State<AppState>,
+) -> Json<Box<[abyss_broker_config::connectors::ConnectorInfo]>> {
+    Json(state.connectors.list().await)
+}
+
+async fn change_connector(
+    State(state): State<AppState>,
+    Json(change): Json<abyss_broker_config::connectors::ConnectorChange>,
+) -> Result<Json<Box<[abyss_broker_config::connectors::ConnectorInfo]>>, BrokerError> {
+    state.connectors.change(change).await.map(Json)
 }
 
 async fn health() -> Json<HealthResponse> {

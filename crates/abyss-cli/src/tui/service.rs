@@ -54,11 +54,13 @@ impl Sample {
 
 pub(super) enum Action {
     Routes(ModelRouteCommand),
+    Connectors(Option<abyss_broker_config::connectors::ConnectorChange>),
     Settings,
     Set(Setting, bool),
 }
 
 pub(super) enum Reply {
+    Connectors(u32, Box<[abyss_broker_config::connectors::ConnectorInfo]>),
     Routes(Routes),
     Models(Box<[Model]>),
     Settings {
@@ -72,6 +74,7 @@ impl Action {
         !matches!(
             self,
             Self::Settings
+                | Self::Connectors(None)
                 | Self::Routes(ModelRouteCommand::State | ModelRouteCommand::Models { .. })
         )
     }
@@ -82,10 +85,15 @@ impl Action {
         expected_pid: u32,
         shutting_down: &AtomicBool,
     ) -> Result<Reply, CliError> {
-        let endpoint = BrokerEndpoint::discover(paths)?.ok_or_else(|| {
+        let selected = if matches!(self, Self::Connectors(_)) {
+            BrokerEndpoint::discover_for_dashboard(paths)?
+        } else {
+            BrokerEndpoint::discover(paths)?
+        };
+        let endpoint = selected.ok_or_else(|| {
             CliError::InvalidConfiguration("Broker offline. Run abyss proxy start.".into())
         })?;
-        if endpoint.pid() != expected_pid {
+        if !matches!(self, Self::Connectors(None)) && endpoint.pid() != expected_pid {
             return Err(CliError::InvalidConfiguration(
                 "Broker restarted. Refreshing connection.".into(),
             ));
@@ -107,6 +115,10 @@ impl Action {
                     Ok(Reply::Routes(serde_json::from_value(value)?))
                 }
             }
+            Self::Connectors(change) => Ok(Reply::Connectors(
+                endpoint.pid(),
+                endpoint.connector_client()?.connectors(change.as_ref())?,
+            )),
             Self::Settings => {
                 let broker = endpoint.owned_explicit_client()?;
                 Ok(Reply::Settings {

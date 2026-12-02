@@ -348,7 +348,7 @@ impl BrokerClient {
         }
     }
 
-    fn request_json<T>(
+    pub(crate) fn request_json<T>(
         &self,
         method: &str,
         path: &'static str,

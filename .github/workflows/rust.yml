@@ -160,6 +160,9 @@ jobs:
             "${test_name}" \
             -- --exact --nocapture
 
+      - name: Verify HTTPS event connectors
+        run: python scripts/blackbox_https_connectors.py
+
       - name: Run broker config API black-box
         if: runner.os == 'macOS'
         run: make test-blackbox-broker-config-api

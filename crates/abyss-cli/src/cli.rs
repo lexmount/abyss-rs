@@ -33,6 +33,11 @@ pub enum Command {
         #[command(subcommand)]
         command: crate::model_route::ModelRouteCommand,
     },
+    /// Manage HTTPS event connectors on the selected broker.
+    Connector {
+        #[command(subcommand)]
+        command: crate::connectors::ConnectorCommand,
+    },
     /// Change local capture policy.
     Config {
         /// Configuration operation.

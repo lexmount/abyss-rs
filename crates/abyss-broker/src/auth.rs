@@ -108,7 +108,7 @@ async fn remove_token_file(path: &Path) {
     }
 }
 
-fn generate_token() -> String {
+pub fn generate_token() -> String {
     let mut bytes = [0_u8; TOKEN_BYTES];
     rand::rng().fill_bytes(&mut bytes);
     encode_hex(&bytes)
