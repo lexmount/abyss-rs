@@ -105,18 +105,8 @@ impl OpenAiWebSocketAccumulator {
         let mut turn = pending
             .remove(flow_id)
             .unwrap_or_else(|| PendingTurn::new(now));
-        if client {
-            turn.request_at.get_or_insert(at);
-        }
-        turn.record(frame);
-        if turn.exchange.as_ref().is_some_and(is_terminal_response) {
-            // The protocol answers only a client frame, so one always came first.
-            let request_at = turn.request_at.unwrap_or(at);
-            return turn.assemble_exchange().map(|exchange| CompletedTurn {
-                exchange,
-                request_at,
-                response_at: at,
-            });
+        if turn.push_frame(frame, direction, at) {
+            return turn.complete(at);
         }
         turn.updated_at = now;
         if pending.len() >= MAX_PENDING_TURNS
@@ -152,7 +142,50 @@ impl OpenAiWebSocketAccumulator {
     }
 }
 
+/// Flow-owned assembly does not expire while original frames await a decision.
+#[derive(Default)]
+pub struct InspectedTurn(Option<PendingTurn>);
+
+impl InspectedTurn {
+    pub fn push(
+        &mut self,
+        frame: OpenAiWebSocketFrame,
+        direction: WebSocketDirection,
+        at: SystemTime,
+    ) -> Option<CompletedTurn> {
+        let turn = self
+            .0
+            .get_or_insert_with(|| PendingTurn::new(Instant::now()));
+        if turn.push_frame(frame, direction, at) {
+            return self.0.take()?.complete(at);
+        }
+        None
+    }
+}
+
 impl PendingTurn {
+    fn push_frame(
+        &mut self,
+        frame: OpenAiWebSocketFrame,
+        direction: WebSocketDirection,
+        at: SystemTime,
+    ) -> bool {
+        if direction == WebSocketDirection::ClientToServer {
+            self.request_at.get_or_insert(at);
+        }
+        self.record(frame);
+        self.exchange.as_ref().is_some_and(is_terminal_response)
+    }
+
+    fn complete(self, at: SystemTime) -> Option<CompletedTurn> {
+        let request_at = self.request_at.unwrap_or(at);
+        self.assemble_exchange().map(|exchange| CompletedTurn {
+            exchange,
+            request_at,
+            response_at: at,
+        })
+    }
+
     const fn new(now: Instant) -> Self {
         Self {
             exchange: None,

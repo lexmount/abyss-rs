@@ -16,6 +16,51 @@ pub enum PluginCapability {
     AgentEvents,
     /// Decide on complete plaintext requests before forwarding.
     AgentRequest,
+    /// Decide on parsed Agent responses before delivery.
+    AgentResponse,
+}
+
+/// Normalized request and response events for one pre-delivery decision.
+/// Events use the same content policy and redaction as the observation stream.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentResponseContext {
+    /// Correlation identity for the decision.
+    pub request_id: String,
+    /// Earlier request callback for this exchange, when one ran.
+    pub related_request_id: Option<String>,
+    /// Detected Harness, including when parsing produced no events.
+    pub harness: String,
+    /// Connection on which the exchange took place.
+    pub flow_id: String,
+    /// Request method and target, including the upgrade target for WebSocket.
+    pub method: String,
+    /// Path of the corresponding request.
+    pub path: String,
+    /// Response status or WebSocket upgrade status.
+    pub status: u16,
+    /// Parsed sides in request/response order.
+    pub events: Box<[std::sync::Arc<crate::event::AgentEvent>]>,
+}
+
+/// Permitted outcomes for a response that has already been produced.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum ResponseDecision {
+    /// Deliver the provider response.
+    Allow,
+    /// Deliver a local error with the supplied reason.
+    Block { reason: String },
+}
+
+impl From<ResponseDecision> for RequestDecision {
+    fn from(value: ResponseDecision) -> Self {
+        match value {
+            ResponseDecision::Allow => Self::Allow,
+            ResponseDecision::Block { reason } => Self::Block(reason),
+        }
+    }
 }
 
 /// Complete decoded bytes, without a lossy UTF-8 conversion.

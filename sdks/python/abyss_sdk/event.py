@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import re
 from datetime import datetime
 from typing import Any, Literal, Optional, cast
 
@@ -356,7 +357,12 @@ def _integer(value: Mapping[str, Any], field: str) -> int:
 
 def _datetime(value: str) -> datetime:
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        # Python 3.9 accepts three or six fractional digits. RFC 3339
+        # timestamps from the broker may use any precision.
+        normalized = re.sub(
+            r"(?<=:\d\d)\.(\d+)", lambda match: "." + match[1][:6].ljust(6, "0"), value
+        )
+        return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
     except ValueError as error:
         raise ValueError("AgentEvent.observed_at must be an RFC 3339 timestamp") from error
 

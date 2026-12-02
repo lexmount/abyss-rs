@@ -105,6 +105,11 @@ pub enum BrokerMessage {
         /// Normalized event.
         event: std::sync::Arc<crate::event::AgentEvent>,
     },
+    /// Parsed Agent response awaiting delivery to the Harness.
+    InspectAgentResponse {
+        /// Correlation metadata and normalized events.
+        context: std::sync::Arc<crate::inspection::AgentResponseContext>,
+    },
     /// Full request awaiting a decision before forwarding.
     InspectRequest {
         /// Parsed and raw request context.

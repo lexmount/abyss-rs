@@ -229,13 +229,13 @@ where
                 .relay_websocket_response(response, capture, hooks, control)
                 .await;
         }
-        self.forward_http_response_and_submit(
+        Box::pin(self.forward_http_response_and_submit(
             response,
             capture,
             hooks,
             max_body_bytes,
-            CapturedExchangeLog::Http1,
-        )
+            control,
+        ))
         .await
     }
 
@@ -251,25 +251,25 @@ where
     where
         U: AsyncRead + AsyncWrite + Unpin + Send,
     {
-        self.relay_with_connector(
+        Box::pin(self.relay_with_connector(
             std::future::ready(Ok(upstream)),
             |_| async { unreachable!("test upstream was supplied directly") },
             hooks,
             timeouts,
             limit,
             control,
-        )
+        ))
         .await
     }
 
     #[tracing::instrument(level = "trace", skip_all)]
-    async fn forward_http_response_and_submit<U>(
+    async fn forward_http_response_and_submit<U, C: RequestForwardingControl>(
         mut self,
         response: DecodedUpstreamResponse<U>,
         request_capture: MessageCapture,
         hooks: &HookDispatcher,
         max_body_bytes: usize,
-        log_kind: CapturedExchangeLog,
+        control: &C,
     ) -> Result<RelayOutcome, TransparentFlowError>
     where
         U: AsyncRead + Unpin + Send,
@@ -279,18 +279,80 @@ where
         // receive a 101 Switching Protocols response.
         let DecodedUpstreamResponse {
             mut stream,
-            head,
+            mut head,
             head_buffer,
         } = response;
-        let mut response_capture = Box::pin(forward_response(
-            &mut stream,
-            &mut self.stream,
-            &self.first_request,
-            &head,
-            &head_buffer,
-            max_body_bytes,
-        ))
-        .await?;
+        let mut response_capture = if let Some(mut inspection) =
+            control.response_inspection(&self.context, &self.first_request, false)
+        {
+            let mut retained =
+                RetainedBody::new(max_body_bytes.saturating_add(head_buffer.head_bytes().len()));
+            let capture = Box::pin(forward_response(
+                &mut stream,
+                &mut retained,
+                &self.first_request,
+                &head,
+                &head_buffer,
+                max_body_bytes,
+            ))
+            .await
+            .and_then(|mut capture| {
+                capture
+                    .agent_write_error
+                    .take()
+                    .map_or_else(|| Ok(capture), Err)
+            });
+            let capture = match capture {
+                Err(TransparentFlowError::Io { source, .. })
+                    if source.kind() == std::io::ErrorKind::FileTooLarge =>
+                {
+                    let rejection = LocalRejection::new(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "inspection_body_too_large",
+                        "Response exceeds inspection limit",
+                        self.context.flow_id.to_string(),
+                    );
+                    rejection.response_error(&mut self.stream).await?;
+                    return Err(rejection.into());
+                }
+                other => other?,
+            };
+            let exchange = HttpExchange {
+                flow: self.context.clone(),
+                request: request_with_body(
+                    self.first_request.clone(),
+                    request_capture.body.clone(),
+                ),
+                response: response_with_body(head.clone(), capture.body.clone()),
+                request_sent_at: request_capture.at,
+                response_ended_at: capture.at,
+            };
+            match super::forwarding::inspect_http(inspection.as_mut(), exchange).await {
+                Ok(annotations) => head.extensions_mut().extend(annotations),
+                Err(rejection) => {
+                    rejection.response_error(&mut self.stream).await?;
+                    return Err(rejection.into());
+                }
+            }
+            self.stream
+                .write_all(&retained.bytes)
+                .await
+                .map_err(|source| TransparentFlowError::Io {
+                    operation: FlowOperation::WriteAgentResponseBody,
+                    source,
+                })?;
+            capture
+        } else {
+            Box::pin(forward_response(
+                &mut stream,
+                &mut self.stream,
+                &self.first_request,
+                &head,
+                &head_buffer,
+                max_body_bytes,
+            ))
+            .await?
+        };
         // For macOS transparent flows this client stream is backed by
         // `FramedFlowIo`, not a plain socket. Its `shutdown()` implementation
         // serializes a protocol-level FlowClose frame before closing the Unix
@@ -320,7 +382,7 @@ where
             request_capture,
             response_capture,
             hooks,
-            log_kind,
+            CapturedExchangeLog::Http1,
         );
         close_result?;
         Ok(outcome)

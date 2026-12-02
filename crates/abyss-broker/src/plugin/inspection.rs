@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use abyss_plugin_protocol::inspection::{AgentRequestContext, InspectResponse};
+use abyss_plugin_protocol::inspection::{InspectResponse, PluginCapability};
 use abyss_plugin_protocol::message::BrokerMessage;
 use parking_lot::Mutex;
 use tokio::{
@@ -22,7 +22,9 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::message::{InspectionDecision, InspectionError, InspectionParticipant};
+use super::message::{
+    InspectionContext, InspectionDecision, InspectionError, InspectionParticipant,
+};
 
 /// A decision includes queueing and reply time. There are no retries.
 pub(super) const DECISION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -35,9 +37,18 @@ pub(super) struct InspectionRequest {
 }
 
 impl InspectionRequest {
-    fn new(context: Arc<AgentRequestContext>) -> Result<Self, super::codec::PluginFrameError> {
-        let request_id = context.request_id.clone();
-        let frame = super::codec::EncodedFrame::new(&BrokerMessage::InspectRequest { context })?;
+    fn new(context: InspectionContext) -> Result<Self, super::codec::PluginFrameError> {
+        let (request_id, message) = match context {
+            InspectionContext::Request(context) => (
+                context.request_id.clone(),
+                BrokerMessage::InspectRequest { context },
+            ),
+            InspectionContext::Response(context) => (
+                context.request_id.clone(),
+                BrokerMessage::InspectAgentResponse { context },
+            ),
+        };
+        let frame = super::codec::EncodedFrame::new(&message)?;
         Ok(Self { request_id, frame })
     }
 }
@@ -45,6 +56,7 @@ impl InspectionRequest {
 pub(super) struct InspectionRegistry {
     sessions: Mutex<Vec<Arc<InspectionSession>>>,
     participants: watch::Sender<Arc<[Uuid]>>,
+    responses: watch::Sender<Arc<[Uuid]>>,
 }
 
 impl Default for InspectionRegistry {
@@ -52,12 +64,14 @@ impl Default for InspectionRegistry {
         Self {
             sessions: Mutex::new(Vec::new()),
             participants: watch::channel(Arc::from([])).0,
+            responses: watch::channel(Arc::from([])).0,
         }
     }
 }
 
 pub(super) struct InspectionSession {
     id: Uuid,
+    capabilities: Box<[PluginCapability]>,
     sender: mpsc::Sender<Arc<InspectionRequest>>,
     pending: Mutex<HashMap<String, oneshot::Sender<InspectResponse>>>,
     closed: AtomicBool,
@@ -73,9 +87,22 @@ impl InspectionRegistry {
         self.participants.subscribe()
     }
 
+    pub(super) fn subscribe_responses(&self) -> watch::Receiver<Arc<[Uuid]>> {
+        self.responses.subscribe()
+    }
+
     fn publish_participants(&self, sessions: &[Arc<InspectionSession>]) {
+        let selected = |capability| {
+            sessions
+                .iter()
+                .filter(|session| session.capabilities.contains(&capability))
+                .map(|session| session.id)
+                .collect()
+        };
         self.participants
-            .send_replace(sessions.iter().map(|session| session.id).collect());
+            .send_replace(selected(PluginCapability::AgentRequest));
+        self.responses
+            .send_replace(selected(PluginCapability::AgentResponse));
     }
 
     fn select(
@@ -92,10 +119,12 @@ impl InspectionRegistry {
 
     pub(super) fn register(
         self: &Arc<Self>,
+        capabilities: &[PluginCapability],
     ) -> (SessionRegistration, mpsc::Receiver<Arc<InspectionRequest>>) {
         let (sender, receiver) = mpsc::channel(SESSION_CAPACITY);
         let session = Arc::new(InspectionSession {
             id: Uuid::new_v4(),
+            capabilities: capabilities.into(),
             sender,
             pending: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
@@ -182,7 +211,7 @@ impl InspectionSession {
 /// One server-dispatched command; the server owns its task and cancellation.
 pub(super) struct InspectionTask {
     session: Result<Arc<InspectionSession>, InspectionError>,
-    context: Arc<AgentRequestContext>,
+    context: InspectionContext,
     first_deadline: Instant,
     reply: oneshot::Sender<Result<InspectionDecision, InspectionError>>,
 }
@@ -191,7 +220,7 @@ impl InspectionTask {
     pub(super) fn new(
         registry: &InspectionRegistry,
         participant: &InspectionParticipant,
-        context: Arc<AgentRequestContext>,
+        context: InspectionContext,
         first_deadline: Instant,
         reply: oneshot::Sender<Result<InspectionDecision, InspectionError>>,
     ) -> Self {
@@ -224,7 +253,7 @@ impl InspectionTask {
 
     async fn decide(
         session: Result<Arc<InspectionSession>, InspectionError>,
-        context: Arc<AgentRequestContext>,
+        context: InspectionContext,
         deadline: Instant,
     ) -> Result<InspectionDecision, InspectionError> {
         let session = session?;

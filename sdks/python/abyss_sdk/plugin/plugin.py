@@ -8,7 +8,7 @@ from typing import Any, Callable, Optional
 from ..event import AgentEvent
 from .errors import BrokerPluginError, HandshakeRejectedError, UnexpectedBrokerEofError
 from .framing import read_json_frame, write_json_frame
-from .inspection import AgentRequestContext, RequestHandler
+from .inspection import AgentRequestContext, AgentResponseContext, RequestHandler, ResponseHandler
 from .transport import PluginTransport, connect_plugin_transport, resolve_plugin_endpoint
 
 PLUGIN_ID_PATTERN = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
@@ -26,8 +26,12 @@ class AgentEventStream(Iterator[AgentEvent]):
     """Synchronous typed Agent event iterator."""
 
     def __init__(
-        self, transport: PluginTransport, inspect: Optional[RequestHandler] = None
+        self,
+        transport: PluginTransport,
+        inspect: Optional[RequestHandler] = None,
+        response: Optional[ResponseHandler] = None,
     ) -> None:
+        self._response = response
         self._inspect = inspect
         self._transport = transport
         self.close: Optional[BrokerClose] = None
@@ -53,10 +57,14 @@ class AgentEventStream(Iterator[AgentEvent]):
                     raise BrokerPluginError("broker session frame must be an object")
                 if frame.get("type") == "agent_event":
                     return AgentEvent.from_dict(frame["event"])
-                if frame.get("type") != "inspect_request" or self._inspect is None:
+                if frame.get("type") == "inspect_request" and self._inspect:
+                    context = AgentRequestContext.from_dict(frame["context"])
+                    decision = self._inspect(context)
+                elif frame.get("type") == "inspect_agent_response" and self._response:
+                    context = AgentResponseContext.from_dict(frame["context"])
+                    decision = self._response(context)
+                else:
                     raise BrokerPluginError("unexpected broker session message")
-                context = AgentRequestContext.from_dict(frame["context"])
-                decision = self._inspect(context)
                 write_json_frame(
                     self._transport,
                     {
@@ -88,6 +96,7 @@ class BrokerPlugin:
         endpoint: Optional[str] = None,
         *,
         on_agent_request: Optional[RequestHandler] = None,
+        on_agent_response: Optional[ResponseHandler] = None,
         agent_events: bool = True,
     ) -> None:
         if PLUGIN_ID_PATTERN.fullmatch(plugin_id) is None:
@@ -96,6 +105,7 @@ class BrokerPlugin:
             )
         self._plugin_id = plugin_id
         self._endpoint = endpoint
+        self._response = on_agent_response
         self._inspect = on_agent_request
         self._events = agent_events
 
@@ -112,7 +122,8 @@ class BrokerPlugin:
                     "protocol_version": 1,
                     "plugin_id": self._plugin_id,
                     "capabilities": (["agent_events"] if self._events else [])
-                    + (["agent_request"] if self._inspect else []),
+                    + (["agent_request"] if self._inspect else [])
+                    + (["agent_response"] if self._response else []),
                 },
             )
             response = read_json_frame(transport)
@@ -127,7 +138,7 @@ class BrokerPlugin:
                 or response.get("protocol_version") != 1
             ):
                 raise BrokerPluginError("broker returned an invalid handshake response")
-            return AgentEventStream(transport, self._inspect)
+            return AgentEventStream(transport, self._inspect, self._response)
         except Exception:
             transport.close()
             raise

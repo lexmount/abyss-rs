@@ -107,3 +107,30 @@ Broker and SDKs share the updated v1 contract. A selected
 plugin that fails or does not respond within five seconds fails that request.
 Disconnecting the last inspection plugin restores normal streaming for future
 requests. Network policy Block and opaque TLS Passthrough never invoke this callback.
+
+## Inspect parsed responses
+
+Use a response callback to decide before the first response content reaches
+the Harness. The context includes the original request observations on the same
+exchange.
+
+```ts
+import { BrokerPlugin } from "@lexmount.com/abyss-sdk/plugin";
+
+await new BrokerPlugin({
+  consumerId: "output-policy",
+  agentEvents: false,
+  onAgentResponse(context) {
+    const blocked = context.events.some(
+      (event) =>
+        event.side === "response" &&
+        event.conversation?.entries.some((entry) =>
+          entry.text.includes("private output"),
+        ),
+    );
+    return blocked
+      ? { action: "block", reason: "Private output" }
+      : { action: "allow" };
+  },
+}).run();
+```

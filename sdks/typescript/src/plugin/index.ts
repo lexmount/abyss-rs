@@ -23,6 +23,9 @@ export { BrokerPlugin, PluginConnection } from "./plugin.js";
 export type { BrokerPluginOptions, BrokerClose } from "./plugin.js";
 
 export type {
+  AgentResponseContext,
+  ResponseDecision,
+  ResponseHandler,
   AgentRequestContext,
   AgentRequestProjection,
   RequestSourceProcess,

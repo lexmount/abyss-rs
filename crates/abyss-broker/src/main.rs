@@ -33,9 +33,7 @@ mod traffic;
 
 use std::{process::ExitCode, sync::Arc};
 
-use abyss_agent_hook::{
-    AgentEventSink, HarnessUsageHook, HarnessUsageHookConfig, HooksRuntimeConfig,
-};
+use abyss_agent_hook::HooksRuntimeConfig;
 use abyss_broker_config::startup::StartupSettings;
 use cli::Cli;
 use error::BrokerError;
@@ -103,15 +101,13 @@ async fn run(
     let proxy_plan = config::proxy_plan(&broker_config.proxy)?;
     let traffic = traffic::TrafficMonitor::new();
     let plugin_server = PluginServer::bind(&abyss_home, traffic.observed_agents.clone()).await?;
-    let plugin_event_sink = plugin_server.client();
     let runtime_policy_path = runtime_config::default_path(&abyss_home);
     let runtime_policies = runtime_config::load(&runtime_policy_path).await?;
     let network = network_config::NetworkRuntime::new(
         broker_config.upstream.clone(),
         runtime_policies.network.clone(),
     )?;
-    let runtime = BrokerRuntime::from_policies(&ca, runtime_policies)?
-        .with_harness_usage_hook(plugin_event_sink);
+    let runtime = BrokerRuntime::from_policies(&ca, runtime_policies)?;
     let database_path = network_diagnostics::database_path(platform.as_ref());
     let network_observations = Arc::new(
         tokio::task::spawn_blocking(move || {
@@ -173,27 +169,5 @@ impl BrokerRuntime {
         let mitm = abyss_mitm::MitmEngine::from_ca(ca)?
             .with_tls_decryption_policy(policies.mitm.tls_decryption)?;
         Ok(Self { mitm, hooks })
-    }
-
-    fn with_harness_usage_hook<S>(self, event_sink: S) -> Self
-    where
-        S: AgentEventSink + Clone + 'static,
-    {
-        let hook_config = HarnessUsageHookConfig::from_platform();
-        tracing::info!(
-            host_name = hook_config.device.hostname.as_deref().unwrap_or(""),
-            "abyss-broker Agent event hooks enabled"
-        );
-        let mitm = self
-            .mitm
-            .with_hook(HarnessUsageHook::with_runtime_config_and_event_sink(
-                hook_config,
-                self.hooks.clone(),
-                event_sink,
-            ));
-        Self {
-            mitm,
-            hooks: self.hooks,
-        }
     }
 }

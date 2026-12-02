@@ -404,6 +404,75 @@ impl RequestForwardingControl for Inspect {
     }
 }
 
+/// Responds only after reading the complete origin body on the inspected stream.
+struct InspectOutput;
+
+impl RequestForwardingControl for InspectOutput {
+    type Plan = ();
+    fn plan(&self) -> Option<()> {
+        None
+    }
+    fn before_forward(
+        &self,
+        (): (),
+        _: RequestView<'_>,
+    ) -> impl Future<Output = Result<RequestForwardingResult, LocalRejection>> + Send {
+        future::ready(Ok(RequestForwardingResult::default()))
+    }
+    fn response_inspection(
+        &self,
+        _: &crate::FlowContext,
+        _: &Request<()>,
+        _: bool,
+    ) -> Option<Box<dyn crate::ResponseInspection>> {
+        Some(Box::new(Self))
+    }
+}
+
+impl crate::ResponseInspection for InspectOutput {
+    fn http<'a>(
+        &'a mut self,
+        exchange: &'a HttpExchange,
+    ) -> crate::InspectionFuture<'a, http::Extensions> {
+        Box::pin(async move {
+            if exchange.response.body().bytes() == b"private" {
+                Err(LocalRejection::new(
+                    StatusCode::FORBIDDEN,
+                    "agent_response_blocked",
+                    "test rule",
+                    exchange.flow.flow_id.to_string(),
+                ))
+            } else {
+                Ok(http::Extensions::new())
+            }
+        })
+    }
+    fn websocket<'a>(
+        &'a mut self,
+        _: &'a mut crate::WebSocketMessage,
+    ) -> crate::InspectionFuture<'a, bool> {
+        unreachable!("HTTP/2 does not upgrade to WebSocket")
+    }
+}
+
+#[tokio::test]
+async fn inspected_streams_release_original_data_and_trailers_or_only_a_local_error() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    let (allowed, blocked) = tokio::join!(
+        fixture.call("/allowed", Bytes::from_static(b"public")),
+        fixture.call("/blocked", Bytes::from_static(b"private")),
+    );
+    assert_eq!(allowed.0, StatusCode::OK);
+    assert_eq!(allowed.1, b"public");
+    assert_eq!(allowed.2.unwrap()["x-response-trailer"], "complete");
+    assert_eq!(blocked.0, StatusCode::FORBIDDEN);
+    let body = String::from_utf8(blocked.1).unwrap();
+    assert!(body.contains("abyss-broker blocked the response: test rule"));
+    assert!(!body.contains("private"));
+    assert!(blocked.2.is_none());
+    fixture.close().await;
+}
+
 struct RouteModel;
 
 impl RequestForwardingControl for RouteModel {

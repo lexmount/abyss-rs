@@ -10,7 +10,9 @@ mod hermes;
 mod opencode;
 mod workbuddy;
 
-use abyss_mitm::{FlowContext, HttpExchange, WebSocketMessage};
+use abyss_mitm::FlowContext;
+#[cfg(test)]
+use abyss_mitm::{HttpExchange, WebSocketMessage};
 use http::{HeaderMap, Method, Request, Uri};
 
 use crate::{config::HarnessUsageConfig, http_metadata::header};
@@ -48,6 +50,7 @@ pub(super) trait HarnessDetector {
 pub struct HarnessRegistry;
 
 impl HarnessRegistry {
+    #[cfg(test)]
     pub fn detect_http(
         exchange: &HttpExchange,
         config: &HarnessUsageConfig,
@@ -55,6 +58,7 @@ impl HarnessRegistry {
         Self::recognize_request(&exchange.flow, &exchange.request, config, true)
     }
 
+    #[cfg(test)]
     pub fn detect_websocket(
         message: &WebSocketMessage,
         config: &HarnessUsageConfig,

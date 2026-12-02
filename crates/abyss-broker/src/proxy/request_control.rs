@@ -15,11 +15,20 @@ use crate::plugin::{InspectionDecision, InspectionError, InspectionPlan, PluginC
 pub(super) struct RequestControl {
     plugins: PluginClient,
     hooks: HooksRuntimeConfig,
+    parser: Arc<abyss_agent_hook::AgentResponseParser>,
 }
 
 impl RequestControl {
-    pub(super) const fn new(plugins: PluginClient, hooks: HooksRuntimeConfig) -> Self {
-        Self { plugins, hooks }
+    pub(super) const fn new(
+        plugins: PluginClient,
+        hooks: HooksRuntimeConfig,
+        parser: Arc<abyss_agent_hook::AgentResponseParser>,
+    ) -> Self {
+        Self {
+            plugins,
+            hooks,
+            parser,
+        }
     }
 }
 
@@ -28,6 +37,24 @@ impl RequestForwardingControl for RequestControl {
 
     fn plan(&self) -> Option<Self::Plan> {
         self.plugins.inspection_plan()
+    }
+
+    fn response_inspection(
+        &self,
+        flow: &abyss_mitm::FlowContext,
+        head: &axum::http::Request<()>,
+        websocket: bool,
+    ) -> Option<Box<dyn abyss_mitm::ResponseInspection>> {
+        let plan = self.plugins.response_plan()?;
+        let harness = self.parser.inspection_harness(flow, head, websocket)?;
+        Some(Box::new(super::response_control::ResponseControl::new(
+            self.plugins.clone(),
+            plan,
+            self.parser.clone(),
+            flow,
+            head,
+            harness,
+        )))
     }
 
     async fn before_forward(
@@ -126,6 +153,10 @@ impl RequestForwardingControl for RequestControl {
                 }
             }
         }
-        Ok(request.finish(parsed))
+        let mut result = request.finish(parsed);
+        result
+            .annotations
+            .insert(super::response_control::RequestId(request_id));
+        Ok(result)
     }
 }

@@ -60,6 +60,56 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         }
     }
 
+    async fn download(
+        &self,
+        respond: &mut SendResponse<Bytes>,
+        response: h2::client::ResponseFuture,
+        inspected: bool,
+    ) -> Result<
+        (
+            Response<super::super::CapturedBody>,
+            SystemTime,
+            Option<super::body::RetainedResponse>,
+        ),
+        TransparentFlowError,
+    > {
+        let response =
+            receive_response(respond, response, self.engine.timeouts.http1_response_head).await?;
+        let (parts, body) = response.into_parts();
+        // Same framing rule as requests: a trailing empty DATA frame turns a
+        // HEADERS-only response, such as a 304 with Content-Length, malformed.
+        let end_of_stream = body.is_end_stream();
+        let response_head = Response::from_parts(parts, ());
+        if inspected {
+            let retained = super::body::RetainedResponse::read(
+                body,
+                respond,
+                self.engine.max_http1_body_bytes,
+                &self.context,
+            )
+            .await?;
+            let capture =
+                retained.capture(self.engine.max_http1_body_bytes, response_head.headers());
+            return Ok((
+                response_head.map(|()| capture),
+                SystemTime::now(),
+                Some(retained),
+            ));
+        }
+        let downstream = respond
+            .send_response(response_head.clone(), end_of_stream)
+            .map_err(error)?;
+        let capture = if end_of_stream {
+            BodyCapture::new(self.engine.max_http1_body_bytes).finish(response_head.headers())
+        } else {
+            BodyCapture::new(self.engine.max_http1_body_bytes)
+                .relay_response(body, downstream, response_head.headers())
+                .await
+        };
+        let response_ended_at = SystemTime::now();
+        Ok::<_, TransparentFlowError>((response_head.map(|()| capture), response_ended_at, None))
+    }
+
     async fn request_connection(
         &self,
         route: &ExchangeRoute,
@@ -166,39 +216,31 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
             let request_sent_at = SystemTime::now();
             Ok((capture, request_sent_at))
         };
-        let download = async {
-            let response =
-                receive_response(respond, response, self.engine.timeouts.http1_response_head)
-                    .await?;
-            let (parts, body) = response.into_parts();
-            // Same framing rule as requests: a trailing empty DATA frame turns a
-            // HEADERS-only response, such as a 304 with Content-Length, malformed.
-            let end_of_stream = body.is_end_stream();
-            let response_head = Response::from_parts(parts, ());
-            let downstream = respond
-                .send_response(response_head.clone(), end_of_stream)
-                .map_err(error)?;
-            let capture = if end_of_stream {
-                BodyCapture::new(self.engine.max_http1_body_bytes).finish(response_head.headers())
-            } else {
-                BodyCapture::new(self.engine.max_http1_body_bytes)
-                    .relay_response(body, downstream, response_head.headers())
-                    .await
-            };
-            let response_ended_at = SystemTime::now();
-            Ok::<_, TransparentFlowError>((response_head.map(|()| capture), response_ended_at))
-        };
+        let mut inspection = self
+            .control
+            .response_inspection(&self.context, &head, false);
+        let download = self.download(respond, response, inspection.is_some());
         // Upload and download progress independently: early responses and streaming
         // APIs must not wait for the entire request body to finish uploading.
-        let ((capture, request_sent_at), (response, response_ended_at)) =
+        let ((capture, request_sent_at), (response, response_ended_at, retained)) =
             tokio::try_join!(upload, download)?;
-        let exchange = HttpExchange {
+        let mut exchange = HttpExchange {
             flow: self.context.clone(),
             request: head.map(|()| capture),
             response,
             request_sent_at,
             response_ended_at,
         };
+        if let (Some(inspection), Some(retained)) = (inspection.as_mut(), retained) {
+            let annotations =
+                super::super::forwarding::inspect_http(inspection.as_mut(), exchange.clone())
+                    .await?;
+            exchange.response.extensions_mut().extend(annotations);
+            retained
+                .deliver(respond, exchange.response.clone().map(|_| ()))
+                .await
+                .map_err(error)?;
+        }
         tracing::debug!(
             request_bytes = exchange.request.body().raw_bytes().len(),
             response_bytes = exchange.response.body().raw_bytes().len(),
@@ -214,11 +256,7 @@ async fn reject(
     respond: &mut SendResponse<Bytes>,
     rejection: &LocalRejection,
 ) -> Result<(), h2::Error> {
-    let body = serde_json::json!({"error": {
-        "source": "abyss-broker", "code": rejection.code, "message": rejection.reason,
-        "request_id": rejection.request_id, "rule_id": rejection.rule_id,
-    }})
-    .to_string();
+    let body = rejection.http_error_body();
     let response = Response::builder()
         .status(rejection.status)
         .version(http::Version::HTTP_2)

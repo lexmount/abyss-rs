@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Exercise a response-only Python SDK plugin through real HTTP and WebSocket relays."""
+
+import base64
+import concurrent.futures
+import gzip
+import hashlib
+import json
+import socketserver
+import sys
+import tempfile
+from pathlib import Path
+
+from blackbox_request_blocking import (
+    Broker,
+    LocalServer,
+    NextHop,
+    exact,
+    read_head,
+    request,
+    websocket_read,
+    websocket_send,
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks/python"))
+from abyss_sdk.plugin import BrokerPlugin, ResponseDecision
+
+REASON = "response-inspection-test-policy"
+DENIED = "PRIVATE_OUTPUT"
+ALLOWED = "PUBLIC_OUTPUT"
+
+
+def document(text):
+    return {
+        "id": "resp_fixture",
+        "model": "fixture",
+        "output": [
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": text}],
+            }
+        ],
+        "usage": {"input_tokens": 2, "output_tokens": 1, "total_tokens": 3},
+    }
+
+
+def frame(value):
+    data = json.dumps(value).encode()
+    length = len(data)
+    return (
+        b"\x81"
+        + (bytes([length]) if length < 126 else b"\x7e" + length.to_bytes(2, "big"))
+        + data
+    )
+
+
+def response_wire(text):
+    data = gzip.compress(json.dumps(document(text)).encode(), mtime=0)
+    return (
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\n"
+        b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        + f"{len(data):x}\r\n".encode()
+        + data
+        + b"\r\n0\r\nX-Test: retained\r\n\r\n"
+    )
+
+
+class Origin(socketserver.BaseRequestHandler):
+    def handle(self):
+        head = read_head(self.request)
+        headers = {
+            key.lower(): value.strip()
+            for line in head.split(b"\r\n")[1:]
+            if b":" in line
+            for key, value in [line.split(b":", 1)]
+        }
+        if b"upgrade" in headers:
+            accept = base64.b64encode(
+                hashlib.sha1(
+                    headers[b"sec-websocket-key"]
+                    + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+                ).digest()
+            )
+            self.request.sendall(
+                b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
+                + accept
+                + b"\r\n\r\n"
+            )
+            _, payload = websocket_read(self.request)
+            text = DENIED if b"case-b" in payload else ALLOWED
+            self.request.sendall(
+                frame({"type": "response.output_text.delta", "delta": text})
+            )
+            self.request.sendall(
+                frame({"type": "response.completed", "response": document(text)})
+            )
+            websocket_read(self.request)
+        else:
+            body = exact(self.request, int(headers[b"content-length"]))
+            self.request.sendall(
+                response_wire(DENIED if b"case-b" in body else ALLOWED)
+            )
+
+
+def exercise(broker, endpoint):
+    seen = []
+
+    def inspect(context):
+        entries = {
+            event.side: [entry.text for entry in event.conversation.entries]
+            for event in context.events
+            if event.conversation
+        }
+        seen.append((context, entries))
+        return (
+            ResponseDecision.block(REASON)
+            if DENIED in entries.get("response", [])
+            else ResponseDecision.allow()
+        )
+
+    stream = BrokerPlugin(
+        "trial-response-inspector",
+        endpoint,
+        on_agent_response=inspect,
+        agent_events=False,
+    ).connect()
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        reader = pool.submit(next, stream, None)
+        try:
+            for websocket in (False, True):
+                for case, expected in [("case-a", ALLOWED), ("case-b", DENIED)]:
+                    payload = json.dumps(
+                        {"type": "response.create", "model": "fixture", "input": case}
+                    ).encode()
+                    if websocket:
+                        with broker.connect("plain.invalid:80") as client:
+                            client.sendall(
+                                b"GET /v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                            )
+                            assert b"101" in read_head(client)
+                            websocket_send(client, payload)
+                            opcode, data = websocket_read(client)
+                            if expected == DENIED:
+                                assert (
+                                    opcode == 8
+                                    and b"abyss-broker" in data
+                                    and REASON.encode() in data
+                                    and DENIED.encode() not in data
+                                ), (opcode, data)
+                            else:
+                                assert (
+                                    opcode == 1 and json.loads(data)["delta"] == ALLOWED
+                                )
+                                assert (
+                                    json.loads(websocket_read(client)[1])["type"]
+                                    == "response.completed"
+                                )
+                    else:
+                        data = request(broker, payload)
+                        if expected == DENIED:
+                            assert (
+                                data.startswith(b"HTTP/1.1 403")
+                                and REASON.encode() in data
+                                and b"abyss-broker" in data
+                                and DENIED.encode() not in data
+                            ), data
+                        else:
+                            assert data == response_wire(ALLOWED), data
+                    context, entries = seen[-1]
+                    assert (
+                        expected in entries["response"] and case in entries["request"]
+                    ), entries
+                    assert context.path.endswith(
+                        "/v1/responses"
+                    ) and context.status == (101 if websocket else 200)
+                    assert all(event.agent.name == "codex" for event in context.events)
+                    print(
+                        f"PASS {'WebSocket' if websocket else 'HTTP/1'} {case}: {entries}",
+                        flush=True,
+                    )
+            assert len({ctx.request_id for ctx, _ in seen}) == len(seen) == 4
+        finally:
+            broker.close()
+            reader.result(timeout=5)
+
+
+def main():
+    origin, proxy = LocalServer(Origin), LocalServer(NextHop)
+    tls_origin = LocalServer(Origin)
+    proxy.tls_origin = tls_origin
+    proxy.origin = origin
+    try:
+        with tempfile.TemporaryDirectory(prefix="abyss-response-") as tmp:
+            directory = Path(tmp)
+            broker = Broker(directory, proxy)
+            try:
+                exercise(
+                    broker,
+                    json.loads((directory / "startup.json").read_text())[
+                        "plugin_endpoint"
+                    ],
+                )
+            finally:
+                if not broker.log.closed:
+                    broker.close()
+    finally:
+        proxy.close()
+        origin.close()
+        tls_origin.close()
+
+
+if __name__ == "__main__":
+    main()

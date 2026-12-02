@@ -204,6 +204,7 @@ fn packaged_contract_matches_the_public_specification() {
         "messages.schema.json",
         "inspection.schema.json",
         "fixtures/inspect-request.json",
+        "fixtures/inspect-agent-response.json",
         "fixtures/inspect-response.json",
         "fixtures/inspect-response-allow.json",
         "fixtures/inspect-response-modify.json",
@@ -381,7 +382,7 @@ fn published_message_schema_defines_handshake_and_control_contracts() {
     );
     assert_eq!(
         message_schema["oneOf"].as_array().map(Vec::len),
-        Some(7),
+        Some(8),
         "current frames include independent inspection requests and replies"
     );
     assert!(
@@ -428,6 +429,7 @@ fn published_message_schema_defines_handshake_and_control_contracts() {
         "brokerClose",
         "agentEvent",
         "inspectRequest",
+        "inspectAgentResponse",
         "inspectResponse",
     ] {
         assert!(
@@ -445,6 +447,7 @@ fn published_message_schema_defines_handshake_and_control_contracts() {
 fn inspection_frames_round_trip_the_current_contract() {
     let contract = PublishedContract::load();
     contract.assert_fixture_round_trip::<BrokerMessage>("inspect-request.json");
+    contract.assert_fixture_round_trip::<BrokerMessage>("inspect-agent-response.json");
     for fixture in [
         "inspect-response.json",
         "inspect-response-allow.json",

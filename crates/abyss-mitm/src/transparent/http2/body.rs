@@ -102,6 +102,80 @@ impl BodyCapture {
     }
 }
 
+/// The original HTTP/2 representation and trailers withheld until inspection succeeds.
+pub(super) struct RetainedResponse {
+    bytes: Bytes,
+    trailers: Option<HeaderMap>,
+    ended_on_headers: bool,
+}
+
+impl RetainedResponse {
+    pub(super) async fn read(
+        mut source: RecvStream,
+        respond: &mut h2::server::SendResponse<Bytes>,
+        limit: usize,
+        flow: &super::super::FlowContext,
+    ) -> Result<Self, super::super::TransparentFlowError> {
+        let ended_on_headers = source.is_end_stream();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = poll_fn(|cx| {
+            if let Poll::Ready(reset) = respond.poll_reset(cx) {
+                return Poll::Ready(Some(Err(reset
+                    .err()
+                    .unwrap_or_else(|| h2::Reason::CANCEL.into()))));
+            }
+            source.poll_data(cx)
+        })
+        .await
+        {
+            let chunk = chunk.map_err(super::error)?;
+            if chunk.len() > limit.saturating_sub(bytes.len()) {
+                return Err(super::super::LocalRejection::new(
+                    http::StatusCode::PAYLOAD_TOO_LARGE,
+                    "inspection_body_too_large",
+                    "Response exceeds inspection limit",
+                    flow.flow_id.to_string(),
+                )
+                .into());
+            }
+            bytes.extend_from_slice(&chunk);
+            source
+                .flow_control()
+                .release_capacity(chunk.len())
+                .map_err(super::error)?;
+        }
+        let trailers = source.trailers().await.map_err(super::error)?;
+        Ok(Self {
+            bytes: bytes.into(),
+            trailers,
+            ended_on_headers,
+        })
+    }
+
+    pub(super) fn capture(&self, limit: usize, headers: &HeaderMap) -> CapturedBody {
+        let mut body = CapturedBody::from_bytes(self.bytes.clone()).with_decode_limit(limit);
+        ContentDecoder::prepare_body(headers, &mut body);
+        body
+    }
+
+    pub(super) async fn deliver(
+        self,
+        respond: &mut h2::server::SendResponse<Bytes>,
+        head: http::Response<()>,
+    ) -> Result<(), h2::Error> {
+        let mut stream = respond.send_response(head, self.ended_on_headers)?;
+        if !self.ended_on_headers {
+            send_data(&mut stream, self.bytes).await?;
+            if let Some(trailers) = self.trailers {
+                stream.send_trailers(trailers)?;
+            } else {
+                stream.send_data(Bytes::new(), true)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(in crate::transparent) async fn send_data(
     stream: &mut SendStream<Bytes>,
     mut bytes: Bytes,

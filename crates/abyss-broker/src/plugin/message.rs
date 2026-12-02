@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use abyss_plugin_protocol::{event::AgentEvent, inspection::AgentRequestContext};
+use abyss_plugin_protocol::{
+    event::AgentEvent,
+    inspection::{AgentRequestContext, AgentResponseContext},
+};
 use thiserror::Error;
 use tokio::{sync::oneshot, time::Instant};
 use uuid::Uuid;
@@ -40,11 +43,28 @@ pub enum InspectionError {
     Unavailable,
 }
 
+pub enum InspectionContext {
+    Request(Arc<AgentRequestContext>),
+    Response(Arc<AgentResponseContext>),
+}
+
+impl From<Arc<AgentRequestContext>> for InspectionContext {
+    fn from(context: Arc<AgentRequestContext>) -> Self {
+        Self::Request(context)
+    }
+}
+
+impl From<Arc<AgentResponseContext>> for InspectionContext {
+    fn from(context: Arc<AgentResponseContext>) -> Self {
+        Self::Response(context)
+    }
+}
+
 pub(super) enum PluginCommand {
     PublishEvent(Arc<AgentEvent>),
     InspectRequest {
         participant: InspectionParticipant,
-        context: Arc<AgentRequestContext>,
+        context: InspectionContext,
         first_deadline: Instant,
         reply: oneshot::Sender<Result<InspectionDecision, InspectionError>>,
     },

@@ -28,11 +28,20 @@ pub struct HarnessUsageHook<S>
 where
     S: AgentEventSink,
 {
+    parser: Arc<AgentResponseParser>,
+    delivery: EventDelivery<S>,
+    openai_websocket: OpenAiWebSocketAccumulator,
+}
+
+/// Marks an observation whose normalized events were already handled by the decision pipeline.
+#[derive(Clone)]
+pub struct ParsedDuringInspection;
+
+/// Shared HTTP/Responses parser used by observation and response inspection.
+pub struct AgentResponseParser {
     config: Arc<HarnessUsageHookConfig>,
     runtime_config: HooksRuntimeConfig,
-    delivery: EventDelivery<S>,
     claude_web_context: ClaudeWebContext,
-    openai_websocket: OpenAiWebSocketAccumulator,
 }
 
 impl<S> HarnessUsageHook<S>
@@ -46,19 +55,90 @@ where
         runtime_config: HooksRuntimeConfig,
         sink: S,
     ) -> Self {
+        Self::with_parser(
+            Arc::new(AgentResponseParser::new(config, runtime_config)),
+            sink,
+        )
+    }
+
+    /// Observes exchanges with the same parser used for pre-delivery checks.
+    pub fn with_parser(parser: Arc<AgentResponseParser>, sink: S) -> Self {
         Self {
-            config: Arc::new(config),
-            runtime_config,
+            parser,
             delivery: EventDelivery::new(sink),
-            claude_web_context: ClaudeWebContext::default(),
             openai_websocket: OpenAiWebSocketAccumulator::default(),
         }
     }
+}
 
-    fn http_events(&self, exchange: &HttpExchange) -> Vec<NormalizedUsageEvent> {
+impl AgentResponseParser {
+    /// Creates an independent parser for this broker runtime.
+    #[must_use]
+    pub fn new(config: HarnessUsageHookConfig, runtime_config: HooksRuntimeConfig) -> Self {
+        Self {
+            config: Arc::new(config),
+            runtime_config,
+            claude_web_context: ClaudeWebContext::default(),
+        }
+    }
+
+    /// Select response inspection only for recognized Harness requests.
+    pub fn inspection_harness<B>(
+        &self,
+        flow: &FlowContext,
+        head: &http::Request<B>,
+        websocket: bool,
+    ) -> Option<crate::HarnessId> {
+        if websocket
+            && !matches!(
+                ProtocolDetector::detect_request(flow, head, None),
+                Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses))
+            )
+        {
+            return None;
+        }
+        HarnessRegistry::recognize_request(
+            flow,
+            head,
+            &self.runtime_config.snapshot().harness_usage.config,
+            false,
+        )
+        .map(|detected| detected.harness_id)
+    }
+
+    /// Apply the configured observation scope separately from plugin participation.
+    pub fn observes<B>(&self, flow: &FlowContext, head: &http::Request<B>) -> bool {
         let policy = self.runtime_config.snapshot();
-        let Some(detection) = HarnessRegistry::detect_http(exchange, &policy.harness_usage.config)
-        else {
+        policy.harness_usage.enabled
+            && HarnessRegistry::recognize_request(flow, head, &policy.harness_usage.config, true)
+                .is_some()
+    }
+
+    /// Parses both sides under the current content policy before delivery.
+    ///
+    /// # Errors
+    /// Returns an error when normalized fields cannot be represented on the wire.
+    pub fn inspect_http(
+        &self,
+        exchange: &HttpExchange,
+    ) -> Result<
+        Box<[abyss_plugin_protocol::event::AgentEvent]>,
+        crate::event::AgentEventConversionError,
+    > {
+        self.http_events(exchange, false)
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect()
+    }
+
+    fn http_events(&self, exchange: &HttpExchange, audit: bool) -> Vec<NormalizedUsageEvent> {
+        let policy = self.runtime_config.snapshot();
+        let Some(detection) = HarnessRegistry::recognize_request(
+            &exchange.flow,
+            &exchange.request,
+            &policy.harness_usage.config,
+            audit,
+        ) else {
             return Vec::new();
         };
         if self.claude_web_context.record_upload(exchange) {
@@ -152,31 +232,33 @@ where
         )
     }
 
-    fn websocket_events(&self, message: &WebSocketMessage) -> Vec<NormalizedUsageEvent> {
+    fn websocket_events(
+        &self,
+        message: &WebSocketMessage,
+        audit: bool,
+        accumulate: impl FnOnce(
+            crate::protocol::openai::responses::websocket::OpenAiWebSocketFrame,
+        )
+            -> Option<crate::protocol::openai::responses::websocket::CompletedTurn>,
+    ) -> Option<Vec<NormalizedUsageEvent>> {
         let policy = self.runtime_config.snapshot();
-        let Some(detection) =
-            HarnessRegistry::detect_websocket(message, &policy.harness_usage.config)
-        else {
-            return Vec::new();
-        };
+        let detection = HarnessRegistry::recognize_request(
+            &message.flow,
+            &message.upgrade_request,
+            &policy.harness_usage.config,
+            audit,
+        )?;
         let Some(protocol @ LlmProtocol::OpenAi(OpenAiProtocol::Responses)) =
             ProtocolDetector::detect_websocket(message)
         else {
-            return Vec::new();
+            return None;
         };
         let content = policy
             .harness_usage
             .config
             .content_for_harness(detection.harness_id.as_str());
         let frame = parse_openai_websocket_message(message);
-        let Some(turn) = self.openai_websocket.push_at(
-            &message.flow.flow_id,
-            frame,
-            message.direction,
-            message.at,
-        ) else {
-            return Vec::new();
-        };
+        let turn = accumulate(frame)?;
         let parsed = turn.exchange;
         let provider = ProviderResolver::resolve(&websocket_host(message), protocol);
         // Frames after the upgrade carry no headers of their own; every turn
@@ -198,23 +280,48 @@ where
             turn.request_at,
             turn.response_at,
         );
-        self.normalize(
+        Some(self.normalize(
             &parsed,
             &content,
             &detection,
             &provider,
             &declaration,
             &passthrough,
-        )
+        ))
     }
 }
 
+/// Parser state isolated to one inspected WebSocket turn.
+#[derive(Default)]
+pub struct ResponseTurn(crate::protocol::openai::responses::websocket::InspectedTurn);
+
+impl ResponseTurn {
+    /// Advance one frame. A completed turn may contain zero normalized events.
+    ///
+    /// # Errors
+    /// Reports a normalized field that cannot be represented by the wire contract.
+    pub fn push(
+        &mut self,
+        parser: &AgentResponseParser,
+        message: &WebSocketMessage,
+    ) -> Result<
+        Option<Box<[abyss_plugin_protocol::event::AgentEvent]>>,
+        crate::event::AgentEventConversionError,
+    > {
+        parser
+            .websocket_events(message, false, |frame| {
+                self.0.push(frame, message.direction, message.at)
+            })
+            .map(|events| events.into_iter().map(TryInto::try_into).collect())
+            .transpose()
+    }
+}
 impl<S> MitmHook for HarnessUsageHook<S>
 where
     S: AgentEventSink,
 {
     fn enabled(&self) -> bool {
-        self.runtime_config.snapshot().harness_usage.enabled
+        self.parser.runtime_config.snapshot().harness_usage.enabled
     }
 
     fn matches(&self, _flow: &FlowContext) -> bool {
@@ -222,7 +329,15 @@ where
     }
 
     fn on_http_exchange<'a>(&'a self, exchange: &'a HttpExchange) -> HookFuture<'a> {
-        let events = self.http_events(exchange);
+        if exchange
+            .response
+            .extensions()
+            .get::<ParsedDuringInspection>()
+            .is_some()
+        {
+            return Box::pin(std::future::ready(Ok(())));
+        }
+        let events = self.parser.http_events(exchange, true);
         Box::pin(async move {
             self.delivery
                 .deliver(events)
@@ -232,7 +347,25 @@ where
     }
 
     fn on_websocket_message<'a>(&'a self, message: &'a WebSocketMessage) -> HookFuture<'a> {
-        let events = self.websocket_events(message);
+        if message
+            .upgrade_response
+            .extensions()
+            .get::<ParsedDuringInspection>()
+            .is_some()
+        {
+            return Box::pin(std::future::ready(Ok(())));
+        }
+        let events = self
+            .parser
+            .websocket_events(message, true, |frame| {
+                self.openai_websocket.push_at(
+                    &message.flow.flow_id,
+                    frame,
+                    message.direction,
+                    message.at,
+                )
+            })
+            .unwrap_or_default();
         Box::pin(async move {
             self.delivery
                 .deliver(events)

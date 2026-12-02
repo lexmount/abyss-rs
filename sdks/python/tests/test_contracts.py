@@ -25,6 +25,11 @@ class AgentEventContractTests(unittest.TestCase):
         self.assertEqual(event.purpose, "prewarm")
         self.assertEqual(event.token_usage.input_tokens, fixture["token_usage"]["input_tokens"])
 
+    def test_broker_timestamp_supports_variable_fractional_precision(self) -> None:
+        fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        fixture["observed_at"] = "2026-12-02T08:48:17.89171Z"
+        self.assertEqual(AgentEvent.from_dict(fixture).observed_at.microsecond, 891710)
+
     def test_shared_fixture_decodes(self) -> None:
         event = AgentEvent.from_dict(json.loads(FIXTURE.read_text(encoding="utf-8")))
 

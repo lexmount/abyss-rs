@@ -93,13 +93,17 @@ where
             return Ok(());
         };
         let mut events = self.events.subscribe();
-        let (registration, mut requests) =
-            if hello.capabilities.contains(&PluginCapability::AgentRequest) {
-                let (registration, requests) = self.inspections.register();
-                (Some(registration), requests)
-            } else {
-                (None, tokio::sync::mpsc::channel(1).1)
-            };
+        let (registration, mut requests) = if hello.capabilities.iter().any(|capability| {
+            matches!(
+                capability,
+                PluginCapability::AgentRequest | PluginCapability::AgentResponse
+            )
+        }) {
+            let (registration, requests) = self.inspections.register(&hello.capabilities);
+            (Some(registration), requests)
+        } else {
+            (None, tokio::sync::mpsc::channel(1).1)
+        };
         write_json(
             &mut self.stream,
             &BrokerMessage::BrokerHello(BrokerHello::v1()),

@@ -10,7 +10,10 @@ use std::{
 
 use abyss_plugin_protocol::{
     event::AgentEvent,
-    inspection::{AgentRequestContext, PluginCapability, RequestDecision},
+    inspection::{
+        AgentRequestContext, AgentResponseContext, PluginCapability, RequestDecision,
+        ResponseDecision,
+    },
     message::{BrokerClose, BrokerMessage, PluginHello, PluginMessage},
 };
 use futures_core::Stream;
@@ -166,6 +169,37 @@ impl BrokerPlugin {
         InspectingPlugin {
             plugin: self,
             handler,
+            capability: PluginCapability::AgentRequest,
+            context: |message| match message {
+                BrokerMessage::InspectRequest { context } => {
+                    Some((context.request_id.clone(), context))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// Registers a typed allow/block callback for parsed Agent responses.
+    #[must_use]
+    pub const fn on_agent_response<H, F, E>(
+        self,
+        handler: H,
+    ) -> InspectingPlugin<H, AgentResponseContext>
+    where
+        H: FnMut(Arc<AgentResponseContext>) -> F,
+        F: Future<Output = Result<ResponseDecision, E>>,
+        E: std::fmt::Display,
+    {
+        InspectingPlugin {
+            plugin: self,
+            handler,
+            capability: PluginCapability::AgentResponse,
+            context: |message| match message {
+                BrokerMessage::InspectAgentResponse { context } => {
+                    Some((context.request_id.clone(), context))
+                }
+                _ => None,
+            },
         }
     }
 
@@ -364,15 +398,18 @@ where
 }
 
 /// Plugin with a typed request handler, using the existing local connection.
-pub struct InspectingPlugin<H> {
+pub struct InspectingPlugin<H, C = AgentRequestContext> {
+    capability: PluginCapability,
+    context: fn(BrokerMessage) -> Option<(String, Arc<C>)>,
     plugin: BrokerPlugin,
     handler: H,
 }
 
-impl<H, F, E> InspectingPlugin<H>
+impl<H, F, E, C, Decision> InspectingPlugin<H, C>
 where
-    H: FnMut(Arc<AgentRequestContext>) -> F,
-    F: Future<Output = Result<RequestDecision, E>>,
+    H: FnMut(Arc<C>) -> F,
+    F: Future<Output = Result<Decision, E>>,
+    Decision: Into<RequestDecision>,
     E: std::fmt::Display,
 {
     /// Runs an inspection-only connection.
@@ -424,7 +461,7 @@ where
         G: Future<Output = Result<(), D>>,
         D: std::fmt::Display,
     {
-        let mut capabilities = vec![PluginCapability::AgentRequest];
+        let mut capabilities = vec![self.capability];
         if events.is_some() {
             capabilities.push(PluginCapability::AgentEvents);
         }
@@ -432,14 +469,17 @@ where
         ready();
         loop {
             match read_stream_message(stream.as_mut().get_mut()).await? {
-                BrokerMessage::InspectRequest { context } => {
-                    let request_id = context.request_id.clone();
+                message @ (BrokerMessage::InspectRequest { .. }
+                | BrokerMessage::InspectAgentResponse { .. }) => {
+                    let (request_id, context) = (self.context)(message).ok_or_else(|| {
+                        BrokerPluginError::Frame("unexpected inspection capability".to_owned())
+                    })?;
                     let decision = (self.handler)(context)
                         .await
                         .map_err(|error| BrokerPluginError::Handler(error.to_string()))?;
                     codec::write_json(
                         stream.as_mut().get_mut(),
-                        &PluginMessage::InspectResponse(decision.into_response(request_id)),
+                        &PluginMessage::InspectResponse(decision.into().into_response(request_id)),
                     )
                     .await?;
                 }
@@ -553,6 +593,54 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(close.code, 100);
+        server.await.unwrap();
+        tokio::fs::remove_file(endpoint).await.unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn response_only_handler_receives_normalized_events_and_blocks() {
+        let endpoint =
+            std::env::temp_dir().join(format!("abyss-sdk-response-{}.sock", std::process::id()));
+        let listener = tokio::net::UnixListener::bind(&endpoint).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let hello: serde_json::Value =
+                serde_json::from_slice(&read_payload(&mut stream).await.unwrap().unwrap()).unwrap();
+            assert_eq!(hello["capabilities"], serde_json::json!(["agent_response"]));
+            write_json(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()))
+                .await
+                .unwrap();
+            let context: BrokerMessage = serde_json::from_str(include_str!("../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-agent-response.json")).unwrap();
+            write_json(&mut stream, &context).await.unwrap();
+            let reply: serde_json::Value =
+                serde_json::from_slice(&read_payload(&mut stream).await.unwrap().unwrap()).unwrap();
+            assert_eq!(
+                reply,
+                serde_json::json!({"type":"inspect_response","request_id":"response-check-123","decision":{"action":"block","reason":"fixture response"}})
+            );
+            write_json(
+                &mut stream,
+                &BrokerMessage::BrokerClose(BrokerClose::new(
+                    BrokerCloseCode::BrokerShutdown,
+                    "done",
+                )),
+            )
+            .await
+            .unwrap();
+        });
+        BrokerPlugin::new("response-sdk")
+            .with_endpoint(endpoint.to_string_lossy())
+            .on_agent_response(|context| async move {
+                assert_eq!(context.harness, "codex");
+                assert_eq!(context.events.len(), 2);
+                Ok::<_, std::convert::Infallible>(super::ResponseDecision::Block {
+                    reason: "fixture response".to_owned(),
+                })
+            })
+            .run()
+            .await
+            .unwrap();
         server.await.unwrap();
         tokio::fs::remove_file(endpoint).await.unwrap();
     }

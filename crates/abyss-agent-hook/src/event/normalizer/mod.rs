@@ -27,6 +27,7 @@ const UNKNOWN_HOST_NAME: &str = "unknown";
 
 /// Failure while converting one hook-internal event into the plugin contract.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum AgentEventConversionError {
     /// The producer timestamp was not valid RFC3339.
     #[error("invalid observed_at timestamp `{value}`: {source}")]

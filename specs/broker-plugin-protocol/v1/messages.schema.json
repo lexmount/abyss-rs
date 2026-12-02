@@ -23,6 +23,9 @@
     },
     {
       "$ref": "#/$defs/inspectResponse"
+    },
+    {
+      "$ref": "#/$defs/inspectAgentResponse"
     }
   ],
   "$defs": {
@@ -53,7 +56,8 @@
           "items": {
             "enum": [
               "agent_events",
-              "agent_request"
+              "agent_request",
+              "agent_response"
             ]
           },
           "minItems": 1
@@ -369,6 +373,67 @@
               }
             }
           ]
+        }
+      }
+    },
+    "inspectAgentResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "context"
+      ],
+      "properties": {
+        "type": {
+          "const": "inspect_agent_response"
+        },
+        "context": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "related_request_id",
+            "flow_id",
+            "harness",
+            "method",
+            "path",
+            "status",
+            "events"
+          ],
+          "properties": {
+            "request_id": {
+              "type": "string"
+            },
+            "related_request_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "flow_id": {
+              "type": "string"
+            },
+            "harness": {
+              "type": "string"
+            },
+            "method": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 999
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "agent-event.schema.json"
+              }
+            }
+          }
         }
       }
     }

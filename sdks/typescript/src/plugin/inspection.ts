@@ -1,6 +1,11 @@
 /** Complete request context supplied before provider forwarding. */
 import type { ProcessEntry } from "../process.js";
-import type { Conversation, EventPurpose, ImageAttachment } from "../event.js";
+import type {
+  AgentEvent,
+  Conversation,
+  EventPurpose,
+  ImageAttachment,
+} from "../event.js";
 
 export type ModifyAction =
   | { readonly op: "set_upstream_host"; readonly value: string }
@@ -90,3 +95,20 @@ export interface AgentRequestContext {
   readonly model_writable: boolean;
   readonly agent: AgentRequestProjection | null;
 }
+
+/** Policy-retained observations for one response awaiting delivery. */
+export interface AgentResponseContext {
+  readonly related_request_id: string | null;
+  readonly harness: string;
+  readonly request_id: string;
+  readonly flow_id: string;
+  readonly method: string;
+  readonly path: string;
+  readonly status: number;
+  readonly events: readonly AgentEvent[];
+}
+
+export type ResponseDecision = Exclude<RequestDecision, { action: "modify" }>;
+export type ResponseHandler = (
+  context: AgentResponseContext,
+) => ResponseDecision | Promise<ResponseDecision>;
