@@ -59,6 +59,12 @@ where
         let policy = self.runtime_config.snapshot();
         let Some(detection) = HarnessRegistry::detect_http(exchange, &policy.harness_usage.config)
         else {
+            if crate::protocol::openai::chatgpt::matches_web_request(
+                &exchange.flow,
+                &exchange.request,
+            ) {
+                self.delivery.observe_local_activity("chatgpt-web");
+            }
             return Vec::new();
         };
         if self.claude_web_context.record_upload(exchange) {
@@ -306,11 +312,16 @@ mod tests {
 
     #[derive(Debug, Default)]
     struct RecordingSink {
+        activity: Mutex<Vec<&'static str>>,
         events: Mutex<Vec<AgentEvent>>,
     }
 
     impl AgentEventSink for RecordingSink {
         type Error = Infallible;
+
+        fn observe_local_activity(&self, label: &'static str) {
+            self.activity.lock().unwrap().push(label);
+        }
 
         fn publish(
             &self,
@@ -319,6 +330,79 @@ mod tests {
             self.events.lock().unwrap().push(event);
             std::future::ready(Ok(()))
         }
+    }
+
+    #[tokio::test]
+    async fn explicit_web_conversation_is_visible_only_in_local_activity() {
+        use abyss_mitm::{ExplicitProxyProtocol, FlowIngress, TargetAuthority};
+
+        let sink = Arc::new(RecordingSink::default());
+        let hook = hook(Arc::clone(&sink));
+        let mut exchange = openai_exchange("unused");
+        exchange.flow.source_process = None;
+        exchange.flow.ingress = FlowIngress::ExplicitProxy {
+            protocol: ExplicitProxyProtocol::HttpConnect,
+            target: TargetAuthority::parse("chatgpt.com:443").unwrap(),
+            upstream_proxy: None,
+            proxy_endpoint: None,
+        };
+        exchange.request = Request::post("/backend-api/f/conversation")
+            .header("host", "chatgpt.com")
+            .header("origin", "https://chatgpt.com")
+            .header("sec-fetch-site", "same-origin")
+            .body(CapturedBody::from_bytes(Vec::new().into()))
+            .unwrap();
+        hook.on_http_exchange(&exchange).await.unwrap();
+        assert_eq!(*sink.activity.lock().unwrap(), ["chatgpt-web"]);
+        for (method, path, host, origin, fetch_site) in [
+            (
+                "GET",
+                "/backend-api/f/conversation",
+                "chatgpt.com",
+                "https://chatgpt.com",
+                "same-origin",
+            ),
+            (
+                "POST",
+                "/backend-api/settings",
+                "chatgpt.com",
+                "https://chatgpt.com",
+                "same-origin",
+            ),
+            (
+                "POST",
+                "/backend-api/conversation",
+                "example.test",
+                "https://chatgpt.com",
+                "same-origin",
+            ),
+            (
+                "POST",
+                "/backend-api/conversation",
+                "chatgpt.com",
+                "https://example.test",
+                "same-origin",
+            ),
+            (
+                "POST",
+                "/backend-api/conversation",
+                "chatgpt.com",
+                "https://chatgpt.com",
+                "cross-site",
+            ),
+        ] {
+            exchange.request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("host", host)
+                .header("origin", origin)
+                .header("sec-fetch-site", fetch_site)
+                .body(CapturedBody::from_bytes(Vec::new().into()))
+                .unwrap();
+            hook.on_http_exchange(&exchange).await.unwrap();
+        }
+        assert_eq!(*sink.activity.lock().unwrap(), ["chatgpt-web"]);
+        assert!(sink.events.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

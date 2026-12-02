@@ -56,6 +56,7 @@ test-blackbox-broker-upstream:
 	python3 scripts/blackbox_abyss_broker_upstream.py
 	python3 scripts/blackbox_abyss_broker_https_upstream.py
 	python3 scripts/blackbox_abyss_broker_socks5_upstream.py
+	python3 scripts/blackbox_chatgpt_web_activity.py
 
 .PHONY: test-blackbox-broker-wireguard
 test-blackbox-broker-wireguard:

@@ -27,6 +27,9 @@ pub trait AgentEventSink: fmt::Debug + Send + Sync {
     /// Sink-specific publication failure.
     type Error: StdError + Send + Sync + 'static;
 
+    /// Marks a fixed activity label for a local live view. No event is published.
+    fn observe_local_activity(&self, _label: &'static str) {}
+
     /// Publishes an event to its configured consumer boundary.
     fn publish(&self, event: AgentEvent) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }
@@ -36,6 +39,10 @@ where
     S: AgentEventSink,
 {
     type Error = S::Error;
+
+    fn observe_local_activity(&self, label: &'static str) {
+        self.as_ref().observe_local_activity(label);
+    }
 
     fn publish(&self, event: AgentEvent) -> impl Future<Output = Result<(), Self::Error>> + Send {
         self.as_ref().publish(event)
@@ -56,6 +63,10 @@ where
     #[must_use]
     pub(super) const fn new(sink: S) -> Self {
         Self { sink }
+    }
+
+    pub(super) fn observe_local_activity(&self, label: &'static str) {
+        self.sink.observe_local_activity(label);
     }
 
     /// Converts and publishes all normalized events.
