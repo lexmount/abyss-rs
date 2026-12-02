@@ -162,6 +162,24 @@ two). Only connection/timeouts and 429/502/503/504 responses are retried.
 HTTP error immediately. Authentication and sharing POSTs are never replayed. Query execution time is
 bounded by the selected page budget, request deadlines and retry delays.
 
+## Check recorded tool order
+
+Choose a session UUID from `sessions list` and the final exchange ID on the
+desired branch from `sessions streams` and `sessions segment`. For example:
+
+```sh
+echo '["find","confirm"]' > expected.json
+abyss-query sessions check-trajectory SESSION_UUID --branch EXCHANGE_ID --expected expected.json
+```
+
+The command follows the exchange's context ancestors and compares emitted
+tool names in order. Upload retries and request-side copies of earlier calls
+do not count as additional steps. Results describe a completed capture.
+A difference reports the first one-based step, expected/actual names, event URL
+and zero-based conversation entry index when there is an actual call. A missing
+tail points to the last response. No observed calls, incomplete responses or
+unresolved ancestry can produce an indeterminate result.
+
 ## Create a session share
 
 On a server with session sharing, explicitly create a read-only snapshot:
@@ -226,6 +244,8 @@ its verification instruction on stderr. Exit codes:
 | 8 | Other non-success HTTP status, including redirects |
 | 9 | Invalid response, pagination or size limit |
 | 10 | Local I/O or serialization failure |
+| 11 | Trajectory mismatch (result on stdout) |
+| 12 | Indeterminate trajectory (result on stdout) |
 
 ## Validation
 

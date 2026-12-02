@@ -224,6 +224,16 @@ pub enum SessionCommand {
     Turns {
         id: Uuid,
     },
+    /// Compare recorded tool calls from the root to one branch tip.
+    CheckTrajectory {
+        id: Uuid,
+        /// Exchange ID of the last response to include.
+        #[arg(long)]
+        branch: String,
+        /// JSON file containing an ordered array of tool names.
+        #[arg(long)]
+        expected: PathBuf,
+    },
     /// One segment's exchanges.
     Segment {
         id: Uuid,

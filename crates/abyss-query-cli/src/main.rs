@@ -9,6 +9,7 @@ mod error;
 mod output;
 mod run;
 mod sharing;
+mod trajectory;
 
 use args::Cli;
 use clap::Parser as _;
@@ -41,7 +42,7 @@ fn main() -> ExitCode {
         }
     };
     match run::execute(&cli).and_then(|output| output.write(cli.format)) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(error::QueryError::Io(error)) if error.kind() == io::ErrorKind::BrokenPipe => {
             ExitCode::SUCCESS
         }

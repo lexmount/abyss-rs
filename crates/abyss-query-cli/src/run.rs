@@ -49,6 +49,11 @@ pub fn execute(cli: &Cli) -> Result<Output, Error> {
         Command::Search { query, page } => SessionPages::new(&client).fetch(page, Some(query)),
         Command::Sessions { command } => match command {
             SessionCommand::List(page) => SessionPages::new(&client).fetch(page, None),
+            SessionCommand::CheckTrajectory {
+                id,
+                branch,
+                expected,
+            } => crate::trajectory::check(&client, &endpoint, *id, branch, expected),
             SessionCommand::Share { id } => {
                 let response = client.create_session_share(*id)?;
                 let result = crate::sharing::SessionShareLink::new(&endpoint, response)?;

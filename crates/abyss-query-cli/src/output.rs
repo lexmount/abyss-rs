@@ -8,6 +8,8 @@ use std::io::{self, Write as _};
 
 #[derive(Serialize, JsonSchema)]
 pub struct Output {
+    #[serde(skip)]
+    pub exit_code: u8,
     schema_version: u32,
     command: String,
     data: Value,
@@ -16,6 +18,7 @@ pub struct Output {
 impl Output {
     pub fn new(command: &str, data: Value) -> Self {
         Self {
+            exit_code: 0,
             schema_version: 1_u32,
             command: command.into(),
             data,
@@ -31,13 +34,14 @@ impl Output {
         backend: &Value,
     ) -> Self {
         Self {
+            exit_code: 0,
             schema_version: 1_u32,
             command: command.into(),
             data: Value::Array(items),
             meta: json!({"pages":pages,"next":next,"truncated":truncated,"backend":backend}),
         }
     }
-    pub fn write(&self, format: Format) -> Result<(), Error> {
+    pub fn write(&self, format: Format) -> Result<u8, Error> {
         let mut stdout = io::stdout().lock();
         match format {
             Format::Json => {
@@ -84,7 +88,7 @@ impl Output {
             }
         }
         stdout.flush()?;
-        Ok(())
+        Ok(self.exit_code)
     }
     pub fn schema() -> Self {
         use abyss_data_client::models::{

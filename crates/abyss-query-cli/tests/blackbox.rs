@@ -716,3 +716,51 @@ fn removed_commands_and_filter_are_rejected_without_a_profile() {
     assert!(schema["data"].get("session_timeline").is_none());
     assert!(schema["data"].get("session_trajectory").is_none());
 }
+
+#[test]
+fn trajectory_reports_first_response_call_with_profile_scoped_evidence() {
+    let preview = |entries: &[Value]| {
+        json!({"event_pk":ID, "completeness":"complete",
+        "entries_total": entries.len(), "chunks":[{"from":0_usize,"entries":entries}]})
+    };
+    let segment = json!({"session_pk":ID, "segment":"tip", "exchanges":[{
+        "id":"tip", "no_base_reason":"no_output", "request_pk":ID, "response_pk":ID,
+        "request":preview(&[json!({"role":"user"})]),
+        "response":preview(&[json!({"role":"assistant"}),json!({"role":"tool_call","name":"confirm"})])
+    }]});
+    let server = Server::start(vec![
+        Response::json(&segment),
+        Response::json(
+            &json!({"id":ID,"event_id":"root-request","session_pk":ID,"previous_response_id":null}),
+        ),
+    ]);
+    let cli = Harness::new();
+    cli.profile(&server.endpoint, "bearer");
+    let expected = cli.directory.path().join("expected.json");
+    std::fs::write(&expected, r#"["find","confirm"]"#).expect("write input");
+    let proc = cli.run(&[
+        "sessions",
+        "check-trajectory",
+        ID,
+        "--branch",
+        "tip",
+        "--expected",
+        expected.to_str().expect("path"),
+    ]);
+    assert_eq!(proc.status.code(), Some(11_i32), "mismatch exit code");
+    let output: Value = serde_json::from_slice(&proc.stdout).expect("structured result");
+    let data = &output["data"];
+    assert_eq!(data["actual"], "confirm", "first emitted tool name");
+    assert_eq!(data["entry_index"], 1_usize, "zero-based evidence index");
+    assert_eq!(data["step"], 1_usize, "one-based tool step");
+    assert_eq!(
+        data["evidence_url"],
+        format!("{}v1/agent-usage/events/{ID}", server.endpoint),
+        "profile prefix retained"
+    );
+    assert_eq!(
+        server.finish().len(),
+        2_usize,
+        "segment and root identity reads"
+    );
+}
