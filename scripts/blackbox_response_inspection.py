@@ -144,8 +144,13 @@ class Origin(socketserver.BaseRequestHandler):
                 self.request.sendall(
                     frame({"type": "response.output_text.delta", "delta": text})
                 )
+                terminal = (
+                    "response.done"
+                    if envelope.get("input", "").startswith("done-")
+                    else "response.completed"
+                )
                 self.request.sendall(
-                    frame({"type": "response.completed", "response": document(text)})
+                    frame({"type": terminal, "response": document(text)})
                 )
         elif head.split(b" ", 2)[1] in (
             b"/download",
@@ -197,6 +202,21 @@ def queued_plugin_disconnect(broker, endpoint, origin):
         opcode, data = websocket_read(client)
         assert opcode == 8 and b"inspection_unavailable" in data
     print("PASS queued create keeps its selected plugin through disconnect", flush=True)
+
+
+def compatible_completion(broker):
+    with broker.connect("plain.invalid:80") as client:
+        open_responses(client)
+        websocket_send(client, b'{"type":"response.create","input":"done-case-a"}')
+        assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
+        assert json.loads(websocket_read(client)[1])["type"] == "response.done"
+        websocket_send(client, b'{"type":"response.create","input":"done-case-b"}')
+        opcode, data = websocket_read(client)
+        assert opcode == 8 and REASON.encode() in data and DENIED.encode() not in data
+    print(
+        "PASS response.done completes both allowed and blocked turns on an open socket",
+        flush=True,
+    )
 
 
 def queued_auxiliary_message(broker, origin):
@@ -370,6 +390,11 @@ def exercise(broker, endpoint, origin):
             assert [entries["request"] for _, entries in seen[-2:]] == [
                 ["one"],
                 ["wait-for-detail"],
+            ]
+            compatible_completion(broker)
+            assert [entries["request"] for _, entries in seen[-2:]] == [
+                ["done-case-a"],
+                ["done-case-b"],
             ]
         finally:
             broker.close()

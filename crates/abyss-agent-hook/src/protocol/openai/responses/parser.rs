@@ -41,12 +41,12 @@ impl ProtocolParser for ResponsesParser {
         // A terminal snapshot can establish complete content before capture EOF.
         // Decode failures and discarded documents remain observation gaps.
         let complete_snapshot = values.last().is_some_and(|value| {
-            matches!(
-                value["type"].as_str(),
-                Some("response.completed" | "response.done")
-            ) && value
-                .pointer("/response/output")
-                .is_some_and(Value::is_array)
+            value["type"]
+                .as_str()
+                .is_some_and(super::is_completion_event)
+                && value
+                    .pointer("/response/output")
+                    .is_some_and(Value::is_array)
                 && value
                     .pointer("/response/status")
                     .is_none_or(|status| status == "completed")
