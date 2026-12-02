@@ -272,6 +272,15 @@ impl LocalRuntimePolicy {
         write_state_toml(self, path)
     }
 
+    /// Reads an explicitly selected policy, requiring the file to exist.
+    pub(crate) fn load_required(path: &Path) -> Result<Self, CliError> {
+        let contents =
+            fs::read_to_string(path).map_err(|e| CliError::filesystem("read policy", path, e))?;
+        let policy: Self = toml::from_str(&contents)?;
+        policy.validate_schema()?;
+        Ok(policy)
+    }
+
     fn validate_schema(&self) -> Result<(), CliError> {
         if self.schema_version == CONFIG_SCHEMA_VERSION {
             return Ok(());

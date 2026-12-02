@@ -1,0 +1,7 @@
+schema_version = 1
+
+[hooks.harness_usage.config.content]
+token_usage = true
+conversation_text = false
+tool_calls = false
+images = false

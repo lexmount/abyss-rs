@@ -7,6 +7,7 @@
 
 mod auth;
 mod broker;
+mod capture_fixture;
 mod claude_code;
 mod cli;
 mod cli_logging;

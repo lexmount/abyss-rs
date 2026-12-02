@@ -67,6 +67,7 @@ impl CliCommand {
                 println!("{}", env!("CARGO_PKG_VERSION"));
                 Ok(())
             }
+            ParsedCommand::TestCapture { cases } => crate::capture_fixture::run(&cases),
             ParsedCommand::Login(args) => AuthCommandRunner::login(&args),
             ParsedCommand::Logout(args) => AuthCommandRunner::logout(&args),
             ParsedCommand::Proxy { command } => ProxyCommandRunner::run(command, running.as_ref()),

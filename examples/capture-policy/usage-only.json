@@ -1,0 +1,19 @@
+{
+  "policy": "usage-only.toml",
+  "exchange": "exchange.json",
+  "expect": [
+    {
+      "/side": "request",
+      "/token_usage/input_tokens": 7,
+      "/conversation/entries/0/role": "user",
+      "/conversation/entries/0/text": ""
+    },
+    {
+      "/side": "response",
+      "/token_usage/output_tokens": 3,
+      "/conversation/entries/0/role": "tool_call",
+      "/conversation/entries/0/name": "read",
+      "/conversation/entries/0/text": ""
+    }
+  ]
+}

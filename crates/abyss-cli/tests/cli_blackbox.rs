@@ -994,3 +994,46 @@ fn write_startup_info(
     )
     .expect("startup identity should be written");
 }
+
+#[test]
+fn capture_fixtures_compare_both_policies_and_report_the_inverted_field() {
+    let root = unique_test_dir();
+    fs::create_dir_all(&root).unwrap();
+    let examples =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/capture-policy");
+    for file in fs::read_dir(examples).unwrap() {
+        let file = file.unwrap();
+        fs::copy(file.path(), root.join(file.file_name())).unwrap();
+    }
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_abyss"))
+            .env("ABYSS_HOME", root.join("state"))
+            .arg("test-capture")
+            .arg(root.join("allow-tools.json"))
+            .arg(root.join("usage-only.json"))
+            .output()
+            .unwrap()
+    };
+    let valid = run();
+    assert!(
+        valid.status.success(),
+        "{}",
+        String::from_utf8_lossy(&valid.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&valid.stdout)
+            .matches("PASS ")
+            .count(),
+        2
+    );
+    fs::copy(root.join("usage-only.toml"), root.join("allow-tools.toml")).unwrap();
+    let inverted = run();
+    assert_eq!(inverted.status.code(), Some(1_i32));
+    assert!(String::from_utf8_lossy(&inverted.stderr).contains(r#"allow-tools.json event[1]/conversation/entries/0/text: expected "{\"file\":\"sample\"}", got """#));
+    assert!(String::from_utf8_lossy(&inverted.stdout).contains("usage-only.json"));
+    fs::remove_file(root.join("allow-tools.toml")).unwrap();
+    let missing = run();
+    assert_eq!(missing.status.code(), Some(1_i32));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("allow-tools.toml"));
+    fs::remove_dir_all(root).unwrap();
+}

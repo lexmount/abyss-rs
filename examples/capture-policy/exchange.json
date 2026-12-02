@@ -1,0 +1,24 @@
+{
+  "process": "claude",
+  "uri": "/v1/messages",
+  "request": {
+    "headers": [
+      ["host", "api.anthropic.com"],
+      ["content-type", "application/json"],
+      ["x-claude-code-session-id", "synthetic-session"]
+    ],
+    "body": {
+      "model": "fixture-model",
+      "messages": [{"role": "user", "content": "Read the sample."}]
+    }
+  },
+  "response": {
+    "headers": [["content-type", "application/json"]],
+    "body": {
+      "id": "msg_fixture",
+      "model": "fixture-model",
+      "content": [{"type": "tool_use", "id": "tool_fixture", "name": "read", "input": {"file":"sample"}}],
+      "usage": {"input_tokens": 7, "output_tokens": 3}
+    }
+  }
+}

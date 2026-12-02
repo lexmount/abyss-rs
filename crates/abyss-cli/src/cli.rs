@@ -18,6 +18,12 @@ pub struct Cli {
 pub enum Command {
     /// Print the installed Abyss CLI version.
     Version,
+    /// Check normalized event fields against local synthetic HTTP cases.
+    TestCapture {
+        /// JSON case files, evaluated independently in argument order.
+        #[arg(required = true, value_name = "CASE", value_hint = ValueHint::FilePath)]
+        cases: Vec<PathBuf>,
+    },
     /// Sign this endpoint user in through the browser-based terminal flow.
     Login(LoginArgs),
     /// Revoke the endpoint credential and sign out.

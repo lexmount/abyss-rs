@@ -84,6 +84,9 @@ pub enum CliError {
         /// Captured standard error.
         stderr: String,
     },
+    /// One or more offline capture cases failed.
+    #[error("capture fixture verification failed")]
+    CaptureFixturesFailed,
     /// A required local setting is missing or invalid.
     #[error("invalid CLI configuration: {0}")]
     InvalidConfiguration(String),
