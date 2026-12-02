@@ -389,7 +389,7 @@ plugin example and the deferred explicit CONNECT behavior.
 
 ## SOCKS5 next hop
 
-`proxy.upstream.protocol = "socks5"` selects TCP CONNECT through a
+`upstream.protocol = "socks5"` selects TCP CONNECT through a
 `socks5://host:port` endpoint. The broker resolves the proxy host only; target
 domains are resolved by SOCKS5. The existing timeout and absolute credentials
 file settings apply, while `ca_file` is HTTPS-only. See the

@@ -234,7 +234,7 @@ mod tests {
         let root = test_root("transparent");
         let paths = CliPaths::at(root.clone());
         fs::create_dir_all(&root).expect("test state root should create");
-        let contents = b"schema_version = 1\n[proxy]\nmode = \"windows_wfp\"\n";
+        let contents = b"schema_version = 2\n[[proxy]]\nmode = \"windows_wfp\"\n";
         fs::write(paths.config_file(), contents).expect("test config should write");
 
         let error = ensure_config(&paths).expect_err("the CLI needs an explicit ingress");

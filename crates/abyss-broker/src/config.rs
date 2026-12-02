@@ -18,7 +18,7 @@ use crate::{
     platform::PlatformAdapter,
 };
 
-const BROKER_CONFIG_SCHEMA_VERSION: u32 = 1;
+const BROKER_CONFIG_SCHEMA_VERSION: u32 = 2;
 const DEFAULT_EXPLICIT_PROXY_ENDPOINT: &str = "127.0.0.1:0";
 const BROKER_CONFIG_FILE_NAME: &str = "broker-config.toml";
 #[cfg(target_os = "windows")]
@@ -38,7 +38,10 @@ pub struct BrokerConfig {
     pub ca: CaConfig,
     /// Proxy mode and endpoint settings.
     #[serde(default)]
-    pub proxy: ProxyConfig,
+    pub proxy: IngressList,
+    /// Initial upstream route shared by every listener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
 }
 
 /// Developer diagnostics configuration.
@@ -83,19 +86,15 @@ pub struct CaConfig {
     pub path: Option<PathBuf>,
 }
 
-/// Static proxy settings.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProxyConfig {
-    /// Primary endpoint for the legacy single-listener status fields.
-    #[serde(flatten)]
-    pub primary: IngressConfig,
-    /// Other listeners bound and stopped together with the primary endpoint.
-    #[serde(default, skip_serializing_if = "<[IngressConfig]>::is_empty")]
-    pub additional_ingresses: Box<[IngressConfig]>,
-    /// Initial HTTP CONNECT next hop for supported ingress modes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
+/// Ordered listeners. Omitting the list selects the artifact's default listener.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct IngressList(Box<[IngressConfig]>);
+
+impl Default for IngressList {
+    fn default() -> Self {
+        Self(Box::new([IngressConfig::default()]))
+    }
 }
 
 /// Settings for one ingress in the broker's startup plan.
@@ -103,8 +102,7 @@ pub struct ProxyConfig {
 #[serde(deny_unknown_fields)]
 pub struct IngressConfig {
     /// Selected proxy ingress implementation.
-    #[serde(default)]
-    pub mode: Option<ProxyIngressMode>,
+    pub mode: ProxyIngressMode,
     /// Optional IPv4 or IPv6 endpoint for explicit-proxy ingress.
     #[serde(default)]
     pub listen_addr: Option<SocketAddr>,
@@ -172,7 +170,9 @@ struct BrokerConfigFile {
     #[serde(default)]
     ca: CaConfig,
     #[serde(default)]
-    proxy: ProxyConfig,
+    proxy: IngressList,
+    #[serde(default)]
+    upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
 }
 
 impl Default for DevtoolsConfig {
@@ -286,6 +286,7 @@ impl BrokerConfig {
             devtools: config.devtools,
             ca: config.ca,
             proxy: config.proxy,
+            upstream: config.upstream,
         };
         config.validate()?;
         config.resolve_relative_paths(path.parent().unwrap_or_else(|| Path::new(".")));
@@ -322,34 +323,6 @@ impl BrokerConfig {
                 message: "devtools.log_location must not be empty".to_owned(),
             });
         }
-        self.proxy.validate_shape()?;
-        Ok(())
-    }
-
-    fn resolve_relative_paths(&mut self, base: &Path) {
-        resolve_relative_path(&mut self.ca.path, base);
-        resolve_relative_path(&mut self.devtools.log_location, base);
-        std::iter::once(&mut self.proxy.primary)
-            .chain(self.proxy.additional_ingresses.iter_mut())
-            .for_each(|ingress| resolve_relative_path(&mut ingress.socket_path, base));
-    }
-}
-
-impl ProxyConfig {
-    /// Resolves all endpoints before the broker acquires any resources.
-    pub fn plan(&self) -> Result<ProxyPlan, BrokerConfigError> {
-        self.validate_shape()?;
-        Ok(ProxyPlan {
-            primary: self.primary.plan()?,
-            additional: self
-                .additional_ingresses
-                .iter()
-                .map(IngressConfig::plan)
-                .collect::<Result<_, _>>()?,
-        })
-    }
-
-    fn validate_shape(&self) -> Result<(), BrokerConfigError> {
         if let Some(upstream) = &self.upstream {
             upstream
                 .validate()
@@ -357,27 +330,58 @@ impl ProxyConfig {
                     message: error.to_string(),
                 })?;
         }
-        self.primary.validate_shape()?;
-        for (index, ingress) in self.additional_ingresses.iter().enumerate() {
-            let mode = ingress.mode.ok_or_else(|| BrokerConfigError::Invalid {
-                message: "additional proxy ingresses must specify a mode".to_owned(),
-            })?;
-            if self.primary.mode.unwrap_or_default() == mode
-                || self.additional_ingresses[..index]
-                    .iter()
-                    .any(|earlier| earlier.mode == ingress.mode)
-            {
+        self.proxy.validate_shape()
+    }
+
+    fn resolve_relative_paths(&mut self, base: &Path) {
+        resolve_relative_path(&mut self.ca.path, base);
+        resolve_relative_path(&mut self.devtools.log_location, base);
+        for ingress in &mut self.proxy.0 {
+            resolve_relative_path(&mut ingress.socket_path, base);
+        }
+    }
+}
+
+impl IngressList {
+    /// Resolves all endpoints before the broker acquires any resources.
+    pub fn plan(&self) -> Result<ProxyPlan, BrokerConfigError> {
+        self.validate_shape()?;
+        let (first, rest) = self.0.split_first().ok_or_else(Self::empty_list)?;
+        Ok(ProxyPlan {
+            primary: first.plan()?,
+            additional: rest
+                .iter()
+                .map(IngressConfig::plan)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    fn empty_list() -> BrokerConfigError {
+        BrokerConfigError::Invalid {
+            message: "proxy must contain at least one listener".to_owned(),
+        }
+    }
+
+    fn validate_shape(&self) -> Result<(), BrokerConfigError> {
+        if self.0.is_empty() {
+            return Err(Self::empty_list());
+        }
+        for (index, ingress) in self.0.iter().enumerate() {
+            let mode = ingress.mode;
+            if self.0[..index].iter().any(|earlier| earlier.mode == mode) {
                 return Err(BrokerConfigError::Invalid {
                     message: format!("duplicate proxy ingress mode {}", mode.name()),
                 });
             }
-            if matches!(
-                mode,
-                ProxyIngressMode::MacosNetworkExtension | ProxyIngressMode::WindowsWfp
-            ) {
+            if index != 0
+                && matches!(
+                    mode,
+                    ProxyIngressMode::MacosNetworkExtension | ProxyIngressMode::WindowsWfp
+                )
+            {
                 return Err(BrokerConfigError::Invalid {
                     message: format!(
-                        "configure {} as the primary [proxy] ingress so the desktop adapter can find its endpoint",
+                        "configure {} as the first proxy listener so the desktop adapter can find its endpoint",
                         mode.name()
                     ),
                 });
@@ -390,7 +394,7 @@ impl ProxyConfig {
 
 impl IngressConfig {
     fn plan(&self) -> Result<IngressPlan, BrokerConfigError> {
-        match self.mode.unwrap_or_default() {
+        match self.mode {
             ProxyIngressMode::Explicit => {
                 let address = self.listen_addr.unwrap_or_else(|| {
                     DEFAULT_EXPLICIT_PROXY_ENDPOINT
@@ -469,15 +473,14 @@ impl IngressConfig {
         BrokerConfigError::Invalid {
             message: format!(
                 "proxy mode `{}` is unavailable in the {} broker artifact",
-                self.mode.unwrap_or_default().name(),
+                self.mode.name(),
                 std::env::consts::OS
             ),
         }
     }
 
     fn validate_shape(&self) -> Result<(), BrokerConfigError> {
-        if self.mode.unwrap_or_default() != ProxyIngressMode::LinuxTun && self.device_name.is_some()
-        {
+        if self.mode != ProxyIngressMode::LinuxTun && self.device_name.is_some() {
             return Err(BrokerConfigError::Invalid {
                 message: "proxy.device_name requires mode=linux_tun".to_owned(),
             });
@@ -491,7 +494,7 @@ impl IngressConfig {
                 message: "proxy.socket_path must not be empty".to_owned(),
             });
         }
-        match self.mode.unwrap_or_default() {
+        match self.mode {
             ProxyIngressMode::MacosTun => {
                 if self.listen_addr.is_some() || self.socket_path.is_some() {
                     return Err(BrokerConfigError::Invalid {
@@ -599,7 +602,7 @@ mod tests {
         let ca_path_literal =
             toml::Value::String(ca_path.to_string_lossy().into_owned()).to_string();
         let contents = format!(
-            r#"schema_version = 1
+            r#"schema_version = 2
 
 [devtools]
 log_level = "debug"
@@ -609,7 +612,7 @@ log_location = "/tmp/abyss-logs"
 [ca]
 path = {ca_path_literal}
 
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "127.0.0.1:28999"
 "#
@@ -621,13 +624,13 @@ listen_addr = "127.0.0.1:28999"
         assert_eq!(config.devtools.log_level, LogLevel::Debug);
         assert!(config.devtools.performance_trace);
         assert_eq!(config.ca.path, Some(ca_path));
-        assert_eq!(config.proxy.primary.mode, Some(ProxyIngressMode::Explicit));
+        assert_eq!(config.proxy.0[0].mode, ProxyIngressMode::Explicit);
     }
 
     #[tokio::test]
     async fn relative_paths_resolve_from_the_startup_file_directory() {
         let config = load_temp_config(
-            r#"schema_version = 1
+            r#"schema_version = 2
 
 [devtools]
 log_location = "logs"
@@ -635,7 +638,7 @@ log_location = "logs"
 [ca]
 path = "ca"
 
-[proxy]
+[[proxy]]
 mode = "macos_network_extension"
 socket_path = "run/flow.sock"
 "#,
@@ -649,7 +652,7 @@ socket_path = "run/flow.sock"
         );
         assert_eq!(config.ca.path, Some(std::env::temp_dir().join("ca")));
         assert_eq!(
-            config.proxy.primary.socket_path,
+            config.proxy.0[0].socket_path,
             Some(std::env::temp_dir().join("run/flow.sock"))
         );
     }
@@ -657,7 +660,7 @@ socket_path = "run/flow.sock"
     #[tokio::test]
     async fn startup_file_rejects_rest_managed_policy_sections() {
         for section in ["mitm", "hooks"] {
-            let contents = format!("schema_version = 1\n[{section}]\n");
+            let contents = format!("schema_version = 2\n[{section}]\n");
             let error = load_temp_config(&contents)
                 .await
                 .expect_err("REST policy must not load from startup config");
@@ -667,7 +670,7 @@ socket_path = "run/flow.sock"
 
     #[tokio::test]
     async fn retired_ingress_section_is_rejected() {
-        let error = load_temp_config("schema_version = 1\n[ingress]\nmode = \"explicit\"\n")
+        let error = load_temp_config("schema_version = 2\n[ingress]\nmode = \"explicit\"\n")
             .await
             .expect_err("the retired ingress section must not remain a config alias");
 
@@ -705,7 +708,7 @@ socket_path = "run/flow.sock"
             .expect("retired config should write");
         tokio::fs::write(
             root.join(BROKER_CONFIG_FILE_NAME),
-            b"schema_version = 1\n[devtools]\nlog_level = \"warn\"\n[proxy]\nmode = \"explicit\"\n",
+            b"schema_version = 2\n[devtools]\nlog_level = \"warn\"\n[[proxy]]\nmode = \"explicit\"\n",
         )
         .await
         .expect("default config should write");
@@ -767,7 +770,7 @@ socket_path = "run/flow.sock"
     #[tokio::test]
     async fn retired_audit_destination_is_rejected() {
         let error = load_temp_config(
-            "schema_version = 1\n[audit]\nurl = \"https://example.test/events\"\n",
+            "schema_version = 2\n[audit]\nurl = \"https://example.test/events\"\n",
         )
         .await
         .expect_err("the broker must not accept a delivery destination");
@@ -777,7 +780,7 @@ socket_path = "run/flow.sock"
     #[tokio::test]
     async fn adapter_fields_are_rejected_by_the_broker() {
         let error = load_temp_config(
-            "schema_version = 1\ndefault_action = \"pass\"\nrules = []\n[proxy]\nmode = \"explicit\"\n",
+            "schema_version = 2\ndefault_action = \"pass\"\nrules = []\n[[proxy]]\nmode = \"explicit\"\n",
         )
         .await
         .expect_err("adapter fields must not enter broker config");
@@ -788,7 +791,7 @@ socket_path = "run/flow.sock"
     #[tokio::test]
     async fn retired_wrapper_redirect_field_is_rejected() {
         let error = load_temp_config(
-            "schema_version = 1\ncore_redirect_endpoint = \"127.0.0.1:19090\"\n[proxy]\nmode = \"windows_wfp\"\n",
+            "schema_version = 2\ncore_redirect_endpoint = \"127.0.0.1:19090\"\n[[proxy]]\nmode = \"windows_wfp\"\n",
         )
         .await
         .expect_err("retired wrapper redirect field must be rejected");
@@ -799,7 +802,7 @@ socket_path = "run/flow.sock"
     #[tokio::test]
     async fn unknown_top_level_field_is_rejected() {
         let error = load_temp_config(
-            "schema_version = 1\n[audti]\nurl = \"https://audit.example.test/v1/events\"\n[proxy]\nmode = \"explicit\"\n",
+            "schema_version = 2\n[audti]\nurl = \"https://audit.example.test/v1/events\"\n[[proxy]]\nmode = \"explicit\"\n",
         )
         .await
         .expect_err("misspelled startup fields must not silently use defaults");
@@ -809,13 +812,10 @@ socket_path = "run/flow.sock"
 
     #[test]
     fn explicit_mode_uses_an_ephemeral_loopback_listener_when_omitted() {
-        let config = super::ProxyConfig {
-            primary: super::IngressConfig {
-                mode: Some(ProxyIngressMode::Explicit),
-                ..super::IngressConfig::default()
-            },
-            ..super::ProxyConfig::default()
-        };
+        let config = super::IngressList(Box::new([super::IngressConfig {
+            mode: ProxyIngressMode::Explicit,
+            ..super::IngressConfig::default()
+        }]));
 
         let plan = config
             .plan()
@@ -825,7 +825,22 @@ socket_path = "run/flow.sock"
     }
 
     #[tokio::test]
-    async fn additional_ingresses_validate_scope_mode_and_endpoint() {
+    async fn proxy_list_rejects_empty_and_legacy_configurations() {
+        for contents in [
+            "schema_version = 2\nproxy = []\n",
+            "schema_version = 2\n[proxy]\nmode = 'explicit'\n",
+            "schema_version = 1\n[[proxy]]\nmode = 'explicit'\n",
+            "schema_version = 2\n[[proxy]]\n",
+        ] {
+            assert!(load_temp_config(contents).await.is_err(), "{contents}");
+        }
+        let config = load_temp_config("schema_version = 2\n").await.unwrap();
+        assert_eq!(config.proxy.0.len(), 1);
+        assert_eq!(config.proxy.0[0].mode, ProxyIngressMode::platform_default());
+    }
+
+    #[tokio::test]
+    async fn listener_entries_validate_mode_order_and_endpoint() {
         for extra in [
             "",
             "mode = 'explicit'",
@@ -834,19 +849,18 @@ socket_path = "run/flow.sock"
             "mode = 'windows_wfp'",
             "mode = 'macos_network_extension'\nsocket_path = ''",
             "mode = 'macos_network_extension'\nsockt_path = 'ignored'",
-            "mode = 'macos_network_extension'\n[[proxy.additional_ingresses]]\nmode = 'macos_network_extension'",
+            "mode = 'macos_network_extension'\n[[proxy]]\nmode = 'macos_network_extension'",
         ] {
-            let config = format!(
-                "schema_version = 1\n[proxy]\nmode = 'explicit'\n[[proxy.additional_ingresses]]\n{extra}\n"
-            );
+            let config =
+                format!("schema_version = 2\n[[proxy]]\nmode = 'explicit'\n[[proxy]]\n{extra}\n");
             assert!(load_temp_config(&config).await.is_err(), "{extra}");
         }
 
         let config = load_temp_config(
-            "schema_version = 1\n[proxy]\nmode = 'macos_network_extension'\nsocket_path = 'primary.sock'\n[[proxy.additional_ingresses]]\nmode = 'explicit'\n",
+            "schema_version = 2\n[[proxy]]\nmode = 'macos_network_extension'\nsocket_path = 'primary.sock'\n[[proxy]]\nmode = 'explicit'\n",
         ).await.unwrap();
         assert_eq!(
-            config.proxy.primary.socket_path.as_ref().unwrap(),
+            config.proxy.0[0].socket_path.as_ref().unwrap(),
             &std::env::temp_dir().join("primary.sock")
         );
         assert_eq!(config.proxy.plan().is_ok(), cfg!(target_os = "macos"));
@@ -866,7 +880,7 @@ socket_path = "run/flow.sock"
         ] {
             assert!(
                 load_temp_config(&format!(
-                    "schema_version = 1\n[proxy]\nmode = 'linux_tun'\n{fields}\n"
+                    "schema_version = 2\n[[proxy]]\nmode = 'linux_tun'\n{fields}\n"
                 ))
                 .await
                 .is_err(),
@@ -875,7 +889,7 @@ socket_path = "run/flow.sock"
         }
         assert!(
             load_temp_config(
-                "schema_version = 1\n[proxy]\nmode = 'explicit'\ndevice_name = 'abyss0'\n"
+                "schema_version = 2\n[[proxy]]\nmode = 'explicit'\ndevice_name = 'abyss0'\n"
             )
             .await
             .is_err(),
@@ -890,13 +904,13 @@ socket_path = "run/flow.sock"
             "listen_addr = '127.0.0.1:0'",
             "socket_path = 'bridge'",
         ] {
-            let config = format!("schema_version = 1\n[proxy]\nmode = 'macos_tun'\n{field}\n");
+            let config = format!("schema_version = 2\n[[proxy]]\nmode = 'macos_tun'\n{field}\n");
             assert!(
                 load_temp_config(&config).await.is_err(),
                 "unexpected endpoint: {field}"
             );
         }
-        let config = load_temp_config("schema_version = 1\n[proxy]\nmode = 'macos_tun'\n")
+        let config = load_temp_config("schema_version = 2\n[[proxy]]\nmode = 'macos_tun'\n")
             .await
             .expect("macOS TUN config should parse");
         let plan = config.proxy.plan();
@@ -924,7 +938,7 @@ socket_path = "run/flow.sock"
     #[tokio::test]
     async fn tun_plan_preserves_the_device_name_and_has_no_tcp_listener() {
         let config = load_temp_config(
-            "schema_version = 1\n[proxy]\nmode = 'linux_tun'\ndevice_name = 'abyss0'\n",
+            "schema_version = 2\n[[proxy]]\nmode = 'linux_tun'\ndevice_name = 'abyss0'\n",
         )
         .await
         .expect("valid TUN configuration");
@@ -952,7 +966,7 @@ socket_path = "run/flow.sock"
             "[2001:db8::1]:8080",
         ] {
             let config = load_temp_config(&format!(
-                "schema_version = 1\n[proxy]\nmode = \"explicit\"\nlisten_addr = \"{address}\"\n"
+                "schema_version = 2\n[[proxy]]\nmode = \"explicit\"\nlisten_addr = \"{address}\"\n"
             ))
             .await
             .expect("valid socket address should load");
@@ -972,7 +986,7 @@ socket_path = "run/flow.sock"
             "::1:8080",
         ] {
             assert!(load_temp_config(&format!(
-                "schema_version = 1\n[proxy]\nmode = \"explicit\"\nlisten_addr = \"{address}\"\n"
+                "schema_version = 2\n[[proxy]]\nmode = \"explicit\"\nlisten_addr = \"{address}\"\n"
             )).await.is_err(), "invalid socket address must be rejected: {address}");
         }
     }
@@ -980,13 +994,10 @@ socket_path = "run/flow.sock"
     #[cfg(target_os = "windows")]
     #[test]
     fn windows_wfp_mode_uses_an_ephemeral_builtin_listener_when_omitted() {
-        let config = super::ProxyConfig {
-            primary: super::IngressConfig {
-                mode: Some(ProxyIngressMode::WindowsWfp),
-                ..super::IngressConfig::default()
-            },
-            ..super::ProxyConfig::default()
-        };
+        let config = super::IngressList(Box::new([super::IngressConfig {
+            mode: ProxyIngressMode::WindowsWfp,
+            ..super::IngressConfig::default()
+        }]));
 
         let plan = config
             .plan()
@@ -998,20 +1009,20 @@ socket_path = "run/flow.sock"
     #[tokio::test]
     async fn upstream_config_validates_protocol_and_explicit_mode() {
         let config = load_temp_config(
-            "schema_version = 1\n[proxy]\nmode = \"explicit\"\n[proxy.upstream]\nprotocol = \"http_connect\"\nendpoint = \"http://proxy.example:3128\"\n",
+            "schema_version = 2\n[[proxy]]\nmode = \"explicit\"\n[upstream]\nprotocol = \"http_connect\"\nendpoint = \"http://proxy.example:3128\"\n",
         ).await.expect("valid upstream config");
-        let upstream = config.proxy.upstream.as_ref().expect("upstream retained");
+        let upstream = config.upstream.as_ref().expect("upstream retained");
         assert_eq!(upstream.connect_timeout_ms, 10_000, "default timeout");
         config.proxy.plan().expect("explicit proxy plan");
         for mode in ["windows_wfp", "macos_network_extension"] {
             let contents = format!(
-                "schema_version = 1\n[proxy]\nmode = {mode:?}\n[proxy.upstream]\nprotocol = \"http_connect\"\nendpoint = \"http://proxy.example:3128\"\n"
+                "schema_version = 2\n[[proxy]]\nmode = {mode:?}\n[upstream]\nprotocol = \"http_connect\"\nendpoint = \"http://proxy.example:3128\"\n"
             );
             let config = load_temp_config(&contents)
                 .await
                 .expect("transparent upstream configuration is supported");
             assert!(
-                config.proxy.upstream.is_some(),
+                config.upstream.is_some(),
                 "transparent route retains its next hop"
             );
         }
@@ -1021,7 +1032,7 @@ socket_path = "run/flow.sock"
             "http://proxy.example:0",
         ] {
             let contents = format!(
-                "schema_version = 1\n[proxy]\nmode = \"explicit\"\n[proxy.upstream]\nprotocol = \"http_connect\"\nendpoint = {endpoint:?}\n"
+                "schema_version = 2\n[[proxy]]\nmode = \"explicit\"\n[upstream]\nprotocol = \"http_connect\"\nendpoint = {endpoint:?}\n"
             );
             let error = load_temp_config(&contents)
                 .await

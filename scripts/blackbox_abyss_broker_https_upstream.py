@@ -234,10 +234,10 @@ def run_checks(broker, proxy):
 
     # Also load HTTPS + authentication directly from startup TOML.
     config_path = broker.directory / "broker-config.toml"
-    startup = config_path.read_text().split("[proxy.upstream]")[0]
+    startup = config_path.read_text().split("[upstream]")[0]
     config_path.write_text(
         startup
-        + "[proxy.upstream]\n"
+        + "[upstream]\n"
         + "\n".join(
             f"{key} = {json.dumps(value)}"
             for key, value in configured["upstream"].items()

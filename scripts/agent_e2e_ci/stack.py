@@ -414,7 +414,7 @@ class TestStack:
         )
 
     def _write_broker_config(self) -> None:
-        broker_config = f"""schema_version = 1
+        broker_config = f"""schema_version = 2
 
 [devtools]
 log_level = "info"
@@ -424,7 +424,7 @@ log_location = {json.dumps(str(self.config.runtime_root / "logs" / "broker"))}
 [ca]
 path = {json.dumps(str(self.ca_directory))}
 
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "127.0.0.1:{self.proxy_port}"
 """

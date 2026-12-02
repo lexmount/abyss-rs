@@ -1,16 +1,30 @@
 # Broker ingress lifecycle
 
-An endpoint may receive traffic from an explicit client while its platform
-adapter is active. The static configuration keeps the primary listener in
-`[proxy]`. Each optional `[[proxy.additional_ingresses]]` table adds a distinct
-supported ingress mode. Endpoint options apply to their own listener. The
-upstream route and broker policies belong to the whole process.
+Startup configuration version 2 stores the listeners in the ordered `proxy`
+array. Each `[[proxy]]` table configures one distinct mode. For example:
 
-Use `[proxy]` for the macOS Network Extension or Windows WFP listener. Desktop
-adapters discover their native endpoint through the singular status fields.
-The broker rejects either adapter in an additional slot before binding. The
-CLI finds its `explicit_http` listener by source, including when it is an
-additional ingress. Its `--port` option updates only that listener.
+```toml
+schema_version = 2
+
+[[proxy]]
+mode = "macos_network_extension"
+
+[[proxy]]
+mode = "explicit"
+listen_addr = "127.0.0.1:0"
+```
+
+To migrate a v1 file, set `schema_version = 2`, change the old `[proxy]` and
+each `[[proxy.additional_ingresses]]` header to `[[proxy]]`, and move
+`[proxy.upstream]` to the top-level `[upstream]` table. Specify a mode in each
+entry. An omitted list uses the platform default. An explicitly empty list
+fails validation. Distributions must update the startup file together with the
+broker binary. Runtime policy files continue to use schema version 1.
+
+Place the macOS Network Extension or Windows WFP listener first. Desktop
+adapters read the first listener through the singular status fields. The CLI
+finds its `explicit_http` listener by source. Its `--port` option updates only
+that listener. All listeners share the upstream route and broker policies.
 
 The broker resolves and validates the complete plan before binding. A single
 worker owns the bound listeners, selects ready accepts fairly and shares one
@@ -20,7 +34,7 @@ bindings. Fatal worker exit follows the existing supervision path for the
 entire run.
 
 The status API lists all bound endpoints in configuration order. The legacy
-mode and endpoint fields describe the primary listener so existing consumers
+mode and endpoint fields describe the first listener so existing consumers
 keep their single-listener interpretation. Source-specific clients can select
 an entry by source. The default configuration selects the same listener as
 before.

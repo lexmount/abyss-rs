@@ -29,7 +29,7 @@ impl OpenCodeScenario {
         let mut broker = BrokerProcess::spawn_with_options(
             api_addr,
             Some(&startup_path),
-            json!({"mode": "explicit", "listen_addr": loopback_ephemeral_addr()}),
+            &[json!({"mode": "explicit", "listen_addr": loopback_ephemeral_addr()})],
         );
         let startup = broker.wait_for_startup_info(&startup_path);
         let proxy_addr = broker.wait_for_running().listen_addr.unwrap();

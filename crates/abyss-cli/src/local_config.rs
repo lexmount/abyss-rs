@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{error::CliError, filesystem};
 
-const CONFIG_SCHEMA_VERSION: u32 = 1;
+const BROKER_CONFIG_SCHEMA_VERSION: u32 = 2;
+const RUNTIME_POLICY_SCHEMA_VERSION: u32 = 1;
 const PACKAGED_BROKER_CONFIG: &str = include_str!("../defaults/broker-config.toml");
 const PACKAGED_RUNTIME_POLICY: &str = include_str!("../defaults/runtime-policy.toml");
 
@@ -33,8 +34,11 @@ pub struct LocalConfig {
     #[serde(default)]
     pub ca: LocalCaConfig,
     /// Explicit proxy settings consumed by the broker.
-    #[serde(default)]
-    pub proxy: LocalProxyConfig,
+    #[serde(default = "default_proxy_list")]
+    pub proxy: Vec<LocalIngressConfig>,
+    /// Initial upstream route shared by every listener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
 }
 
 /// Supported broker log filters.
@@ -103,12 +107,11 @@ pub enum LocalProxyMode {
     MacosTun,
 }
 
-/// Settings for one configured ingress, shared by primary and additional entries.
+/// Settings for one entry of the ordered listener list.
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalIngressConfig {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    mode: Option<LocalProxyMode>,
+    mode: LocalProxyMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     listen_addr: Option<SocketAddr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,38 +120,20 @@ pub struct LocalIngressConfig {
     device_name: Option<String>,
 }
 
-/// Static listeners and their shared upstream.
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct LocalProxyConfig {
-    #[serde(flatten)]
-    primary: LocalIngressConfig,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    additional_ingresses: Vec<LocalIngressConfig>,
-    /// Optional next hop, preserved when the CLI rewrites settings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
-}
-
-impl LocalProxyConfig {
-    fn explicit_index(&self) -> Result<usize, CliError> {
-        // An omitted primary mode selects the broker's platform default.
-        let implicit_explicit =
-            self.primary.mode.is_none() && !cfg!(any(target_os = "macos", target_os = "windows"));
-        std::iter::once(&self.primary)
-            .chain(&self.additional_ingresses)
-            .enumerate()
-            .find_map(|(index, ingress)| {
-                (matches!(ingress.mode, Some(LocalProxyMode::Explicit))
-                    || (index == 0 && implicit_explicit))
-                    .then_some(index)
-            })
-            .ok_or_else(|| {
-                CliError::InvalidConfiguration(
-                    "the Abyss CLI requires an explicit proxy ingress".to_owned(),
-                )
-            })
-    }
+fn default_proxy_list() -> Vec<LocalIngressConfig> {
+    // Match the broker when reading a file with no proxy section. Newly seeded
+    // CLI files explicitly specify their HTTP listener in the packaged config.
+    let mode = if cfg!(target_os = "macos") {
+        LocalProxyMode::MacosNetworkExtension
+    } else if cfg!(target_os = "windows") {
+        LocalProxyMode::WindowsWfp
+    } else {
+        LocalProxyMode::Explicit
+    };
+    vec![LocalIngressConfig {
+        mode,
+        ..LocalIngressConfig::default()
+    }]
 }
 
 /// Dynamic broker policy persisted separately from startup settings.
@@ -187,16 +172,11 @@ impl Default for LocalMitmConfig {
 impl Default for LocalConfig {
     fn default() -> Self {
         Self {
-            schema_version: CONFIG_SCHEMA_VERSION,
+            schema_version: BROKER_CONFIG_SCHEMA_VERSION,
             devtools: LocalDevtoolsConfig::default(),
             ca: LocalCaConfig::default(),
-            proxy: LocalProxyConfig {
-                primary: LocalIngressConfig {
-                    mode: Some(LocalProxyMode::Explicit),
-                    ..LocalIngressConfig::default()
-                },
-                ..LocalProxyConfig::default()
-            },
+            proxy: vec![LocalIngressConfig::default()],
+            upstream: None,
         }
     }
 }
@@ -238,11 +218,8 @@ impl LocalConfig {
         &mut self,
         requested_port: u16,
     ) -> Result<bool, CliError> {
-        let index = self.proxy.explicit_index()?;
-        let ingress = std::iter::once(&mut self.proxy.primary)
-            .chain(&mut self.proxy.additional_ingresses)
-            .nth(index)
-            .expect("index belongs to the same listener configuration");
+        let index = self.explicit_index()?;
+        let ingress = &mut self.proxy[index];
         let mut desired = ingress
             .listen_addr
             .unwrap_or_else(|| loopback_proxy_listen_addr(requested_port));
@@ -256,7 +233,26 @@ impl LocalConfig {
 
     /// Requires an explicit listener before the CLI starts its broker.
     pub(crate) fn require_explicit_ingress(&self) -> Result<(), CliError> {
-        self.proxy.explicit_index().map(|_| ())
+        self.explicit_index().map(|_| ())
+    }
+
+    fn explicit_index(&self) -> Result<usize, CliError> {
+        let mut matches = self
+            .proxy
+            .iter()
+            .enumerate()
+            .filter(|(_, ingress)| matches!(ingress.mode, LocalProxyMode::Explicit));
+        let (index, _) = matches.next().ok_or_else(|| {
+            CliError::InvalidConfiguration(
+                "the Abyss CLI requires an explicit proxy ingress".to_owned(),
+            )
+        })?;
+        if matches.next().is_some() {
+            return Err(CliError::InvalidConfiguration(
+                "duplicate proxy ingress mode explicit".to_owned(),
+            ));
+        }
+        Ok(index)
     }
 
     /// Writes the static configuration atomically using the platform file policy.
@@ -266,7 +262,7 @@ impl LocalConfig {
     }
 
     fn validate_upstream(&self) -> Result<(), CliError> {
-        if let Some(upstream) = &self.proxy.upstream {
+        if let Some(upstream) = &self.upstream {
             upstream
                 .validate()
                 .map_err(|error| CliError::InvalidConfiguration(error.to_string()))?;
@@ -276,11 +272,11 @@ impl LocalConfig {
     }
 
     fn validate_schema(&self, label: &str) -> Result<(), CliError> {
-        if self.schema_version == CONFIG_SCHEMA_VERSION {
+        if self.schema_version == BROKER_CONFIG_SCHEMA_VERSION {
             return Ok(());
         }
         Err(CliError::InvalidConfiguration(format!(
-            "unsupported {label} schema_version {}; expected {CONFIG_SCHEMA_VERSION}",
+            "unsupported {label} schema_version {}; expected {BROKER_CONFIG_SCHEMA_VERSION}",
             self.schema_version
         )))
     }
@@ -300,11 +296,11 @@ impl LocalRuntimePolicy {
     }
 
     fn validate_schema(&self) -> Result<(), CliError> {
-        if self.schema_version == CONFIG_SCHEMA_VERSION {
+        if self.schema_version == RUNTIME_POLICY_SCHEMA_VERSION {
             return Ok(());
         }
         Err(CliError::InvalidConfiguration(format!(
-            "unsupported runtime policy schema_version {}; expected {CONFIG_SCHEMA_VERSION}",
+            "unsupported runtime policy schema_version {}; expected {RUNTIME_POLICY_SCHEMA_VERSION}",
             self.schema_version
         )))
     }
@@ -510,7 +506,7 @@ mod tests {
             connect_timeout_ms: 1234,
             handshake_timeout_ms: 5678,
         };
-        config.proxy.upstream = Some(upstream.clone());
+        config.upstream = Some(upstream.clone());
         config.write(&path).expect("write upstream config");
         let mut loaded = LocalConfig::load(&path).expect("load upstream config");
         assert!(
@@ -520,7 +516,7 @@ mod tests {
         loaded.write(&path).expect("rewrite config");
         let reloaded = LocalConfig::load(&path).expect("reload config");
         assert_eq!(
-            reloaded.proxy.upstream,
+            reloaded.upstream,
             Some(upstream),
             "preserve every upstream setting"
         );
@@ -550,7 +546,7 @@ mod tests {
     #[test]
     fn rejects_unknown_static_sections() {
         let error = toml::from_str::<LocalConfig>(
-            "schema_version = 1\n[devtools]\n[ca]\npath = \"ca\"\n[proxy]\nmode = \"explicit\"\n[audti]\n",
+            "schema_version = 2\n[devtools]\n[ca]\npath = \"ca\"\n[[proxy]]\nmode = \"explicit\"\n[audti]\n",
         )
         .expect_err("unknown startup fields must fail closed");
 
@@ -560,7 +556,7 @@ mod tests {
     #[test]
     fn rejects_the_retired_ingress_section() {
         let error =
-            toml::from_str::<LocalConfig>("schema_version = 1\n[ingress]\nmode = \"explicit\"\n")
+            toml::from_str::<LocalConfig>("schema_version = 2\n[ingress]\nmode = \"explicit\"\n")
                 .expect_err("the retired ingress section must not remain a config alias");
 
         assert!(error.to_string().contains("ingress"));
@@ -569,11 +565,11 @@ mod tests {
     #[test]
     fn rejects_fields_outside_the_current_static_schema() {
         for (field, contents) in [
-            ("mitm", "schema_version = 1\n[mitm]\n"),
-            ("hooks", "schema_version = 1\n[hooks]\n"),
+            ("mitm", "schema_version = 2\n[mitm]\n"),
+            ("hooks", "schema_version = 2\n[hooks]\n"),
             (
-                "explicit",
-                "schema_version = 1\n[proxy.explicit]\nlisten_addr = \"127.0.0.1:30123\"\n",
+                "proxy",
+                "schema_version = 2\n[proxy.explicit]\nlisten_addr = \"127.0.0.1:30123\"\n",
             ),
         ] {
             let error = toml::from_str::<LocalConfig>(contents)
@@ -646,7 +642,7 @@ mod tests {
 
     #[test]
     fn empty_ca_object_uses_packaged_default_path() {
-        let config = toml::from_str::<LocalConfig>("schema_version = 1\n[ca]\n")
+        let config = toml::from_str::<LocalConfig>("schema_version = 2\n[ca]\n")
             .expect("an omitted ca.path should use the packaged default");
 
         assert_eq!(config.ca.path, PathBuf::from("ca"));
@@ -662,11 +658,8 @@ mod tests {
         config
             .require_explicit_ingress()
             .expect("the open CLI default must use explicit proxy mode");
-        assert!(matches!(
-            config.proxy.primary.mode,
-            Some(LocalProxyMode::Explicit)
-        ));
-        assert_eq!(config.proxy.primary.listen_addr, None);
+        assert!(matches!(config.proxy[0].mode, LocalProxyMode::Explicit));
+        assert_eq!(config.proxy[0].listen_addr, None);
         assert_eq!(config.devtools.log_location, Some(PathBuf::from("logs")));
         assert_eq!(config.ca.path, PathBuf::from("ca"));
 
@@ -773,10 +766,10 @@ mod tests {
     fn explicit_listener_omits_the_dynamic_default_and_accepts_custom_port() {
         let mut config = LocalConfig::default();
 
-        assert_eq!(config.proxy.primary.listen_addr, None);
+        assert_eq!(config.proxy[0].listen_addr, None);
         assert!(config.set_explicit_proxy_port(30123).unwrap());
         assert_eq!(
-            config.proxy.primary.listen_addr,
+            config.proxy[0].listen_addr,
             Some(
                 "127.0.0.1:30123"
                     .parse()
@@ -789,13 +782,13 @@ mod tests {
     #[test]
     fn port_change_preserves_other_ingresses_and_updates_only_the_explicit_address() {
         let text = r#"
-schema_version = 1
-[proxy]
+schema_version = 2
+[[proxy]]
 mode = "macos_network_extension"
 socket_path = "flow.sock"
-[[proxy.additional_ingresses]]
+[[proxy]]
 mode = "macos_tun"
-[[proxy.additional_ingresses]]
+[[proxy]]
 mode = "explicit"
 listen_addr = "[::1]:1234"
 "#;
@@ -805,8 +798,16 @@ listen_addr = "[::1]:1234"
         assert!(!config.set_explicit_proxy_port(5678).unwrap());
         let saved = toml::Value::try_from(config).unwrap();
         let mut expected: toml::Value = toml::from_str(text).unwrap();
-        expected["proxy"]["additional_ingresses"][1]["listen_addr"] = "[::1]:5678".into();
+        expected["proxy"][2]["listen_addr"] = "[::1]:5678".into();
         assert_eq!(saved["proxy"], expected["proxy"]);
+    }
+
+    #[test]
+    fn ambiguous_explicit_port_is_rejected_before_editing() {
+        let mut config = LocalConfig::default();
+        config.proxy.push(super::LocalIngressConfig::default());
+        assert!(config.set_explicit_proxy_port(5678).is_err());
+        assert!(config.proxy.iter().all(|entry| entry.listen_addr.is_none()));
     }
 
     #[test]
@@ -819,10 +820,10 @@ listen_addr = "[::1]:1234"
         ] {
             let mut config = LocalConfig::default();
             let mut expected = listener.parse::<std::net::SocketAddr>().expect("listener");
-            config.proxy.primary.listen_addr = Some(expected);
+            config.proxy[0].listen_addr = Some(expected);
             expected.set_port(30123);
             assert!(config.set_explicit_proxy_port(30123).unwrap());
-            assert_eq!(config.proxy.primary.listen_addr, Some(expected));
+            assert_eq!(config.proxy[0].listen_addr, Some(expected));
             assert!(!config.set_explicit_proxy_port(30123).unwrap());
         }
     }

@@ -221,7 +221,7 @@ def run_checks(broker, proxy, replacement):
 def check_simultaneous_listeners(broker):
     config = broker.directory / "broker-config.toml"
     with config.open("a") as output:
-        output.write('\n[[proxy.additional_ingresses]]\nmode = "explicit"\n')
+        output.write('\n[[proxy]]\nmode = "explicit"\n')
     broker.restart()
     status = broker.request("GET", "/v1/proxy/status")
     assert status["mode"] == "transparent" and status["listen_addr"] is None

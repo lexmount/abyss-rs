@@ -323,7 +323,7 @@ start_backend() {
 
 write_broker_config() {
   cat >"${BROKER_CONFIG}" <<EOF
-schema_version = 1
+schema_version = 2
 
 [devtools]
 log_level = "info"
@@ -333,7 +333,7 @@ log_location = "${LOG_DIR}/broker"
 [ca]
 path = "${CA_DIR}"
 
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "127.0.0.1:${PROXY_PORT}"
 EOF

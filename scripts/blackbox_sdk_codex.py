@@ -131,9 +131,9 @@ class Broker:
         (ca / "abyss-root-ca-key.pem").chmod(0o600)
         config = directory / "broker-config.toml"
         config.write_text(
-            'schema_version=1\n[devtools]\nlog_level="debug"\n'
+            'schema_version=2\n[devtools]\nlog_level="debug"\n'
             f"log_location={json.dumps(str(directory / 'logs'))}\n"
-            '[ca]\npath="ca"\n[proxy]\nmode="explicit"\nlisten_addr="127.0.0.1:0"\n'
+            '[ca]\npath="ca"\n[[proxy]]\nmode="explicit"\nlisten_addr="127.0.0.1:0"\n'
         )
         (home / "runtime-policy.toml").write_text(
             'schema_version=1\n[mitm.tls_decryption]\ndefault_action="passthrough"\n'

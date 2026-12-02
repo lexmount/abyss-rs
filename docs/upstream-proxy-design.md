@@ -235,13 +235,13 @@ types, policy-group names, control APIs, or process discovery. Example addresses
 and ports are placeholders, not built-in defaults.
 
 ```toml
-schema_version = 1
+schema_version = 2
 
-[proxy]
+[[proxy]]
 mode = "explicit"
 listen_addr = "127.0.0.1:8080"
 
-[proxy.upstream]
+[upstream]
 protocol = "http_connect"
 endpoint = "http://proxy.example.com:3128"
 connect_timeout_ms = 10000
@@ -250,7 +250,7 @@ handshake_timeout_ms = 10000
 
 Configuration rules:
 
-1. An absent `proxy.upstream` means direct access. When present, `protocol` and
+1. An absent `upstream` means direct access. When present, `protocol` and
    `endpoint` are required. Unknown fields and unsupported protocols fail at startup.
 2. Only `http://` proxy endpoints are supported. Require a valid host and an
    explicit nonzero port; allow an empty path or `/`. Reject userinfo, other paths,

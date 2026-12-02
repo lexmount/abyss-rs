@@ -965,12 +965,12 @@ fn write_cli_startup_fixture(root: &std::path::Path, product_config: &str) {
         .expect("product configuration should write");
     fs::write(
         root.join("broker-config.toml"),
-        r#"schema_version = 1
+        r#"schema_version = 2
 
 [ca]
 path = ""
 
-[proxy]
+[[proxy]]
 mode = "explicit"
 "#,
     )

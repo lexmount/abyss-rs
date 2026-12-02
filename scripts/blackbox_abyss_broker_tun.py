@@ -222,7 +222,7 @@ def run():
         )
         config = directory / "broker.toml"
         config.write_text(
-            f'schema_version = 1\n[ca]\npath = "{ca}"\n[proxy]\nmode = "linux_tun"\ndevice_name = "abyss0"\n'
+            f'schema_version = 2\n[ca]\npath = "{ca}"\n[[proxy]]\nmode = "linux_tun"\ndevice_name = "abyss0"\n'
         )
         startup = home / "startup.json"
         log = (directory / "broker.log").open("w+")

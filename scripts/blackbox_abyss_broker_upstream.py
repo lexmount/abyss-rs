@@ -328,9 +328,9 @@ class Broker:
         if native_tun:
             ingress = 'mode = "macos_tun"\n'
         config.write_text(
-            'schema_version = 1\n[ca]\npath = "ca"\n[proxy]\n'
+            'schema_version = 2\n[ca]\npath = "ca"\n[[proxy]]\n'
             + ingress
-            + '[proxy.upstream]\nprotocol = "http_connect"\n'
+            + '[upstream]\nprotocol = "http_connect"\n'
             f'endpoint = "http://127.0.0.1:{proxy.server_address[1]}"\n'
             "connect_timeout_ms = 1000\nhandshake_timeout_ms = 200\n"
         )

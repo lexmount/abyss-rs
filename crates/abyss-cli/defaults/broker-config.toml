@@ -1,4 +1,4 @@
-schema_version = 1
+schema_version = 2
 
 [devtools]
 log_level = "info"
@@ -8,5 +8,5 @@ log_location = "logs"
 [ca]
 path = "ca"
 
-[proxy]
+[[proxy]]
 mode = "explicit"

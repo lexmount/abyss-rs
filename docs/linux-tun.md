@@ -112,10 +112,10 @@ scope; ordinary TCP uses the configured MTU and MSS negotiation.
 Provision the CA using the existing CA workflow and create a broker config:
 
 ```toml
-schema_version = 1
+schema_version = 2
 [ca]
 path = "/absolute/path/to/ca"
-[proxy]
+[[proxy]]
 mode = "linux_tun"
 device_name = "abyss0"
 ```

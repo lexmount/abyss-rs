@@ -65,7 +65,7 @@ def prepare(distribution, root):
     ]:
         subprocess.run(["openssl", *args], check=True, capture_output=True)
     (root / "broker.toml").write_text(
-        'schema_version = 1\n[proxy]\nmode = "explicit"\nlisten_addr = "127.0.0.1:0"\n'
+        'schema_version = 2\n[[proxy]]\nmode = "explicit"\nlisten_addr = "127.0.0.1:0"\n'
         f'[ca]\npath = {json.dumps(str(ca))}\n'
     )
     env = {**os.environ, "ABYSS_HOME": str(root)}

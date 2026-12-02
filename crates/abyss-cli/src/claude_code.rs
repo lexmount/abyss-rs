@@ -384,7 +384,7 @@ mod tests {
         .expect("custom root certificate should be written");
         fs::write(
             config_directory.join("broker-config.toml"),
-            "schema_version = 1\n[ca]\npath = \"../managed-ca\"\n",
+            "schema_version = 2\n[ca]\npath = \"../managed-ca\"\n",
         )
         .expect("broker configuration should be written");
 

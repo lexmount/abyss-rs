@@ -121,7 +121,7 @@ EOF
 write_initial_config() {
   mkdir -p "${ABYSS_HOME}"
   cat >"${CONFIG_FILE}" <<EOF
-schema_version = 1
+schema_version = 2
 
 [devtools]
 log_level = "info"
@@ -131,7 +131,7 @@ log_location = "${TMP_DIR}/logs"
 [ca]
 path = "${CA_DIR}"
 
-[proxy]
+[[proxy]]
 mode = "macos_network_extension"
 socket_path = "${FLOW_SOCKET}"
 EOF
