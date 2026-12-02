@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, BufWriter, Write as _},
+    io::{self, BufWriter, Seek as _, SeekFrom, Write as _},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -51,29 +51,29 @@ impl SpoolFile {
     }
 
     pub(super) async fn append(&self, line: Vec<u8>) -> io::Result<()> {
-        self.with_file(move |path| {
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mut options = OpenOptions::new();
-            options.create(true).append(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt as _;
-                options.mode(0o600);
-            }
-            let mut file = options.open(path)?;
-            Self::append_record(&mut file, |file| file.write_all(&line))
-        })
-        .await
+        self.with_file(move |path| Self::append_record(path, |file| file.write_all(&line)))
+            .await
     }
 
-    fn append_record<F>(file: &mut File, write: F) -> io::Result<()>
+    fn append_record<F>(path: &Path, write: F) -> io::Result<()>
     where
         F: FnOnce(&mut File) -> io::Result<()>,
     {
-        let original_len = file.metadata()?.len();
-        if let Err(write_error) = write(file) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        // Windows append-only handles cannot truncate a partially written record.
+        // The spool gate serializes the seek with the write and any rollback.
+        let mut options = OpenOptions::new();
+        options.create(true).write(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let mut file = options.open(path)?;
+        let original_len = file.seek(SeekFrom::End(0))?;
+        if let Err(write_error) = write(&mut file) {
             file.set_len(original_len).map_err(|rollback_error| io::Error::other(
                 format!("append failed ({write_error}), truncating partial record failed ({rollback_error})")
             ))?;
@@ -126,8 +126,7 @@ mod tests {
             .unwrap();
         let failure = spool
             .with_file(|path| {
-                let mut file = OpenOptions::new().append(true).open(path)?;
-                SpoolFile::append_record(&mut file, |file| {
+                SpoolFile::append_record(path, |file| {
                     file.write_all(br#"{"request":"#)?;
                     Err(io::Error::other("injected write failure"))
                 })
