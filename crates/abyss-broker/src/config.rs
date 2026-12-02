@@ -4,14 +4,13 @@
 //! policies are runtime state managed through the broker REST API. This module
 //! owns only developer diagnostics, CA location, and proxy selection.
 
-#[cfg(target_os = "windows")]
-use std::net::SocketAddr;
 use std::{
     io,
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     path::{Path, PathBuf},
 };
 
-use abyss_broker_config::{
+use abyss_mitm::ingress::{
     IngressConfig, IngressList, InvalidIngress, ProxyIngressMode,
     SCHEMA_VERSION as BROKER_CONFIG_SCHEMA_VERSION,
 };
@@ -23,10 +22,8 @@ use crate::{
     platform::PlatformAdapter,
 };
 
-const DEFAULT_EXPLICIT_PROXY_ENDPOINT: &str = "127.0.0.1:0";
+const LOOPBACK_EPHEMERAL: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
 const BROKER_CONFIG_FILE_NAME: &str = "broker-config.toml";
-#[cfg(target_os = "windows")]
-const DEFAULT_WINDOWS_WFP_ENDPOINT: &str = "127.0.0.1:0";
 #[cfg(target_os = "macos")]
 const DEFAULT_FLOW_SOCKET: &str = "/var/run/abyss/flow.sock";
 
@@ -291,11 +288,7 @@ impl IngressPlan {
     fn from_config(config: &IngressConfig) -> Result<Self, BrokerConfigError> {
         match config.mode {
             ProxyIngressMode::Explicit => {
-                let address = config.listen_addr.unwrap_or_else(|| {
-                    DEFAULT_EXPLICIT_PROXY_ENDPOINT
-                        .parse()
-                        .expect("built-in explicit endpoint should parse")
-                });
+                let address = config.listen_addr.unwrap_or(LOOPBACK_EPHEMERAL);
                 let endpoint = ExplicitIngressEndpoint::new(address);
                 Ok(Self::explicit(endpoint))
             }
@@ -309,7 +302,9 @@ impl IngressPlan {
                     config
                         .device_name
                         .clone()
-                        .expect("validated TUN device name"),
+                        .ok_or_else(|| BrokerConfigError::Invalid {
+                            message: "linux_tun requires proxy.device_name".to_owned(),
+                        })?,
                 ),
             }),
             #[cfg(target_os = "macos")]
@@ -323,31 +318,14 @@ impl IngressPlan {
                 ))
             }
             #[cfg(target_os = "windows")]
-            ProxyIngressMode::WindowsWfp => {
-                let address = DEFAULT_WINDOWS_WFP_ENDPOINT
-                    .parse()
-                    .expect("built-in Windows WFP endpoint should parse");
-                validate_loopback_address(address, "proxy.listen_addr")?;
-                Ok(Self::transparent(
-                    crate::ingress::platform::TransparentIngressEndpoint::redirected_tcp(address),
-                ))
-            }
+            ProxyIngressMode::WindowsWfp => Ok(Self::transparent(
+                crate::ingress::platform::TransparentIngressEndpoint::redirected_tcp(
+                    LOOPBACK_EPHEMERAL,
+                ),
+            )),
             mode => Err(mode.unavailable().into()),
         }
     }
-}
-
-#[cfg(target_os = "windows")]
-fn validate_loopback_address(
-    address: SocketAddr,
-    label: &str,
-) -> Result<SocketAddr, BrokerConfigError> {
-    if !address.ip().is_loopback() {
-        return Err(BrokerConfigError::Invalid {
-            message: format!("{label} must use a loopback address"),
-        });
-    }
-    Ok(address)
 }
 
 fn resolve_relative_path(path: &mut Option<PathBuf>, base: &Path) {

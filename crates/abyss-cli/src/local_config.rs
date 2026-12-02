@@ -12,7 +12,7 @@ use std::{
 };
 
 use abyss_agent_hook::HooksConfig;
-use abyss_broker_config::{
+use abyss_mitm::ingress::{
     IngressList, ProxyIngressMode, SCHEMA_VERSION as BROKER_CONFIG_SCHEMA_VERSION,
 };
 use abyss_mitm::{TlsDecryptionAction, TlsDecryptionPolicy, TlsDecryptionRule};

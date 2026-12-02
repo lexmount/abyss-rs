@@ -12,7 +12,6 @@ default = ["local"]
 local = ["dep:hex", "dep:rand"]
 
 [dependencies]
-abyss-broker-config.workspace = true
 abyss-sdk.workspace = true
 crossterm = "0.29"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm_0_29", "layout-cache"] }
