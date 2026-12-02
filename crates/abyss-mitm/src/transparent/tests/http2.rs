@@ -422,11 +422,13 @@ impl RequestForwardingControl for InspectOutput {
     fn response_inspection(
         &self,
         _: &crate::FlowContext,
-        _: &Request<()>,
-        _: crate::ResponseTransport<'_>,
+        head: &Request<()>,
+        transport: crate::ResponseTransport<'_>,
     ) -> impl Future<Output = Option<Box<dyn crate::ResponseInspection>>> + Send {
-        let inspector: Box<dyn crate::ResponseInspection> = Box::new(Self);
-        future::ready(Some(inspector))
+        let selected = head.uri().path() != "/duplex"
+            || matches!(transport,
+            crate::ResponseTransport::HttpPrefix(snapshot) if snapshot().json().is_some_and(|body| body.get("input").is_some()));
+        future::ready(selected.then(|| -> Box<dyn crate::ResponseInspection> { Box::new(Self) }))
     }
 }
 
@@ -436,6 +438,10 @@ impl crate::ResponseInspection for InspectOutput {
         exchange: &'a HttpExchange,
     ) -> crate::InspectionFuture<'a, http::Extensions> {
         Box::pin(async move {
+            if exchange.request.uri().path() == "/duplex" {
+                assert_eq!(exchange.request.body().json().unwrap()["input"], "test");
+                assert!(exchange.request.body().raw_truncated());
+            }
             if exchange.response.body().bytes() == b"private" {
                 Err(LocalRejection::new(
                     StatusCode::FORBIDDEN,
@@ -489,6 +495,48 @@ async fn inspects_a_complete_early_response_with_the_upload_still_open() {
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     drop(upload);
     drop(sender);
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn model_prefix_is_inspected_while_unrecognized_duplex_requests_keep_streaming() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    for (payload, status) in [
+        (br#"{"input":"test"}"#.as_slice(), StatusCode::FORBIDDEN),
+        (b"rpc".as_slice(), StatusCode::OK),
+    ] {
+        let mut sender = fixture.sender.clone().ready().await.unwrap();
+        let request = Request::post(format!("https://{}/duplex", fixture.authority))
+            .body(())
+            .unwrap();
+        let (response, mut upload) = sender.send_request(request, false).unwrap();
+        upload
+            .send_data(Bytes::copy_from_slice(payload), false)
+            .unwrap();
+        let response = timeout(Duration::from_secs(2), response)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(response.status(), status);
+        if status == StatusCode::OK {
+            let mut body = response.into_body();
+            assert_eq!(
+                timeout(Duration::from_secs(2), body.data())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap(),
+                b"ack"[..]
+            );
+            upload.send_data(Bytes::from_static(b"end"), true).unwrap();
+            assert!(
+                timeout(Duration::from_secs(2), body.data())
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
+    }
     fixture.close().await;
 }
 
@@ -897,6 +945,28 @@ fn send_early_error(respond: &mut h2::server::SendResponse<Bytes>) {
         .unwrap();
 }
 
+async fn serve_open_upload(
+    path: &str,
+    mut body: h2::RecvStream,
+    respond: &mut h2::server::SendResponse<Bytes>,
+) {
+    if path == "/early" {
+        send_early_error(respond);
+        return;
+    }
+    let first = body.data().await.unwrap().unwrap();
+    body.flow_control().release_capacity(first.len()).unwrap();
+    if first.starts_with(b"{") {
+        send_early_error(respond);
+        return;
+    }
+    let mut stream = respond.send_response(Response::new(()), false).unwrap();
+    stream.send_data(Bytes::from_static(b"ack"), false).unwrap();
+    let last = body.data().await.unwrap().unwrap();
+    assert_eq!(last, b"end"[..]);
+    stream.send_data(Bytes::from_static(b"done"), true).unwrap();
+}
+
 async fn serve_origin(
     tcp: tokio::net::TcpStream,
     config: tokio_rustls::rustls::ServerConfig,
@@ -917,8 +987,8 @@ async fn serve_origin(
             let ended_on_headers = body.is_end_stream();
             let head = Request::from_parts(parts, ());
             let mut bytes = Vec::new();
-            if head.uri().path() == "/early" {
-                send_early_error(&mut respond);
+            if matches!(head.uri().path(), "/duplex" | "/early") {
+                serve_open_upload(head.uri().path(), body, &mut respond).await;
                 return;
             }
             while let Some(chunk) = body.data().await {

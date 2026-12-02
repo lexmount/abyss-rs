@@ -286,7 +286,7 @@ where
             .response_inspection(
                 &self.context,
                 &self.first_request,
-                super::ResponseTransport::Http(Some(&request_capture.body)),
+                super::ResponseTransport::Http(&request_capture.body),
             )
             .await
         {

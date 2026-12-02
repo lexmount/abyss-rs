@@ -41,14 +41,30 @@ impl BodyCapture {
         body
     }
 
-    pub(super) async fn relay(
-        mut self,
+    pub(super) fn prefix(&self, headers: &HeaderMap) -> CapturedBody {
+        let mut body = CapturedBody::from_truncated_bytes(Bytes::copy_from_slice(&self.bytes))
+            .with_decode_limit(self.limit);
+        ContentDecoder::prepare_body(headers, &mut body);
+        body
+    }
+
+    /// Keep one bounded upload capture accessible while its flow-controlled send is pending.
+    pub(super) async fn relay_request(
+        capture: &parking_lot::Mutex<Self>,
         mut source: RecvStream,
         mut destination: SendStream<Bytes>,
         headers: &HeaderMap,
     ) -> Result<CapturedBody, h2::Error> {
-        self.forward(&mut source, &mut destination).await?;
-        Ok(self.finish(headers))
+        Self::forward(&mut source, &mut destination, |bytes| {
+            capture.lock().append(bytes);
+        })
+        .await?;
+        let complete = {
+            let mut capture = capture.lock();
+            let limit = capture.limit;
+            std::mem::replace(&mut *capture, Self::new(limit))
+        };
+        Ok(complete.finish(headers))
     }
 
     /// A streaming client may cancel after receiving an application-level final
@@ -60,7 +76,9 @@ impl BodyCapture {
         mut destination: SendStream<Bytes>,
         headers: &HeaderMap,
     ) -> CapturedBody {
-        if let Err(error) = self.forward(&mut source, &mut destination).await {
+        if let Err(error) =
+            Self::forward(&mut source, &mut destination, |bytes| self.append(bytes)).await
+        {
             self.truncated |= !source.is_end_stream();
             tracing::debug!(%error, captured_bytes = self.bytes.len(), incomplete = self.truncated, "HTTP/2 response forwarding ended early");
             destination.send_reset(error.reason().unwrap_or(h2::Reason::CANCEL));
@@ -71,9 +89,9 @@ impl BodyCapture {
     }
 
     async fn forward(
-        &mut self,
         source: &mut RecvStream,
         destination: &mut SendStream<Bytes>,
+        mut capture: impl FnMut(&[u8]),
     ) -> Result<(), h2::Error> {
         while let Some(chunk) = poll_fn(|cx| {
             if let Poll::Ready(reset) = destination.poll_reset(cx) {
@@ -87,7 +105,7 @@ impl BodyCapture {
         {
             let chunk = chunk?;
             let length = chunk.len();
-            self.append(&chunk);
+            capture(&chunk);
             send_data(destination, chunk).await?;
             // Release receive capacity only after downstream has accepted the bytes.
             // Otherwise a slow receiver could accumulate an unbounded relay queue.

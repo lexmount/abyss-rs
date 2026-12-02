@@ -5,7 +5,7 @@
 //! WebSocket message streams, applies optional request decisions, and submits
 //! observation events only for messages allowed to proceed.
 
-use std::{io::ErrorKind, time::SystemTime};
+use std::{collections::VecDeque, io::ErrorKind, time::SystemTime};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use http::{Request, Response};
@@ -153,6 +153,18 @@ where
         Ok(())
     }
 
+    async fn send_client_message(
+        &mut self,
+        forwarded: ForwardedWebSocketMessage,
+        outcome: &mut WebSocketRelayOutcome,
+    ) -> Result<bool, TransparentFlowError> {
+        self.send(forwarded.message, FlowOperation::WriteProviderWebSocket)
+            .await?;
+        outcome.client_to_upstream_bytes =
+            add_bytes(outcome.client_to_upstream_bytes, forwarded.payload_bytes)?;
+        Ok(!forwarded.is_close)
+    }
+
     async fn check_client_message<F: super::RequestForwardingControl>(
         &mut self,
         message: Result<Option<ForwardedWebSocketMessage>, TransparentFlowError>,
@@ -183,9 +195,10 @@ where
 
     async fn next_client_or_queued(
         &mut self,
-        waiting: &mut Option<ForwardedWebSocketMessage>,
+        waiting: &mut WaitingRequests,
+        in_flight: bool,
     ) -> Result<Option<ForwardedWebSocketMessage>, TransparentFlowError> {
-        if let Some(message) = waiting.take() {
+        if !in_flight && let Some(message) = waiting.pop() {
             return Ok(Some(message));
         }
         self.next_forwarded_message(FlowOperation::ReadAgentWebSocket)
@@ -316,26 +329,28 @@ where
         boundary: control.websocket_turns(flow, &upgrade.request),
         ..PendingResponse::default()
     };
-    let mut waiting = None;
+    let mut waiting = WaitingRequests::default();
     let mut outcome = WebSocketRelayOutcome::default();
 
     loop {
         tokio::select! {
-            client_message = client_ws.next_client_or_queued(&mut waiting), if waiting.is_none() || !pending.in_flight() => {
+            client_message = client_ws.next_client_or_queued(&mut waiting, pending.in_flight()) => {
                 let client_message = client_ws.check_client_message(client_message, control, flow).await?;
                 let Some(mut forwarded) = client_message else {
                     break;
                 };
-                // Backpressure at most one queued create; its request and policy
-                // remain separate from the turn whose terminal frame is pending.
+                // Queue data behind a pending turn, but continue to read ping, close and EOF.
                 let starts_turn = pending.is_boundary(&forwarded);
                 let selected = if starts_turn {
                     control.response_inspection(flow, &upgrade.request, super::ResponseTransport::WebSocket).await
                 } else {
                     None
                 };
-                if starts_turn && (pending.inspector.is_some() || (pending.streaming_turns > 0 && selected.is_some())) {
-                    waiting = Some(forwarded);
+                if waiting.must_wait(&forwarded, &pending, starts_turn, selected.is_some()) {
+                    if let Err(rejection) = waiting.push(forwarded, flow) {
+                        client_ws.reject(&rejection).await?;
+                        return Err(rejection.into());
+                    }
                     continue;
                 }
                 let transport = forwarded.request_transport(&mut client_sequence)?;
@@ -391,14 +406,7 @@ where
                     }
                     hooks.submit_websocket_message(message);
                 }
-                upstream_ws
-                    .send(forwarded.message, FlowOperation::WriteProviderWebSocket)
-                    .await?;
-                outcome.client_to_upstream_bytes = add_bytes(
-                    outcome.client_to_upstream_bytes,
-                    forwarded.payload_bytes,
-                )?;
-                if forwarded.is_close {
+                if !upstream_ws.send_client_message(forwarded, &mut outcome).await? {
                     break;
                 }
             }
@@ -412,6 +420,58 @@ where
 
     Ok(outcome)
 }
+
+/// Client data waiting for a preceding inspected response. Transport control
+/// frames and socket shutdown always bypass this queue.
+#[derive(Default)]
+struct WaitingRequests {
+    messages: VecDeque<ForwardedWebSocketMessage>,
+    bytes: usize,
+}
+
+impl WaitingRequests {
+    fn must_wait(
+        &self,
+        message: &ForwardedWebSocketMessage,
+        pending: &PendingResponse,
+        starts_turn: bool,
+        selected: bool,
+    ) -> bool {
+        pending.in_flight()
+            && (message.message.is_text() || message.message.is_binary())
+            && (!self.messages.is_empty()
+                || (starts_turn && (pending.inspector.is_some() || selected)))
+    }
+
+    fn push(
+        &mut self,
+        message: ForwardedWebSocketMessage,
+        flow: &FlowContext,
+    ) -> Result<(), super::LocalRejection> {
+        let bytes = self.bytes.saturating_add(message.message.len());
+        if bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
+            || self.messages.len() >= MAX_PENDING_MESSAGES
+        {
+            return Err(super::LocalRejection::new(
+                http::StatusCode::PAYLOAD_TOO_LARGE,
+                "inspection_body_too_large",
+                "Queued WebSocket requests exceed the inspection limit",
+                flow.flow_id.to_string(),
+            ));
+        }
+        self.bytes = bytes;
+        self.messages.push_back(message);
+        Ok(())
+    }
+
+    fn pop(&mut self) -> Option<ForwardedWebSocketMessage> {
+        let message = self.messages.pop_front()?;
+        self.bytes = self.bytes.saturating_sub(message.message.len());
+        Some(message)
+    }
+}
+
+const MAX_PENDING_MESSAGES: usize = 4096;
 
 /// Holds original provider data messages for the current logical response.
 /// Control frames continue to flow while the parser waits for a terminal event.
@@ -465,7 +525,7 @@ async fn forward_provider_message<C: AsyncRead + AsyncWrite + Unpin>(
         if let Some(inspector) = &mut pending.inspector {
             pending.bytes = pending.bytes.saturating_add(forwarded.message.len());
             if pending.bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
-                || pending.messages.len() >= 4096
+                || pending.messages.len() >= MAX_PENDING_MESSAGES
             {
                 let rejection = super::LocalRejection::new(
                     http::StatusCode::PAYLOAD_TOO_LARGE,

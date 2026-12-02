@@ -9,6 +9,7 @@ import json
 import socketserver
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from blackbox_request_blocking import (
@@ -28,6 +29,13 @@ from abyss_sdk.plugin import BrokerPlugin, ResponseDecision
 REASON = "response-inspection-test-policy"
 DENIED = "PRIVATE_OUTPUT"
 ALLOWED = "PUBLIC_OUTPUT"
+
+
+def open_responses(client):
+    client.sendall(
+        b"GET /v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    assert b"101" in read_head(client)
 
 
 def document(text):
@@ -87,10 +95,19 @@ class Origin(socketserver.BaseRequestHandler):
                 + accept
                 + b"\r\n\r\n"
             )
+            closing_trial = False
             while True:
                 opcode, payload = websocket_read(self.request)
                 if opcode != 1:
+                    if closing_trial and opcode == 8:
+                        self.server.early_close.set()
                     return
+                assert not closing_trial, (
+                    "the queued request reached upstream before close"
+                )
+                if json.loads(payload).get("input") == "hold-until-close":
+                    closing_trial = True
+                    continue
                 if json.loads(payload).get("type") == "session.update":
                     self.request.sendall(frame({"type": "session.updated"}))
                     continue
@@ -148,10 +165,7 @@ def exercise(broker, endpoint, origin):
                     ).encode()
                     if websocket:
                         with broker.connect("plain.invalid:80") as client:
-                            client.sendall(
-                                b"GET /v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-                            )
-                            assert b"101" in read_head(client)
+                            open_responses(client)
                             websocket_send(client, payload)
                             opcode, data = websocket_read(client)
                             if expected == DENIED:
@@ -196,10 +210,7 @@ def exercise(broker, endpoint, origin):
             # Two harmless requests may be written before the first reply. Both
             # completed turns must have their own callback and request entries.
             with broker.connect("plain.invalid:80") as client:
-                client.sendall(
-                    b"GET /v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-                )
-                assert b"101" in read_head(client)
+                open_responses(client)
                 websocket_send(client, b'{"type":"session.update"}')
                 assert (
                     json.loads(websocket_read(client)[1])["type"] == "session.updated"
@@ -230,6 +241,18 @@ def exercise(broker, endpoint, origin):
                 "PASS consecutive WebSocket turns have independent callbacks",
                 flush=True,
             )
+            with broker.connect("plain.invalid:80") as client:
+                open_responses(client)
+                websocket_send(
+                    client, b'{"type":"response.create","input":"hold-until-close"}'
+                )
+                websocket_send(client, b'{"type":"response.create","input":"queued"}')
+                websocket_send(client, b"", opcode=8)
+                assert origin.early_close.wait(3)
+            print(
+                "PASS client close reaches upstream while the next turn is queued",
+                flush=True,
+            )
             payload = b'{"model":"fixture","input":"case-a"}'
             assert request(broker, payload, path="/vendor/custom") == response_wire(
                 ALLOWED
@@ -256,6 +279,7 @@ def exercise(broker, endpoint, origin):
 
 def main():
     origin, proxy = LocalServer(Origin), LocalServer(NextHop)
+    origin.early_close = threading.Event()
     tls_origin = LocalServer(Origin)
     proxy.tls_origin = tls_origin
     proxy.origin = origin

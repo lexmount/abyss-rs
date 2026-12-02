@@ -42,8 +42,11 @@ pub enum RequestTransport {
     reason = "consumers must select supported model protocols for each transport"
 )]
 pub enum ResponseTransport<'a> {
-    /// The body is available once the client finishes its upload.
-    Http(Option<&'a super::CapturedBody>),
+    /// The complete uploaded request.
+    Http(&'a super::CapturedBody),
+    /// An early HTTP/2 response can be classified from the bounded upload prefix.
+    /// Capture it only if an interested subscriber needs the request JSON.
+    HttpPrefix(&'a (dyn Fn() -> super::CapturedBody + Sync)),
     /// A turn on an upgraded connection.
     WebSocket,
 }

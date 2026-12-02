@@ -109,30 +109,31 @@ impl AgentResponseParser {
         transport: abyss_mitm::ResponseTransport<'_>,
     ) -> bool {
         let route = ProtocolDetector::detect_request(flow, head, None);
-        match transport {
+        let prefix;
+        let body = match transport {
             abyss_mitm::ResponseTransport::WebSocket => {
-                matches!(route, Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses)))
+                return matches!(route, Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses)));
             }
-            abyss_mitm::ResponseTransport::Http(_) if route.is_some() => true,
-            // An early POST response can arrive before the body identifies its dialect.
-            abyss_mitm::ResponseTransport::Http(None) => head.method() == http::Method::POST,
-            abyss_mitm::ResponseTransport::Http(Some(body)) => {
-                if head.headers().contains_key(http::header::CONTENT_ENCODING)
-                    && !body.raw_bytes().is_empty()
-                    && body.json().is_none()
-                {
-                    // An unavailable decoder cannot rule out a model response.
-                    return body
-                        .clone()
-                        .decode_request(head.headers().clone())
-                        .await
-                        .map_or(true, |body| {
-                            ProtocolDetector::detect_request(flow, head, body.json()).is_some()
-                        });
-                }
-                ProtocolDetector::detect_request(flow, head, body.json()).is_some()
+            _ if route.is_some() => return true,
+            abyss_mitm::ResponseTransport::Http(body) => body,
+            abyss_mitm::ResponseTransport::HttpPrefix(snapshot) => {
+                prefix = snapshot();
+                &prefix
             }
+        };
+        if head.headers().contains_key(http::header::CONTENT_ENCODING)
+            && !body.raw_bytes().is_empty()
+            && body.json().is_none()
+        {
+            return body
+                .clone()
+                .decode_request(head.headers().clone())
+                .await
+                .is_ok_and(|decoded| {
+                    ProtocolDetector::detect_request(flow, head, decoded.json()).is_some()
+                });
         }
+        ProtocolDetector::detect_request(flow, head, body.json()).is_some()
     }
 
     /// Prefer the actual audit identity and content policy. Only inspection can
@@ -519,6 +520,28 @@ mod tests {
         ) -> impl Future<Output = Result<(), Self::Error>> + Send {
             self.events.lock().unwrap().push(event);
             std::future::ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn early_response_uses_the_observed_request_prefix_for_protocol_selection() {
+        let exchange = openai_exchange("codex");
+        let head = http::Request::post("/vendor/custom").body(()).unwrap();
+        for (prefix, expected) in [
+            (br#"{"input":"hello"}"#.as_slice(), true),
+            (b"rpc-data".as_slice(), false),
+            (&[][..], false),
+        ] {
+            let capture = || CapturedBody::from_truncated_bytes(prefix.to_vec().into());
+            assert_eq!(
+                super::AgentResponseParser::supports(
+                    &exchange.flow,
+                    &head,
+                    abyss_mitm::ResponseTransport::HttpPrefix(&capture)
+                )
+                .await,
+                expected
+            );
         }
     }
 

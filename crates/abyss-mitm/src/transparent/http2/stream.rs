@@ -203,6 +203,13 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
             RequestBody::Retained(retained) => Some(retained.capture().clone()),
             RequestBody::Streaming(_) => None,
         };
+        let streaming_capture =
+            parking_lot::Mutex::new(BodyCapture::new(self.engine.max_http1_body_bytes));
+        let snapshot = || {
+            retained_capture
+                .clone()
+                .unwrap_or_else(|| streaming_capture.lock().prefix(head.headers()))
+        };
         let upload = async {
             let capture = match body {
                 RequestBody::Retained(retained) if end_of_stream => Ok(retained.into_capture()),
@@ -210,15 +217,19 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
                 RequestBody::Streaming(_) if end_of_stream => {
                     Ok(BodyCapture::new(self.engine.max_http1_body_bytes).finish(head.headers()))
                 }
-                RequestBody::Streaming(body) => BodyCapture::new(self.engine.max_http1_body_bytes)
-                    .relay(body, request_stream, head.headers())
-                    .await
-                    .map_err(error),
+                RequestBody::Streaming(body) => BodyCapture::relay_request(
+                    &streaming_capture,
+                    body,
+                    request_stream,
+                    head.headers(),
+                )
+                .await
+                .map_err(error),
             }?;
             let request_sent_at = SystemTime::now();
             Ok((capture, request_sent_at))
         };
-        self.finish_exchange(&head, retained_capture, upload, response, respond)
+        self.finish_exchange(&head, snapshot, upload, response, respond)
             .await
     }
 
@@ -229,7 +240,7 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
     async fn finish_exchange(
         &self,
         head: &Request<()>,
-        retained_capture: Option<super::super::CapturedBody>,
+        snapshot: impl Fn() -> super::super::CapturedBody + Sync,
         upload: impl std::future::Future<
             Output = Result<(super::super::CapturedBody, SystemTime), TransparentFlowError>,
         >,
@@ -253,25 +264,16 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         let available = uploaded
             .as_ref()
             .and_then(|result| result.as_ref().ok())
-            .map(|(capture, _)| capture)
-            .or(retained_capture.as_ref());
+            .map_or(
+                super::super::ResponseTransport::HttpPrefix(&snapshot),
+                |(capture, _)| super::super::ResponseTransport::Http(capture),
+            );
         let inspection = self
             .control
-            .response_inspection(
-                &self.context,
-                head,
-                super::super::ResponseTransport::Http(available),
-            )
+            .response_inspection(&self.context, head, available)
             .await;
         let download = self.download(respond, response, inspection.is_some());
-        let partial = || {
-            (
-                retained_capture.unwrap_or_else(|| {
-                    super::super::CapturedBody::from_truncated_bytes(Bytes::new())
-                }),
-                request_started_at,
-            )
-        };
+        let partial = || (snapshot(), request_started_at);
         let ((capture, request_sent_at), (response, response_ended_at, retained)) = match uploaded {
             Some(request) if inspection.is_none() => (request?, download.await?),
             Some(request) => (request.unwrap_or_else(|_| partial()), download.await?),
