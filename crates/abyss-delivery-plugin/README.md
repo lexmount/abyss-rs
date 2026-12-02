@@ -61,3 +61,18 @@ destination can delay delivery while the connected worker remains ready.
 It removes the record and token when the event stream closes. These private
 lifecycle flags let a product distinguish a connected worker from a process
 that was merely spawned; they do not add plugin management to the public CLI.
+
+### Batch uploads
+
+Set the following object under `delivery_worker.delivery` to group up to
+three events or 1 MiB and flush a partial batch after 250 milliseconds.
+
+```json
+"batch": { "max_events": 3, "max_bytes": 1048576, "max_wait_ms": 250 }
+```
+
+All three settings are positive integers. Defaults are 1 event, 1 MiB and
+250 ms. The byte limit includes JSON envelope bytes and separators. An event
+larger than the limit travels alone. The first event starts the timer. A
+broker close flushes the tail before exit. Each failed batch is spooled and
+replayed as one request with its original IDs when spooling is enabled.

@@ -16,7 +16,7 @@ pub use authentication::{
     DeliveryAuthenticationManager, DeliveryAuthenticationMode, DeliveryAuthenticationState,
 };
 pub use config::{
-    AuthenticationConfig, DeliveryAuthentication, DeliveryConfig, DeliveryPluginConfig,
+    AuthenticationConfig, BatchConfig, DeliveryAuthentication, DeliveryConfig, DeliveryPluginConfig,
 };
 pub use control::DeliveryControlServer;
 pub use error::DeliveryPluginError;

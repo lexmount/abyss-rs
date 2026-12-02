@@ -115,6 +115,67 @@ fn real_plugin_process_delivers_a_broker_event_to_the_configured_destination() {
 }
 
 #[test]
+fn count_deadline_and_close_deliver_ordered_batches() {
+    let directory = tempdir().unwrap();
+    let socket = directory.path().join("broker.sock");
+    let broker = UnixListener::bind(&socket).unwrap();
+    let (destination, received) = spawn_batch_destination(4);
+    let config = directory.path().join("product.json");
+    std::fs::write(
+        &config,
+        product_config(&serde_json::json!({
+            "broker_endpoint": socket,
+            "delivery": {"endpoint": destination, "spool_enabled": false,
+                         "batch": {"max_events": 3_usize, "max_wait_ms": 300_u32}}
+        })),
+    )
+    .unwrap();
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_abyss-delivery-plugin"))
+        .env("ABYSS_HOME", directory.path())
+        .arg("--config")
+        .arg(config)
+        .spawn()
+        .unwrap();
+    let (mut stream, _) = broker.accept().unwrap();
+    assert!(matches!(
+        read_frame(&mut stream),
+        PluginMessage::PluginHello(_)
+    ));
+    write_frame(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()));
+    let send = |stream: &mut UnixStream, id: usize| {
+        let mut event = fixture_agent_event();
+        event.event_id = format!("test-{id}");
+        write_frame(
+            stream,
+            &BrokerMessage::AgentEvent {
+                event: event.into(),
+            },
+        );
+    };
+    let next_ids = || {
+        let body = received.recv_timeout(Duration::from_secs(3)).unwrap();
+        serde_json::from_slice::<Value>(&body).unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["event_id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let start = Instant::now();
+    for id in 1..=7 {
+        send(&mut stream, id);
+    }
+    assert_eq!(next_ids(), ["test-1", "test-2", "test-3"]);
+    assert_eq!(next_ids(), ["test-4", "test-5", "test-6"]);
+    assert_eq!(next_ids(), ["test-7"]);
+    assert!(start.elapsed() >= Duration::from_millis(300));
+    send(&mut stream, 8);
+    close_plugin(&mut stream);
+    assert!(worker.wait().unwrap().success());
+    assert_eq!(next_ids(), ["test-8"]);
+}
+
+#[test]
 fn startup_publishes_readiness_while_spool_replay_waits_for_the_destination() {
     let directory = tempdir().expect("temporary directory should exist");
     let socket_path = directory.path().join("plugins.sock");
@@ -220,6 +281,7 @@ fn managed_bearer_hot_update_replays_spool_without_restarting_worker() {
             "delivery": {
                 "endpoint": destination,
                 "spool_enabled": true,
+                "batch": {"max_events": 2_usize},
                 "spool_path": spool_path
             },
             "authentication": {"mode": "managed_bearer"}
@@ -254,6 +316,7 @@ fn managed_bearer_hot_update_replays_spool_without_restarting_worker() {
     );
 
     send_fixture_event(&mut stream);
+    send_fixture_event(&mut stream);
     wait_for_non_empty_file(&spool_path);
     assert!(
         received.recv_timeout(Duration::from_millis(250)).is_err(),
@@ -271,6 +334,8 @@ fn managed_bearer_hot_update_replays_spool_without_restarting_worker() {
         .send()
         .expect("unauthenticated status request should complete");
     assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let status = delivery_status(&control_client, control_endpoint, &token);
+    assert_eq!(status["spooled_events"].as_u64(), Some(2_u64));
     let response = control_client
         .put(format!("{control_endpoint}/v1/delivery/auth"))
         .bearer_auth(token.trim())
@@ -291,6 +356,7 @@ fn managed_bearer_hot_update_replays_spool_without_restarting_worker() {
     );
     let payload: Value =
         serde_json::from_slice(&request.body).expect("replayed request should decode");
+    assert_eq!(payload["events"].as_array().unwrap().len(), 2);
     assert_eq!(payload["events"][0]["event_id"], "evt-123");
     assert_eq!(child.id(), original_pid, "credential update must be hot");
     assert!(
@@ -374,13 +440,7 @@ fn destination_unauthorized_invalidates_token_and_refresh_replays_without_restar
     assert_eq!(first.authorization.as_deref(), Some("Bearer expired-token"));
     wait_for_non_empty_file(&spool_path);
 
-    let status: Value = control_client
-        .get(format!("{control_endpoint}/v1/delivery/status"))
-        .bearer_auth(control_token.trim())
-        .send()
-        .expect("status request should complete")
-        .json()
-        .expect("status response should decode");
+    let status = delivery_status(&control_client, control_endpoint, &control_token);
     assert_eq!(status["authentication_state"], "auth_required");
     assert_eq!(status["spooled_events"].as_u64(), Some(1_u64));
 
@@ -411,6 +471,16 @@ fn destination_unauthorized_invalidates_token_and_refresh_replays_without_restar
     close_plugin(&mut stream);
     let status = child.wait().expect("plugin process should exit");
     assert!(status.success());
+}
+
+fn delivery_status(client: &reqwest::blocking::Client, endpoint: &str, token: &str) -> Value {
+    client
+        .get(format!("{endpoint}/v1/delivery/status"))
+        .bearer_auth(token.trim())
+        .send()
+        .expect("status request should complete")
+        .json()
+        .expect("status response should decode")
 }
 
 fn wait_for_startup_info(path: &std::path::Path) -> Value {
@@ -507,25 +577,31 @@ fn spawn_refreshing_destination() -> (String, mpsc::Receiver<RecordedRequest>) {
 }
 
 fn spawn_destination() -> (String, mpsc::Receiver<Vec<u8>>) {
+    spawn_batch_destination(1)
+}
+
+fn spawn_batch_destination(count: usize) -> (String, mpsc::Receiver<Vec<u8>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("destination should bind");
     let address = listener
         .local_addr()
         .expect("destination address should read");
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("delivery request should connect");
-        let request = read_http_request(&mut stream);
-        sender.send(request).expect("request should be recorded");
-        let response = br#"{"accepted":1,"duplicates":0,"rejected":0,"errors":[]}"#;
-        write!(
+        for _ in 0..count {
+            let (mut stream, _) = listener.accept().expect("delivery request should connect");
+            let request = read_http_request(&mut stream);
+            sender.send(request).expect("request should be recorded");
+            let response = br#"{"accepted":1,"duplicates":0,"rejected":0,"errors":[]}"#;
+            write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             response.len()
         )
         .expect("response headers should write");
-        stream
-            .write_all(response)
-            .expect("response body should write");
+            stream
+                .write_all(response)
+                .expect("response body should write");
+        }
     });
     (format!("http://{address}/v1/agent-usage/events"), receiver)
 }

@@ -11,9 +11,8 @@ use abyss_delivery_plugin::{
     DeliveryAuthenticationManager, DeliveryControlServer, DeliveryPluginConfig,
     DeliveryPluginError, EventUploader, WorkerStartupInfoGuard,
 };
-use abyss_sdk::plugin::{BrokerPlugin, BrokerPluginError};
+use abyss_sdk::plugin::BrokerPlugin;
 use clap::Parser;
-use futures_util::StreamExt as _;
 
 /// Runs the official Agent event delivery plugin.
 #[derive(Parser)]
@@ -91,15 +90,7 @@ async fn run_worker(
             )
         })
         .transpose()?;
-    let receive = async {
-        while let Some(event) = events.next().await {
-            uploader.deliver(event?).await?;
-        }
-        events
-            .take_close()
-            .ok_or(BrokerPluginError::UnexpectedEof)?;
-        Ok(())
-    };
+    let receive = uploader.deliver_stream(&mut events, &config.delivery.batch);
     tokio::pin!(receive);
     tokio::select! {
         result = &mut receive => result,
