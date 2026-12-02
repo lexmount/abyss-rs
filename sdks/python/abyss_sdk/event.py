@@ -1,8 +1,8 @@
 """Typed Agent event contract carried by plugin protocol version 1."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-import re
 from datetime import datetime
 from typing import Any, Literal, Optional, cast
 
