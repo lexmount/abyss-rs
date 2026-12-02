@@ -97,6 +97,9 @@ for configuration, capture controls, and lifecycle commands.
 
 ## Broker
 
+The [Chromium proxy extension](integrations/chromium/README.md) can route
+selected browser domains to the same broker as your transparent ingress.
+
 `abyss-broker` is Abyss's standalone endpoint runtime. It
 accepts explicit proxy connections or flows from external platform adapters,
 applies TLS and capture policies, parses supported agent traffic, and publishes

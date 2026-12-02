@@ -44,6 +44,16 @@ jobs:
       - name: Exercise IPv4, IPv6, TLS and device lifecycle
         run: sudo "$(command -v python3)" -B scripts/blackbox_abyss_broker_macos_tun.py
 
+      - name: Verify the Chromium shared-broker integration
+        run: |
+          python3 -m venv "$RUNNER_TEMP/chromium-env"
+          python="$RUNNER_TEMP/chromium-env/bin/python"
+          "$python" -m pip install playwright==1.58.0
+          "$python" -m playwright install chromium
+          PYTHONPATH=integrations/chromium "$python" -m unittest discover -s integrations/chromium/tests -v
+          node --test integrations/chromium/tests/pac.test.mjs
+          "$python" integrations/chromium/tests/browser_blackbox.py
+
   build:
     name: Rust build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

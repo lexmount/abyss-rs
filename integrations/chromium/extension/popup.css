@@ -1,0 +1,39 @@
+body {
+  width: 270px;
+  margin: 0;
+  background: #f6f8fa;
+  color: #152a38;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+}
+main {
+  padding: 20px;
+}
+h1 {
+  font-size: 20px;
+  margin: 0 0 16px;
+}
+#status {
+  font-weight: 600;
+  margin: 0;
+}
+#detail {
+  overflow-wrap: anywhere;
+  color: #435968;
+  margin: 6px 0 16px;
+}
+button {
+  width: 100%;
+  background: #15565b;
+  color: white;
+  border: 0;
+  border-radius: 6px;
+  padding: 10px;
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}

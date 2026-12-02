@@ -7,6 +7,13 @@ Source baseline: `01639cbc10c2dcf705e24d3d75ee5552a15ec3f1` (workspace version
 Scope refined on 2026-11-17: reuse CLI/App configuration, launch a separate
 browser broker, and require no `abyss-rs` functional changes for Phase 1.
 
+## Implementation update
+
+The [shared-broker prototype](chromium-shared-broker.md) supersedes the separate
+instance and policy-import assumptions below. Since multi-ingress support landed,
+the browser can attach to the existing explicit listener alongside the transparent
+ingress. The remaining sections document the original feasibility study.
+
 ## Decision
 
 An Oxylabs-style proxy manager is feasible. The highest-reuse route is a Manifest
