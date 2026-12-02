@@ -1,0 +1,7 @@
+# Model routing and the terminal in the Quick Start
+
+The English Quick Start pairs each command with its own visual. The screenshot links to the [terminal guide](tui.md). It shows the Home screen of the compiled CLI, including the observed agents list, current transfer rates and history. A local broker API fixture supplies synthetic traffic samples to the running terminal. The screenshot contains no user sessions.
+
+The routing picture adapts the agent cards, curved connections and contrasting central panel of [Magpie’s architecture illustration](https://github.com/yetone/magpie/blob/61c2da9b371168fcf27607c2489127b485e1c16a/site/public/img/architecture.svg). Both SVGs carry the source and icon license notices. The Abyss panel uses the mark from the terminal dashboard and names the protocols, model selection and proxy modes for this runtime. The right column shows API keys, the supported Claude subscription, and configurable HTTPS providers. The highlighted Codex path and the command use DeepSeek’s `deepseek-v4-pro`, which appears in the [compatibility matrix](../scripts/agent_matrix_ci/catalog.py). The example assumes the imported catalog defines the `deepseek` provider and its `team` credential alias.
+
+Verify both pictures and guide links in the rendered README with light and dark preferences at desktop and phone widths. Exercise the interactive TUI and model-route CLI black boxes and confirm that importing the example catalog and selecting the model returns the documented choice.
