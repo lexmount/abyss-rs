@@ -185,7 +185,9 @@ impl Connectors {
         };
         self.save(&records)?;
         state.records = records;
-        state.subscriptions.remove(&id);
+        if let Some(worker) = state.subscriptions.remove(&id) {
+            worker.stop().await;
+        }
         if let Some((record, stream)) = start {
             state.subscriptions.insert(
                 id,

@@ -5,18 +5,16 @@ use std::{io, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
     process::{Child, Command},
+    sync::oneshot,
     task::JoinHandle,
 };
 
 use super::Record;
 
-/// Aborting the owning task closes the command pipe and terminates the child.
-pub(super) struct Subscription(JoinHandle<()>);
-
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
+/// Closing the stop channel cancels the worker, including on broker shutdown.
+pub(super) struct Subscription {
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<()>,
 }
 
 impl Subscription {
@@ -59,27 +57,59 @@ impl Subscription {
     }
 
     pub(super) fn start(endpoint: Arc<str>, record: Record, initial: Option<Child>) -> Self {
-        Self(tokio::spawn(async move {
-            let mut initial = initial;
-            loop {
-                let worker = match initial.take() {
-                    Some(child) => Ok(child),
-                    None => Self::connect(&endpoint, &record).await,
+        let (stop, stopped) = oneshot::channel();
+        Self {
+            stop,
+            task: tokio::spawn(Self::supervise(endpoint, record, initial, stopped)),
+        }
+    }
+
+    /// Complete the stop before acknowledging a durable disable or deletion.
+    pub(super) async fn stop(self) {
+        let _sent = self.stop.send(());
+        let _joined = self.task.await;
+    }
+
+    #[expect(
+        clippy::integer_division_remainder_used,
+        reason = "tokio::select! uses remainder internally"
+    )]
+    async fn supervise(
+        endpoint: Arc<str>,
+        record: Record,
+        mut initial: Option<Child>,
+        mut stop: oneshot::Receiver<()>,
+    ) {
+        loop {
+            let worker = match initial.take() {
+                Some(child) => Ok(child),
+                None => Self::connect(&endpoint, &record).await,
+            };
+            if let Ok(mut child) = worker {
+                let mut lifetime = child.stdin.take().expect("worker keeps its lifetime pipe");
+                // A stop during the bounded handshake wins before activation. Keep
+                // stdin out of Child::wait so EOF still means the parent has gone.
+                let running = async {
+                    lifetime.write_all(b"A").await?;
+                    child.wait().await.map(|_| ())
                 };
-                if let Ok(mut child) = worker {
-                    if let Some(input) = &mut child.stdin
-                        && input.write_all(b"A").await.is_ok()
-                    {
-                        // Child::wait normally closes stdin. Keep the pipe open as a
-                        // parent-lifetime signal until this session ends or is cancelled.
-                        let _lifetime = child.stdin.take();
-                        let _status = child.wait().await;
+                tokio::select! {
+                    biased;
+                    _stop = &mut stop => {
+                        drop(lifetime);
+                        let _killed = child.start_kill();
+                        let _exit = child.wait().await;
+                        return;
                     }
-                } else {
-                    tracing::warn!(connector = %record.id, "connector worker could not start");
+                    _exit = running => {}
                 }
-                tokio::time::sleep(Duration::from_secs(1)).await;
+            } else {
+                tracing::warn!(connector = %record.id, "connector worker could not start");
             }
-        }))
+            tokio::select! {
+                _stop = &mut stop => return,
+                () = tokio::time::sleep(Duration::from_secs(1)) => {}
+            }
+        }
     }
 }

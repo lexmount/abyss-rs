@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from queue import Empty, Queue
 import ssl
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -85,6 +86,36 @@ def deliveries(receiver, expected, reference):
             assert not any(h.get("value") == "Bearer private" for h in event["headers"])
 
 
+def windows_operator_rotation(broker, saved):
+    # Exercise the documented SYSTEM-to-operator provisioning and a subsequent
+    # rotation using only disposable files and unassigned fixture account SIDs.
+    directory = broker.directory / "token.connectors"
+    previous_sid = None
+    for rid in (1001, 1002):
+        sid = f"S-1-5-21-123456789-123456789-123456789-{rid}"
+        old_token = (directory / "management.token").read_text()
+        broker.close()
+        directory.rename(broker.directory / f"retired-{rid}")
+        with patch.dict(os.environ, {"ABYSS_CONNECTOR_OPERATOR_SID": sid}):
+            broker.restart()
+        control(broker, credential=old_token, expected=401)
+        assert control(broker) == [saved]
+        command = (
+            "$acl=Get-Acl -LiteralPath $env:TEST_TOKEN_PATH;"
+            "$acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | "
+            "Where-Object { $_.AccessControlType -eq 'Allow' -and "
+            "($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadData) } | "
+            "ForEach-Object { $_.IdentityReference.Value }"
+        )
+        readers = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+            env=dict(os.environ, TEST_TOKEN_PATH=str(directory / "management.token")),
+            text=True,
+        ).splitlines()
+        assert sid in readers and previous_sid not in readers
+        previous_sid = sid
+
+
 def check(broker, receiver):
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
@@ -152,6 +183,8 @@ def check(broker, receiver):
         pass
     else:
         raise AssertionError("disabled or deleted connector received an event")
+    if os.name == "nt":
+        windows_operator_rotation(broker, public)
     control(broker, {"op": "delete", "id": public["id"]})
     assert control(broker) == []
     (broker.home / "connectors/registry.json").write_text("invalid json")
