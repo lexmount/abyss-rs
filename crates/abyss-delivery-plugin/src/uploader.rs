@@ -1,17 +1,14 @@
 //! Translation, HTTP delivery, and plugin-owned failed-delivery persistence.
 
 mod batch;
+mod spool;
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use abyss_sdk::plugin::{AgentEvent, Conversation, ImageAttachment, TokenUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::{
-    fs::{self, OpenOptions},
-    io::AsyncWriteExt as _,
-    sync::Mutex,
-};
+use tokio::sync::Mutex;
 
 use crate::{
     authentication::DeliveryAuthenticationManager, config::DeliveryPluginConfig,
@@ -23,7 +20,7 @@ pub struct EventUploader {
     client: reqwest::Client,
     endpoint: String,
     spool_enabled: bool,
-    spool_path: PathBuf,
+    spool_file: spool::SpoolFile,
     authentication: Arc<DeliveryAuthenticationManager>,
     delivery_lock: Mutex<batch::PendingBatch>,
 }
@@ -55,7 +52,7 @@ impl EventUploader {
             client,
             endpoint: config.delivery.endpoint.clone(),
             spool_enabled: config.delivery.spool_enabled,
-            spool_path: config.spool_path(),
+            spool_file: spool::SpoolFile::new(config.spool_path()),
             authentication,
             delivery_lock: Mutex::new(batch::PendingBatch::empty()),
         })
@@ -135,7 +132,7 @@ impl EventUploader {
     }
 
     async fn replay_spool_locked(&self) -> Result<ReplaySummary, DeliveryPluginError> {
-        let body = match fs::read(&self.spool_path).await {
+        let body = match self.spool_file.read().await {
             Ok(body) => body,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(ReplaySummary {
@@ -164,12 +161,16 @@ impl EventUploader {
             replayed = replayed.saturating_add(1);
         }
         let remaining = records.split_off(replayed);
+        let remaining_count = remaining.len();
         if replayed > 0 || remaining.is_empty() {
-            self.replace_spool(&remaining).await?;
+            self.spool_file
+                .replace(remaining)
+                .await
+                .map_err(|source| self.spool_error(source.to_string()))?;
         }
         Ok(ReplaySummary {
             replayed,
-            remaining: remaining.len(),
+            remaining: remaining_count,
         })
     }
 
@@ -180,7 +181,7 @@ impl EventUploader {
     /// Returns an error when the spool cannot be read.
     pub async fn spooled_event_count(&self) -> Result<usize, DeliveryPluginError> {
         let _guard = self.delivery_lock.lock().await;
-        match fs::read(&self.spool_path).await {
+        match self.spool_file.read().await {
             Ok(body) => body
                 .split(|byte| *byte == b'\n')
                 .filter(|line| !line.is_empty())
@@ -248,102 +249,21 @@ impl EventUploader {
         request: &IngestEventsRequest,
         reason: &str,
     ) -> Result<(), DeliveryPluginError> {
-        if let Some(parent) = self.spool_path.parent() {
-            fs::create_dir_all(parent)
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))?;
-        }
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.spool_path)
-            .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
         let mut line = serde_json::to_vec(&SpoolRecord {
             reason: reason.to_owned(),
             request,
         })
         .map_err(|source| self.spool_error(source.to_string()))?;
         line.push(b'\n');
-        file.write_all(&line)
+        self.spool_file
+            .append(line)
             .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
-        file.flush()
-            .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
-        Ok(())
-    }
-
-    async fn replace_spool(&self, records: &[SpoolRecord]) -> Result<(), DeliveryPluginError> {
-        if records.is_empty() {
-            return match fs::remove_file(&self.spool_path).await {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(source) => Err(self.spool_error(source.to_string())),
-            };
-        }
-        let parent = self
-            .spool_path
-            .parent()
-            .ok_or_else(|| self.spool_error("spool path has no parent directory".to_owned()))?;
-        fs::create_dir_all(parent)
-            .await
-            .map_err(|source| self.spool_error(source.to_string()))?;
-        let temporary = self
-            .spool_path
-            .with_extension(format!("tmp.{}", std::process::id()));
-        let mut options = fs::OpenOptions::new();
-        options.create(true).write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            options.mode(0o600);
-        }
-        let result = async {
-            let mut file = options
-                .open(&temporary)
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))?;
-            for record in records {
-                let mut line = serde_json::to_vec(record)
-                    .map_err(|source| self.spool_error(source.to_string()))?;
-                line.push(b'\n');
-                file.write_all(&line)
-                    .await
-                    .map_err(|source| self.spool_error(source.to_string()))?;
-            }
-            file.flush()
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))?;
-            drop(file);
-            Self::replace_file(&temporary, &self.spool_path)
-                .await
-                .map_err(|source| self.spool_error(source.to_string()))
-        }
-        .await;
-        if result.is_err() {
-            drop(fs::remove_file(&temporary).await);
-        }
-        result
-    }
-
-    async fn replace_file(
-        temporary: &std::path::Path,
-        path: &std::path::Path,
-    ) -> std::io::Result<()> {
-        match fs::rename(temporary, path).await {
-            Ok(()) => Ok(()),
-            #[cfg(windows)]
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                fs::remove_file(path).await?;
-                fs::rename(temporary, path).await
-            }
-            Err(error) => Err(error),
-        }
+            .map_err(|source| self.spool_error(source.to_string()))
     }
 
     fn spool_error(&self, detail: String) -> DeliveryPluginError {
         DeliveryPluginError::Spool {
-            path: self.spool_path.clone(),
+            path: self.spool_file.path().to_owned(),
             detail,
         }
     }
