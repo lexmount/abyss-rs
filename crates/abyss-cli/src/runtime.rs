@@ -68,8 +68,7 @@ pub fn ensure_started_with_progress(
     requested_port: Option<u16>,
     progress: &mut dyn FnMut(RuntimeStartProgress),
 ) -> Result<RunningBroker, CliError> {
-    ensure_config(paths)?;
-    let mut config = LocalConfig::load(&paths.config_file())?;
+    let mut config = ensure_config(paths)?;
     let config_changed = requested_port
         .map(|port| config.set_explicit_proxy_port(port))
         .transpose()?
@@ -115,10 +114,14 @@ fn sync_delivery_credential(
 }
 
 /// Loads, validates, and seeds the CLI-owned configuration files.
-pub fn ensure_config(paths: &CliPaths) -> Result<(), CliError> {
+fn ensure_config(paths: &CliPaths) -> Result<LocalConfig, CliError> {
     let config_path = paths.config_file();
     let config = LocalConfig::load(&config_path)?;
     config.require_explicit_ingress()?;
+    config
+        .proxy
+        .startup_entries()
+        .map_err(|error| CliError::InvalidConfiguration(error.to_string()))?;
     let policy_path = paths.runtime_policy_file();
     let policy = LocalRuntimePolicy::load(&policy_path)?;
     CliProductConfig::load(&paths.product_config_file())?;
@@ -128,7 +131,7 @@ pub fn ensure_config(paths: &CliPaths) -> Result<(), CliError> {
     if !policy_path.exists() {
         policy.write(&policy_path)?;
     }
-    Ok(())
+    Ok(config)
 }
 
 fn wait_for_broker(endpoint: &BrokerEndpoint) -> Result<SocketAddr, CliError> {
@@ -238,6 +241,24 @@ mod tests {
         for (list, reason) in [
             ("proxy = []", "at least one listener"),
             (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_tun'\nlisten_addr='127.0.0.1:0'",
+                "accepts no listen_addr",
+            ),
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='linux_tun'",
+                "device_name",
+            ),
+            #[cfg(not(target_os = "macos"))]
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_tun'",
+                "unavailable",
+            ),
+            #[cfg(target_os = "macos")]
+            (
+                "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='linux_tun'\ndevice_name='abyss0'",
+                "unavailable",
+            ),
+            (
                 "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_network_extension'",
                 "first proxy listener",
             ),
@@ -247,7 +268,7 @@ mod tests {
             ),
             (
                 "[[proxy]]\nmode='explicit'\n[[proxy]]\nmode='macos_tun'\n[[proxy]]\nmode='macos_tun'",
-                "only once",
+                "duplicate proxy ingress mode",
             ),
         ] {
             let original = format!("schema_version = 2\n{list}\n");

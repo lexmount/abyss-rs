@@ -1,0 +1,16 @@
+[package]
+name = "abyss-broker-config"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish = false
+description = "Startup listener configuration shared by the broker and CLI"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -6,6 +6,7 @@ members = [
     "crates/abyss-query-cli",
     "crates/abyss-delivery-plugin",
     "crates/abyss-broker",
+    "crates/abyss-broker-config",
     "crates/abyss-mitm",
     "crates/abyss-model-route",
     "crates/abyss-plugin-protocol",
@@ -23,6 +24,7 @@ license-file = "LICENSE"
 repository = "https://github.com/lexmount/abyss-rs"
 
 [workspace.dependencies]
+abyss-broker-config = { path = "crates/abyss-broker-config" }
 abyss-data-client = { path = "crates/abyss-data-client", version = "2.0.0" }
 abyss-agent-hook = { path = "crates/abyss-agent-hook", version = "2.0.0" }
 abyss-mitm = { path = "crates/abyss-mitm", version = "2.0.0" }

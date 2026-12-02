@@ -26,7 +26,9 @@ adapters read the first listener through the singular status fields. The CLI
 finds its `explicit_http` listener by source. Its `--port` option updates only
 that listener. All listeners share the upstream route and broker policies.
 
-The broker resolves and validates the complete plan before binding. A single
+The CLI and broker share the listener schema and platform checks. The CLI validates
+the configuration before writing a new port or starting platform services. The
+broker resolves the complete plan before binding. A single
 worker owns the bound listeners, selects ready accepts fairly and shares one
 connection limit and shutdown deadline across them. Connection preparation
 runs in the existing per-connection tasks. Partial startup releases earlier

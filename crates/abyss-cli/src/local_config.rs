@@ -12,12 +12,14 @@ use std::{
 };
 
 use abyss_agent_hook::HooksConfig;
+use abyss_broker_config::{
+    IngressList, ProxyIngressMode, SCHEMA_VERSION as BROKER_CONFIG_SCHEMA_VERSION,
+};
 use abyss_mitm::{TlsDecryptionAction, TlsDecryptionPolicy, TlsDecryptionRule};
 use serde::{Deserialize, Serialize};
 
 use crate::{error::CliError, filesystem};
 
-const BROKER_CONFIG_SCHEMA_VERSION: u32 = 2;
 const RUNTIME_POLICY_SCHEMA_VERSION: u32 = 1;
 const PACKAGED_BROKER_CONFIG: &str = include_str!("../defaults/broker-config.toml");
 const PACKAGED_RUNTIME_POLICY: &str = include_str!("../defaults/runtime-policy.toml");
@@ -34,8 +36,8 @@ pub struct LocalConfig {
     #[serde(default)]
     pub ca: LocalCaConfig,
     /// Explicit proxy settings consumed by the broker.
-    #[serde(default = "default_proxy_list")]
-    pub proxy: Vec<LocalIngressConfig>,
+    #[serde(default)]
+    pub proxy: IngressList,
     /// Initial upstream route shared by every listener.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
@@ -95,47 +97,6 @@ impl Default for LocalCaConfig {
     }
 }
 
-/// Cross-platform proxy modes accepted by the shared startup schema.
-#[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LocalProxyMode {
-    #[default]
-    Explicit,
-    MacosNetworkExtension,
-    WindowsWfp,
-    LinuxTun,
-    MacosTun,
-}
-
-/// Settings for one entry of the ordered listener list.
-#[derive(Debug, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct LocalIngressConfig {
-    mode: LocalProxyMode,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    listen_addr: Option<SocketAddr>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    socket_path: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    device_name: Option<String>,
-}
-
-fn default_proxy_list() -> Vec<LocalIngressConfig> {
-    // Match the broker when reading a file with no proxy section. Newly seeded
-    // CLI files explicitly specify their HTTP listener in the packaged config.
-    let mode = if cfg!(target_os = "macos") {
-        LocalProxyMode::MacosNetworkExtension
-    } else if cfg!(target_os = "windows") {
-        LocalProxyMode::WindowsWfp
-    } else {
-        LocalProxyMode::Explicit
-    };
-    vec![LocalIngressConfig {
-        mode,
-        ..LocalIngressConfig::default()
-    }]
-}
-
 /// Dynamic broker policy persisted separately from startup settings.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -175,7 +136,7 @@ impl Default for LocalConfig {
             schema_version: BROKER_CONFIG_SCHEMA_VERSION,
             devtools: LocalDevtoolsConfig::default(),
             ca: LocalCaConfig::default(),
-            proxy: vec![LocalIngressConfig::default()],
+            proxy: IngressList::single(ProxyIngressMode::Explicit),
             upstream: None,
         }
     }
@@ -220,7 +181,7 @@ impl LocalConfig {
     ) -> Result<bool, CliError> {
         self.validate_proxy()?;
         let index = self.explicit_index()?;
-        let ingress = &mut self.proxy[index];
+        let ingress = &mut self.proxy.entries[index];
         let mut desired = ingress
             .listen_addr
             .unwrap_or_else(|| loopback_proxy_listen_addr(requested_port));
@@ -239,8 +200,9 @@ impl LocalConfig {
 
     fn explicit_index(&self) -> Result<usize, CliError> {
         self.proxy
+            .entries
             .iter()
-            .position(|entry| matches!(entry.mode, LocalProxyMode::Explicit))
+            .position(|entry| matches!(entry.mode, ProxyIngressMode::Explicit))
             .ok_or_else(|| {
                 CliError::InvalidConfiguration(
                     "the Abyss CLI requires an explicit proxy ingress".to_owned(),
@@ -255,36 +217,13 @@ impl LocalConfig {
     }
 
     fn validate_proxy(&self) -> Result<(), CliError> {
-        if self.proxy.is_empty() {
-            return Err(CliError::InvalidConfiguration(
-                "proxy must contain at least one listener".to_owned(),
-            ));
-        }
-        for (index, entry) in self.proxy.iter().enumerate() {
-            if self.proxy[..index]
-                .iter()
-                .any(|other| other.mode == entry.mode)
-            {
-                return Err(CliError::InvalidConfiguration(
-                    "each proxy mode may appear only once".to_owned(),
-                ));
-            }
-            if index != 0
-                && matches!(
-                    entry.mode,
-                    LocalProxyMode::MacosNetworkExtension | LocalProxyMode::WindowsWfp
-                )
-            {
-                return Err(CliError::InvalidConfiguration(
-                    "the desktop adapter must be the first proxy listener".to_owned(),
-                ));
-            }
-        }
+        self.proxy
+            .validated_entries()
+            .map_err(|error| CliError::InvalidConfiguration(error.to_string()))?;
         if let Some(upstream) = &self.upstream {
             upstream
                 .validate()
                 .map_err(|error| CliError::InvalidConfiguration(error.to_string()))?;
-            self.require_explicit_ingress()?;
         }
         Ok(())
     }
@@ -499,7 +438,7 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{LocalConfig, LocalProxyMode, LocalRuntimePolicy};
+    use super::{LocalConfig, LocalRuntimePolicy, ProxyIngressMode};
     use abyss_agent_hook::BuiltInHarness;
 
     fn test_directory() -> PathBuf {
@@ -676,8 +615,11 @@ mod tests {
         config
             .require_explicit_ingress()
             .expect("the open CLI default must use explicit proxy mode");
-        assert!(matches!(config.proxy[0].mode, LocalProxyMode::Explicit));
-        assert_eq!(config.proxy[0].listen_addr, None);
+        assert!(matches!(
+            config.proxy.entries[0].mode,
+            ProxyIngressMode::Explicit
+        ));
+        assert_eq!(config.proxy.entries[0].listen_addr, None);
         assert_eq!(config.devtools.log_location, Some(PathBuf::from("logs")));
         assert_eq!(config.ca.path, PathBuf::from("ca"));
 
@@ -784,10 +726,10 @@ mod tests {
     fn explicit_listener_omits_the_dynamic_default_and_accepts_custom_port() {
         let mut config = LocalConfig::default();
 
-        assert_eq!(config.proxy[0].listen_addr, None);
+        assert_eq!(config.proxy.entries[0].listen_addr, None);
         assert!(config.set_explicit_proxy_port(30123).unwrap());
         assert_eq!(
-            config.proxy[0].listen_addr,
+            config.proxy.entries[0].listen_addr,
             Some(
                 "127.0.0.1:30123"
                     .parse()
@@ -823,9 +765,15 @@ listen_addr = "[::1]:1234"
     #[test]
     fn ambiguous_explicit_port_is_rejected_before_editing() {
         let mut config = LocalConfig::default();
-        config.proxy.push(super::LocalIngressConfig::default());
+        config.proxy.entries.push(config.proxy.entries[0].clone());
         assert!(config.set_explicit_proxy_port(5678).is_err());
-        assert!(config.proxy.iter().all(|entry| entry.listen_addr.is_none()));
+        assert!(
+            config
+                .proxy
+                .entries
+                .iter()
+                .all(|entry| entry.listen_addr.is_none())
+        );
     }
 
     #[test]
@@ -838,10 +786,10 @@ listen_addr = "[::1]:1234"
         ] {
             let mut config = LocalConfig::default();
             let mut expected = listener.parse::<std::net::SocketAddr>().expect("listener");
-            config.proxy[0].listen_addr = Some(expected);
+            config.proxy.entries[0].listen_addr = Some(expected);
             expected.set_port(30123);
             assert!(config.set_explicit_proxy_port(30123).unwrap());
-            assert_eq!(config.proxy[0].listen_addr, Some(expected));
+            assert_eq!(config.proxy.entries[0].listen_addr, Some(expected));
             assert!(!config.set_explicit_proxy_port(30123).unwrap());
         }
     }

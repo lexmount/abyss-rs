@@ -99,7 +99,7 @@ async fn run(
         fingerprint_sha256 = %ca.fingerprint_sha256(),
         "abyss-broker external MITM root CA loaded"
     );
-    let proxy_plan = broker_config.proxy.plan()?;
+    let proxy_plan = broker_config.proxy_plan()?;
     let abyss_home = platform.abyss_home();
     let traffic = traffic::TrafficMonitor::new();
     let plugin_server = PluginServer::bind(&abyss_home, traffic.observed_agents.clone()).await?;
