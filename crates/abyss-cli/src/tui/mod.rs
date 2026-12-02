@@ -150,7 +150,13 @@ impl App {
                         self.connectors = rows;
                     }
                     Ok(Reply::Models(items)) => self.routes.models(items),
-                    Err(error) => self.message = Some(error.to_string()),
+                    Err(error) => {
+                        if self.page == Page::Connectors && !pending.write {
+                            self.connector_pid = None;
+                            self.connectors = Box::default();
+                        }
+                        self.message = Some(error.to_string());
+                    }
                 }
             }
         }
@@ -215,6 +221,8 @@ impl App {
         if self.page == Page::Connectors {
             return if self.connector_pid.is_some() {
                 "Online"
+            } else if self.message.is_some() {
+                "Offline"
             } else {
                 "Connecting"
             };

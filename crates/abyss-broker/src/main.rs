@@ -51,6 +51,9 @@ struct BrokerRuntime {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if cli.connector_worker {
+        return connectors::run_worker();
+    }
     let platform = platform_adapter();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()

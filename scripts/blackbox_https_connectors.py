@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check real broker event delivery, permission boundaries and receiver authentication."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from queue import Empty, Queue
 import ssl
+import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
@@ -16,6 +17,11 @@ from unittest.mock import patch
 from blackbox_abyss_broker_upstream import Broker, LocalServer, NextHop
 from blackbox_agent_parsing import Provider
 from blackbox_request_blocking import request
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks/python"))
+from abyss_sdk.plugin.framing import read_json_frame, write_json_frame
+from abyss_sdk.plugin.transport import connect_plugin_transport
 
 
 class Receiver(BaseHTTPRequestHandler):
@@ -65,22 +71,18 @@ def emit(broker, marker):
     )
 
 
-def deliveries(receiver, expected):
+def deliveries(receiver, expected, reference):
     rows = [receiver.received.get(timeout=8) for _ in range(len(expected) * 2)]
     for destination in expected:
         frames = [row[3] for row in rows if row[:3] == destination]
         assert [frame["type"] for frame in frames] == ["agent_event", "agent_event"]
+        assert frames == reference
         events = [frame["event"] for frame in frames]
         assert [event["side"] for event in events] == ["request", "response"]
         for event in events:
             assert event["session_id"] == "connector-test"
             assert "auth_token" not in event
             assert not any(h.get("value") == "Bearer private" for h in event["headers"])
-    if len(expected) > 1:
-        # All subscribers receive exactly the same normalized event.
-        for side in ("request", "response"):
-            events = [r[3] for r in rows if r[3]["event"]["side"] == side]
-            assert all(event == events[0] for event in events)
 
 
 def check(broker, receiver):
@@ -111,22 +113,52 @@ def check(broker, receiver):
     anonymous = ("/public", None, 204)
     valid = ("/protected", "Bearer connector-fixture", 204)
     invalid = ("/protected", "Bearer invalid", 401)
-    emit(broker, "all enabled")
-    deliveries(receiver, [anonymous, valid, invalid])
-    control(broker, {"op": "set_enabled", "id": public["id"], "enabled": False})
-    emit(broker, "anonymous disabled")
-    deliveries(receiver, [valid, invalid])
-    control(broker, {"op": "delete", "id": public["id"]})
+    endpoint = json.loads((broker.directory / "startup.json").read_text())[
+        "plugin_endpoint"
+    ]
+    with closing(connect_plugin_transport(endpoint)) as local:
+        write_json_frame(
+            local,
+            {
+                "type": "plugin_hello",
+                "plugin_id": "connector-reference",
+                "protocol_version": 1,
+                "capabilities": ["agent_events"],
+            },
+        )
+        assert read_json_frame(local)["type"] == "broker_hello"
+        for capture in (True, False):
+            policy["harness_usage"]["config"]["content"]["conversation_text"] = capture
+            broker.request("PUT", "/v1/hooks/config", policy)
+            marker = "fixture-content-parity"
+            emit(broker, marker)
+            frames = [read_json_frame(local), read_json_frame(local)]
+            assert (marker in json.dumps(frames)) == capture
+            deliveries(receiver, [anonymous, valid, invalid], frames)
+        control(broker, {"op": "set_enabled", "id": public["id"], "enabled": False})
+        emit(broker, "anonymous disabled")
+        deliveries(
+            receiver, [valid, invalid], [read_json_frame(local), read_json_frame(local)]
+        )
     for row in control(broker):
-        control(broker, {"op": "delete", "id": row["id"]})
-    emit(broker, "all deleted")
+        if row["id"] != public["id"]:
+            control(broker, {"op": "delete", "id": row["id"]})
+    broker.restart()
+    assert control(broker) == [public]
+    emit(broker, "disabled or deleted after restart")
     try:
         receiver.received.get(timeout=0.4)
     except Empty:
         pass
     else:
         raise AssertionError("disabled or deleted connector received an event")
+    control(broker, {"op": "delete", "id": public["id"]})
     assert control(broker) == []
+    (broker.home / "connectors/registry.json").write_text("invalid json")
+    broker.restart()
+    assert broker.request("GET", "/v1/proxy/status")["lifecycle"] == "running"
+    control(broker, credential=broker.token, expected=503)
+    emit(broker, "proxy still available")
 
 
 def main():

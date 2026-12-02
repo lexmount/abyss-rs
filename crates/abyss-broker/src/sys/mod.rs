@@ -44,4 +44,4 @@ pub fn private_directory(path: &std::path::Path) -> std::io::Result<()> {
 #[cfg(windows)]
 mod private_directory;
 #[cfg(windows)]
-pub use private_directory::private_directory;
+pub use private_directory::{operator_directory, private_directory};

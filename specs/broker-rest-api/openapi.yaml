@@ -17,6 +17,8 @@ paths:
       operationId: listConnectors
       security: [{ connectorBearer: [] }]
       responses:
+        "503":
+          description: Connector management could not initialize.
         "200":
           $ref: "#/components/responses/ConnectorList"
         "401":
@@ -70,6 +72,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Connector management could not initialize.
         "422":
           description: Unsupported callback, authentication or malformed operation.
   /healthz:

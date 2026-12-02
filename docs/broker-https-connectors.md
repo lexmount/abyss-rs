@@ -5,7 +5,7 @@ agent_event envelope to one administrator-configured HTTPS URL. The payload
 retains the broker's capture-policy decisions. Conversation text, tool content,
 images and application metadata can still contain private information.
 
-Each enabled connector owns a Rust SDK plugin session inside the broker process.
+Each enabled connector runs a dedicated SDK plugin process. The broker starts its own installed executable in worker mode, passing configuration and the endpoint over a private pipe.
 It performs the usual platform IPC handshake. Separate sessions isolate slow
 destinations, keep events ordered per destination and inherit the bounded,
 best-effort broker event stream. An unsuccessful HTTP status or a timeout ends
@@ -14,8 +14,7 @@ optional bearer credential only to its configured destination.
 
 The operator-authenticated local GET and POST /v1/connectors endpoints list and mutate
 the broker's single registry. Commands operate on stable IDs. Responses omit
-bearer secrets. A replacement file commits a change before the worker set is
-updated. New subscriptions and reconnects use the broker's actual IPC endpoint.
+bearer secrets. A replacement file commits a change before the worker begins sending. A private activation byte releases the worker after the SDK handshake. Closing the control pipe terminates the worker even if its parent exits unexpectedly. New subscriptions and reconnects use the broker's actual IPC endpoint.
 
 The callback kind is explicit in the stored configuration and HTTP envelope.
 Only agent_event is supported in this revision. A future decision callback
@@ -39,7 +38,7 @@ Configuring a receiver requires read access to this capability. A Unix installer
 can provision the directory setgid and group-readable for a trusted operator
 group. The durable registry lives in a broker-owned private directory alongside
 the runtime policy. On Windows a protected DACL grants the owner, Administrators
-and SYSTEM access. New records start disabled. The callback subscription is
+and SYSTEM access. A managed Windows service can set `ABYSS_CONNECTOR_OPERATOR_SID` to the authorized account SID to grant read access to the separate operator token. New records start disabled. The callback subscription is
 explicit even when the administrator accepts its default.
 
 The adapter serializes the protocol crate's own `BrokerMessage::AgentEvent`.
@@ -52,3 +51,5 @@ The [management contract](../specs/broker-rest-api/openapi.yaml),
 [HTTPS black-box](../scripts/blackbox_https_connectors.py) and
 [terminal black-box](../scripts/blackbox_tui.py) cover both administration
 and delivery. Desktop clients require a broker release containing this change.
+
+A damaged registry or unsafe operator directory makes only the connector routes return HTTP 503. Repair the private path and restart the broker to reload it. A failed plugin handshake or TLS initialization affects its destination only.

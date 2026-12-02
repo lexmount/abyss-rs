@@ -46,11 +46,40 @@ fn wide(value: &OsStr) -> Vec<u16> {
 ///
 /// Returns an error for unsafe existing paths, unexpected owners or filesystem failures.
 pub fn private_directory(path: &Path) -> io::Result<()> {
+    open_directory(path, DIRECTORY_ACL)
+}
+
+/// The machine service may grant read and traverse to one explicitly provisioned
+/// local, domain or Microsoft Entra account. All registry credentials stay private.
+///
+/// # Errors
+///
+/// Returns an error for invalid operator SIDs or unsafe filesystem state.
+pub fn operator_directory(path: &Path) -> io::Result<()> {
+    let Ok(sid) = std::env::var("ABYSS_CONNECTOR_OPERATOR_SID") else {
+        return private_directory(path);
+    };
+    // A system installation without an interactive operator retains the private default.
+    if sid == "S-1-5-18" {
+        return private_directory(path);
+    }
+    if !(sid.starts_with("S-1-5-21-") || sid.starts_with("S-1-12-1-"))
+        || !sid.bytes().skip(2).all(|c| c.is_ascii_digit() || c == b'-')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected an operator account SID",
+        ));
+    }
+    open_directory(path, &format!("{DIRECTORY_ACL}(A;OICI;0x1200a9;;;{sid})"))
+}
+
+fn open_directory(path: &Path, acl: &str) -> io::Result<()> {
     let mut descriptor = ptr::null_mut();
     // SAFETY: the UTF-16 input is terminated and the output is writable.
     if unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            wide(OsStr::new(DIRECTORY_ACL)).as_ptr(),
+            wide(OsStr::new(acl)).as_ptr(),
             SDDL_REVISION_1,
             &raw mut descriptor,
             ptr::null_mut(),
@@ -82,10 +111,10 @@ pub fn private_directory(path: &Path) -> io::Result<()> {
             "Unsafe connector directory type",
         ));
     }
-    validate_existing(&name)
+    validate_existing(&name, &descriptor)
 }
 
-fn validate_existing(name: &[u16]) -> io::Result<()> {
+fn validate_existing(name: &[u16], requested: &LocalAllocation) -> io::Result<()> {
     let (mut owner, mut existing) = (ptr::null_mut(), ptr::null_mut());
     // SAFETY: name is terminated and the owner SID is borrowed from the returned descriptor.
     let status = unsafe {
@@ -132,11 +161,22 @@ fn validate_existing(name: &[u16]) -> io::Result<()> {
             "Unsafe connector directory owner",
         ));
     }
+    if acl_text(&existing)? == acl_text(requested)? {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Unexpected connector directory permissions",
+        ))
+    }
+}
+
+fn acl_text(descriptor: &LocalAllocation) -> io::Result<String> {
     let (mut sddl, mut length) = (ptr::null_mut(), 0_u32);
     // SAFETY: existing is a live descriptor; Win32 supplies a terminated UTF-16 string and its length.
     if unsafe {
         ConvertSecurityDescriptorToStringSecurityDescriptorW(
-            existing.0,
+            descriptor.0,
             SDDL_REVISION_1,
             DACL_SECURITY_INFORMATION,
             &raw mut sddl,
@@ -150,14 +190,7 @@ fn validate_existing(name: &[u16]) -> io::Result<()> {
     let length = usize::try_from(length).map_err(io::Error::other)?;
     // SAFETY: the API allocated length UTF-16 units (including the terminator).
     let actual = unsafe { slice::from_raw_parts(sddl, length) };
-    let text = String::from_utf16_lossy(actual);
-    // Some filesystems also set the auto-inherited control flag on a protected DACL.
-    if text.trim_end_matches('\0').replace("D:PAI(", "D:P(") == DIRECTORY_ACL {
-        Ok(())
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "Unsafe connector directory permissions",
-        ))
-    }
+    Ok(String::from_utf16_lossy(actual)
+        .trim_end_matches('\0')
+        .replace("D:PAI(", "D:P("))
 }

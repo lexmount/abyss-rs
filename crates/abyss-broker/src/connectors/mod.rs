@@ -1,12 +1,14 @@
 //! Durable connector registry and lifecycle of its SDK event subscriptions.
 
 mod adapter;
+mod worker;
+pub use worker::run_worker;
 pub mod control;
 
 use abyss_broker_config::connectors::{Authentication, Callback, ConnectorChange, ConnectorInfo};
-use reqwest::{Client, Url};
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, fs, io, path::PathBuf, sync::Arc};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -68,7 +70,6 @@ struct State {
 pub struct Connectors {
     path: PathBuf,
     endpoint: Arc<str>,
-    client: Client,
     state: Mutex<State>,
 }
 
@@ -92,27 +93,19 @@ impl Connectors {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(BrokerError::io("read connector registry", error)),
         };
-        let client = Client::builder()
-            .https_only(true)
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|_| BrokerError::invalid_config("Cannot initialize connector TLS client"))?;
         let mut subscriptions = BTreeMap::new();
         for record in &records {
             record.validate()?;
             if record.enabled {
                 subscriptions.insert(
                     record.id.clone(),
-                    Subscription::start(endpoint.clone(), record.clone(), client.clone(), None),
+                    Subscription::start(endpoint.clone(), record.clone(), None),
                 );
             }
         }
         Ok(Self {
             path,
             endpoint,
-            client,
             state: Mutex::new(State {
                 records,
                 subscriptions,
@@ -196,12 +189,7 @@ impl Connectors {
         if let Some((record, stream)) = start {
             state.subscriptions.insert(
                 id,
-                Subscription::start(
-                    self.endpoint.clone(),
-                    record,
-                    self.client.clone(),
-                    Some(stream),
-                ),
+                Subscription::start(self.endpoint.clone(), record, Some(stream)),
             );
         }
         Ok(state.records.iter().map(Record::info).collect())
@@ -210,10 +198,19 @@ impl Connectors {
     fn save(&self, records: &[Record]) -> Result<(), BrokerError> {
         let directory = self.path.parent().expect("registry has a parent");
         let write = || -> io::Result<()> {
+            #[cfg(unix)]
+            let parent = fs::File::open(directory)?;
             let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
             serde_json::to_writer(temporary.as_file_mut(), records)?;
             temporary.as_file().sync_all()?;
+            #[cfg(unix)]
+            parent.sync_all()?;
             temporary.persist(&self.path)?;
+            // The rename commits the visible state even if syncing its metadata fails.
+            #[cfg(unix)]
+            if let Err(error) = parent.sync_all() {
+                tracing::error!(%error, "connector registry installed but rename durability is uncertain");
+            }
             Ok(())
         };
         write().map_err(|source| BrokerError::io("save connector registry", source))

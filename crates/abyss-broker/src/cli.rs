@@ -15,6 +15,11 @@ pub const DEFAULT_API_ENDPOINT: &str = "127.0.0.1:0";
 #[command(name = "abyss-broker", version)]
 #[command(about = "Run the cross-platform Abyss broker proxy.")]
 pub struct Cli {
+    /// Private child process implementing the HTTPS plugin. Its configuration
+    /// and lifetime are provided by the parent through standard input.
+    #[arg(long, hide = true)]
+    pub connector_worker: bool,
+
     #[arg(
         long,
         default_value = DEFAULT_API_ENDPOINT,
