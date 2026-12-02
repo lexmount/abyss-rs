@@ -29,6 +29,9 @@ def events():
         ("dangling", "missing-parent", [call("find", "a")], [call("confirm", "g")]),
         ("inferred", None, [call("find", "a")], [call("confirm", "h")]),
         ("orphan", None, [{"role": "tool_result", "text": "unkeyed result"}], [call("find", "e"), call("confirm", "f")]),
+        ("mixed", None, [{"role": "tool_result", "call_id": key, "text": "ok"} for key in ("a", "unobserved")],
+         [call("confirm", "i")]),
+        ("results", None, [{"role": "tool_result", "call_id": "a", "text": "ok"}], [call("confirm", "j")]),
     ]):
         for side, entries in [("request", [user, *replay]), ("response", output)]:
             event = {
@@ -61,16 +64,17 @@ class TrajectoryScenario(Scenario):
         for tip, status, code in [("good", "passed", 0), ("bad", "mismatch", 11),
                                   ("gap", "indeterminate", 12), ("root", "indeterminate", 12),
                                   ("orphan", "indeterminate", 12), ("dangling", "indeterminate", 12),
-                                  ("inferred", "passed", 0)]:
+                                  ("inferred", "passed", 0), ("mixed", "indeterminate", 12),
+                                  ("results", "passed", 0)]:
             proc = subprocess.run([self.query, "sessions", "check-trajectory", pk, "--branch", tip,
                                    "--expected", str(expected)], env=self.environment, capture_output=True,
                                   text=True, check=False, timeout=30)
             require(proc.returncode == code, f"{tip} exit {proc.returncode}, {proc.stderr}, {proc.stdout}")
             data = json.loads(proc.stdout)["data"]
             require(data["status"] == status and data["branch"] == tip, f"{tip} verdict")
-            if tip in ("good", "inferred"):
+            if tip in ("good", "inferred", "results"):
                 require(data["steps"] == 2, "one call per emitted step")
-            if tip in ("orphan", "dangling"):
+            if tip in ("orphan", "dangling", "mixed"):
                 event = self.cli("events", "get", data["event_pk"])["data"]
                 require(event["event_id"] == f"{tip}-request", "link the request with missing ancestry")
             if tip == "bad":

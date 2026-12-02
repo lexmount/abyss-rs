@@ -14,7 +14,10 @@ whole conversation, and distinct response entries can legitimately call the
 same tool. Segment text previews are cut to zero. Read the root request event and each request with an inferred parent to
 detect a dangling previous-response pointer. A request containing a tool result
 without a call ID also implies missing history when the server finds no base. Only names and evidence locations
-appear in the result.
+appear in the result. While walking forward, resolve each replayed tool call
+and tool result against the ancestor responses using recorded call identities.
+A mixture of known and unobserved results can share one inferred base. Report
+that gap before comparing the tool sequence.
 
 Return the first difference with a one-based step and the event API URL plus
 zero-based entry index. A short sequence points to the final response. An

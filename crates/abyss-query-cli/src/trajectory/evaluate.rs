@@ -2,6 +2,7 @@
 
 use super::Exchange;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -22,6 +23,8 @@ struct Chunk {
 struct Entry {
     role: String,
     name: Option<String>,
+    call_id: Option<String>,
+    item_id: Option<String>,
 }
 
 impl Preview {
@@ -96,21 +99,69 @@ impl Outcome {
     }
 }
 
+/// Keep references to the normalized entries until the entire lineage has
+/// been checked. An unmatched result in a later replay can expose an earlier
+/// hole and invalidate a seemingly conclusive positional comparison.
 pub(super) struct Assessment<'a> {
     expected: &'a [String],
-    matched: usize,
+    calls: Vec<RecordedCall<'a>>,
+    by_call_id: HashMap<&'a str, &'a str>,
+    by_item_id: HashMap<&'a str, &'a str>,
     last: Option<Uuid>,
 }
 
+struct RecordedCall<'a> {
+    name: &'a str,
+    event_pk: Uuid,
+    entry_index: usize,
+}
+
 impl<'a> Assessment<'a> {
-    pub(super) const fn new(expected: &'a [String]) -> Self {
+    pub(super) fn new(expected: &'a [String]) -> Self {
         Self {
             expected,
-            matched: 0,
+            calls: Vec::new(),
+            by_call_id: HashMap::new(),
+            by_item_id: HashMap::new(),
             last: None,
         }
     }
-    pub(super) fn observe(&mut self, exchange: &Exchange) -> Option<Outcome> {
+
+    fn has_emitter(&self, entry: &Entry) -> bool {
+        let call_id = entry.call_id.as_deref().filter(|id| !id.is_empty());
+        if entry.role == "tool_result" {
+            // A tool result's item_id identifies the result itself.
+            return call_id.is_some_and(|id| self.by_call_id.contains_key(id));
+        }
+        let emitter = call_id.map_or_else(
+            || {
+                entry
+                    .item_id
+                    .as_deref()
+                    .and_then(|id| self.by_item_id.get(id))
+            },
+            |id| self.by_call_id.get(id),
+        );
+        emitter.is_some_and(|&name| entry.name.as_deref().is_none_or(|replay| replay == name))
+    }
+
+    pub(super) fn observe(&mut self, exchange: &'a Exchange) -> Option<Outcome> {
+        if let Some(request) = &exchange.request {
+            let gap = request
+                .chunks
+                .iter()
+                .flat_map(|chunk| &chunk.entries)
+                .any(|entry| {
+                    matches!(entry.role.as_str(), "tool_result" | "tool_call")
+                        && !self.has_emitter(entry)
+                });
+            if gap {
+                return Some(Outcome::gap(
+                    "request refers to an unobserved tool call",
+                    Some(request.event_pk),
+                ));
+            }
+        }
         let Some(response) = &exchange.response else {
             return Some(Outcome::gap("missing response", exchange.evidence()));
         };
@@ -126,47 +177,66 @@ impl<'a> Assessment<'a> {
         {
             match entry.role.as_str() {
                 "tool_call" => (),
+                "tool_result" if !self.has_emitter(entry) => {
+                    return Some(Outcome::gap(
+                        "response refers to an unobserved tool call",
+                        self.last,
+                    ));
+                }
                 "system" | "developer" | "user" | "assistant" | "reasoning" | "tool_result" => {
                     continue;
                 }
                 _ => return Some(Outcome::gap("unknown entry role", self.last)),
             }
-            let Some(name) = entry.name.as_ref().filter(|name| !name.trim().is_empty()) else {
+            let Some(name) = entry.name.as_deref().filter(|name| !name.trim().is_empty()) else {
                 return Some(Outcome::gap("unnamed tool call", self.last));
             };
-            let expected = self.expected.get(self.matched);
-            if Some(name) != expected {
-                return Some(Outcome::Mismatch {
+            self.calls.push(RecordedCall {
+                name,
+                event_pk: response.event_pk,
+                entry_index: index,
+            });
+            if let Some(id) = entry.call_id.as_deref().filter(|id| !id.is_empty()) {
+                self.by_call_id.insert(id, name);
+            }
+            if let Some(id) = entry.item_id.as_deref().filter(|id| !id.is_empty()) {
+                self.by_item_id.insert(id, name);
+            }
+        }
+        None
+    }
+
+    pub(super) fn finish(&self) -> Outcome {
+        let Some(last) = self.last.filter(|_| !self.calls.is_empty()) else {
+            return Outcome::gap("no tool-call evidence", self.last);
+        };
+        for (index, call) in self.calls.iter().enumerate() {
+            let expected = self.expected.get(index);
+            if expected.map(String::as_str) != Some(call.name) {
+                return Outcome::Mismatch {
                     kind: if expected.is_some() {
                         Difference::Different
                     } else {
                         Difference::Extra
                     },
-                    step: self.matched.saturating_add(1),
+                    step: index.saturating_add(1),
                     expected: expected.cloned(),
-                    actual: Some(name.clone()),
-                    event_pk: response.event_pk,
-                    entry_index: Some(index),
-                });
+                    actual: Some(call.name.to_owned()),
+                    event_pk: call.event_pk,
+                    entry_index: Some(call.entry_index),
+                };
             }
-            self.matched = self.matched.saturating_add(1);
         }
-        None
-    }
-    pub(super) fn finish(&self) -> Outcome {
-        let Some(event_pk) = self.last.filter(|_| self.matched > 0) else {
-            return Outcome::gap("no tool-call evidence", self.last);
-        };
-        self.expected.get(self.matched).map_or(
+        self.expected.get(self.calls.len()).map_or(
             Outcome::Passed {
-                steps: self.matched,
+                steps: self.calls.len(),
             },
             |expected| Outcome::Mismatch {
                 kind: Difference::Missing,
-                step: self.matched.saturating_add(1),
+                step: self.calls.len().saturating_add(1),
                 expected: Some(expected.clone()),
                 actual: None,
-                event_pk,
+                event_pk: last,
                 entry_index: None,
             },
         )
