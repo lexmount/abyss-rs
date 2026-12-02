@@ -18,13 +18,13 @@ use super::{
 };
 
 /// A half-closed NE request whose response can be read independently of other flows.
-pub(super) struct SimulatedFlow {
+pub struct SimulatedFlow {
     stream: UnixStream,
     id: Uuid,
 }
 
 impl SimulatedFlow {
-    pub(super) fn submit(socket_path: &Path, upstream_addr: SocketAddr, request: &[u8]) -> Self {
+    pub fn submit(socket_path: &Path, upstream_addr: SocketAddr, request: &[u8]) -> Self {
         assert!(
             upstream_addr.ip().is_loopback(),
             "NE simulation requires a loopback fixture"
@@ -65,7 +65,7 @@ impl SimulatedFlow {
         }
     }
 
-    pub(super) fn response(mut self) -> Vec<u8> {
+    pub fn response(mut self) -> Vec<u8> {
         framed::read_response(&mut self.stream, self.id)
     }
 }
@@ -137,8 +137,12 @@ impl Origin {
             request.extend_from_slice(&chunk[..count]);
         }
         let (line, body) = http_parts(&request);
-        assert_eq!(line, format!("POST /{} HTTP/1.1", self.marker));
-        assert_eq!(body, self.marker);
+        assert_eq!(
+            line,
+            format!("POST /{} HTTP/1.1", self.marker),
+            "request path at destination"
+        );
+        assert_eq!(body, self.marker, "request body at destination");
         stream
     }
 
@@ -153,7 +157,8 @@ impl Origin {
         drop(stream);
         assert_eq!(
             http_parts(&flow.response()),
-            ("HTTP/1.1 200 OK", body.as_str())
+            ("HTTP/1.1 200 OK", body.as_str()),
+            "status and complete body delivered to the submitting client"
         );
     }
 }
