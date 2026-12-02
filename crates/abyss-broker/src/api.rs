@@ -280,16 +280,15 @@ fn router(state: AppState) -> Router {
 
 async fn list_connectors(
     State(state): State<AppState>,
-) -> Json<Box<[abyss_broker_config::connectors::ConnectorInfo]>> {
-    Json(
-        state
-            .connectors
-            .as_ref()
-            .expect("registered connector route")
-            .0
-            .list()
-            .await,
-    )
+) -> Result<Json<Box<[abyss_broker_config::connectors::ConnectorInfo]>>, BrokerError> {
+    state
+        .connectors
+        .as_ref()
+        .expect("registered connector route")
+        .0
+        .list()
+        .await
+        .map(Json)
 }
 
 async fn change_connector(

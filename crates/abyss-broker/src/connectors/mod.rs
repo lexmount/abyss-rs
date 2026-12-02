@@ -1,6 +1,7 @@
 //! Durable connector registry and lifecycle of its SDK event subscriptions.
 
 mod adapter;
+mod permissions;
 mod worker;
 pub use worker::run_worker;
 pub mod control;
@@ -76,7 +77,7 @@ pub struct Connectors {
 impl Connectors {
     pub(crate) fn open(path: PathBuf, endpoint: Arc<str>) -> Result<Self, BrokerError> {
         let directory = path.parent().expect("registry has a parent");
-        crate::sys::private_directory(directory)
+        permissions::private_directory(directory)
             .map_err(|source| BrokerError::io("open private connector directory", source))?;
         let records: Vec<Record> = match path.symlink_metadata() {
             Ok(metadata) if !metadata.is_file() => {
@@ -113,21 +114,29 @@ impl Connectors {
         })
     }
 
-    pub(crate) async fn list(&self) -> Box<[ConnectorInfo]> {
-        self.state
-            .lock()
+    // Bound time in the queue separately from a worker handshake. Refuse busy
+    // changes before touching persistent state or starting a worker.
+    async fn lock(&self) -> Result<tokio::sync::MutexGuard<'_, State>, BrokerError> {
+        tokio::time::timeout(std::time::Duration::from_secs(10), self.state.lock())
             .await
+            .map_err(|_| BrokerError::ConnectorBusy)
+    }
+
+    pub(crate) async fn list(&self) -> Result<Box<[ConnectorInfo]>, BrokerError> {
+        Ok(self
+            .lock()
+            .await?
             .records
             .iter()
             .map(Record::info)
-            .collect()
+            .collect())
     }
 
     pub(crate) async fn change(
         &self,
         change: ConnectorChange,
     ) -> Result<Box<[ConnectorInfo]>, BrokerError> {
-        let mut state = self.state.lock().await;
+        let mut state = self.lock().await?;
         let mut records = state.records.clone();
         let (id, start) = match change {
             ConnectorChange::Add {
@@ -223,6 +232,26 @@ impl Connectors {
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn busy_registry_rejects_an_operation_before_mutation() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connectors/registry.json");
+        let registry = Connectors::open(path.clone(), Arc::from("unused")).unwrap();
+        let held = registry.state.lock().await;
+        let add = ConnectorChange::Add {
+            url: "https://receiver.test/events".into(),
+            auth: Authentication::None,
+            callbacks: abyss_broker_config::connectors::event_subscription(),
+        };
+        assert!(matches!(
+            registry.change(add).await,
+            Err(BrokerError::ConnectorBusy)
+        ));
+        drop(held);
+        assert!(registry.list().await.unwrap().is_empty());
+        assert!(!path.exists());
+    }
+
     #[tokio::test]
     async fn settings_survive_reopen_without_disclosing_the_bearer() {
         let directory = tempfile::tempdir().unwrap();
@@ -255,13 +284,13 @@ mod tests {
                 .contains("test-secret")
         );
         let reopened = open();
-        assert_eq!(reopened.list().await.first().unwrap().id, first.id);
+        assert_eq!(reopened.list().await.unwrap().first().unwrap().id, first.id);
         reopened
             .change(ConnectorChange::Delete {
                 id: first.id.clone(),
             })
             .await
             .unwrap();
-        assert!(open().list().await.is_empty());
+        assert!(open().list().await.unwrap().is_empty());
     }
 }

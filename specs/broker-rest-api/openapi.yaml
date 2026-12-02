@@ -18,7 +18,7 @@ paths:
       security: [{ connectorBearer: [] }]
       responses:
         "503":
-          description: Connector management could not initialize.
+          description: Connector management is unavailable or the registry admission deadline expired.
         "200":
           $ref: "#/components/responses/ConnectorList"
         "401":
@@ -73,7 +73,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
-          description: Connector management could not initialize.
+          description: Connector management is unavailable or the registry admission deadline expired.
         "422":
           description: Unsupported callback, authentication or malformed operation.
   /healthz:

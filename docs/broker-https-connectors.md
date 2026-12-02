@@ -53,3 +53,7 @@ The [management contract](../specs/broker-rest-api/openapi.yaml),
 and delivery. Desktop clients require a broker release containing this change.
 
 A damaged registry or unsafe operator directory makes only the connector routes return HTTP 503. Repair the private path and restart the broker to reload it. A failed plugin handshake or TLS initialization affects its destination only.
+
+Management clients allow 30 seconds for a connector request. The broker allows
+up to 10 seconds for registry admission and up to 10 seconds for a plugin
+handshake. An admission timeout returns HTTP 503 before applying any change.

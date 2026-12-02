@@ -29,6 +29,8 @@ pub enum BrokerError {
     Ingress(#[from] crate::ingress::IngressError),
     #[error("broker plugin server error: {0}")]
     Plugin(#[from] crate::plugin::PluginServerError),
+    #[error("connector registry is busy")]
+    ConnectorBusy,
     #[error("unauthorized broker REST request")]
     Unauthorized,
     #[error("MITM CA error: {0}")]
@@ -93,6 +95,7 @@ impl BrokerError {
         match self {
             Self::ProxyAlreadyRunning { .. } => StatusCode::CONFLICT,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::ConnectorBusy => StatusCode::SERVICE_UNAVAILABLE,
             Self::InvalidConfig { .. } | Self::InvalidArguments { .. } => StatusCode::BAD_REQUEST,
             Self::Io { .. }
             | Self::Task { .. }

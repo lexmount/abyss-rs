@@ -30,7 +30,7 @@ pub fn issue(token_file: &Path) -> io::Result<Arc<str>> {
         }
     }
     #[cfg(windows)]
-    crate::sys::operator_directory(&directory)?;
+    super::permissions::operator_directory(&directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
     let token = crate::auth::generate_token();
     temporary.write_all(token.as_bytes())?;

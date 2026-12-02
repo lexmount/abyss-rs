@@ -360,7 +360,7 @@ impl BrokerClient {
         self.request_json_with_timeout(method, path, body, BROKER_REQUEST_TIMEOUT)
     }
 
-    fn request_json_with_timeout<T>(
+    pub(crate) fn request_json_with_timeout<T>(
         &self,
         method: &str,
         path: &'static str,

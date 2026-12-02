@@ -72,13 +72,16 @@ impl BrokerClient {
         &self,
         change: Option<&ConnectorChange>,
     ) -> Result<Box<[ConnectorInfo]>, CliError> {
-        match change {
-            Some(change) => self.request_json(
-                "POST",
-                "/v1/connectors",
-                Some(serde_json::to_value(change)?),
-            ),
-            None => self.request_json("GET", "/v1/connectors", None),
-        }
+        let (method, body) = match change {
+            Some(change) => ("POST", Some(serde_json::to_value(change)?)),
+            None => ("GET", None),
+        };
+        // Registry admission and the worker handshake each have a ten-second budget.
+        self.request_json_with_timeout(
+            method,
+            "/v1/connectors",
+            body,
+            std::time::Duration::from_secs(30),
+        )
     }
 }
