@@ -24,7 +24,7 @@ def sample_metadata():
             "description": "A public component", "readme": "README.md", "dependencies": [],
         })
     dependencies = {
-        "abyss-broker": ["abyss-agent-hook"], "abyss-sdk": ["abyss-plugin-protocol"],
+        "abyss-broker": ["abyss-agent-hook", "abyss-sdk"], "abyss-sdk": ["abyss-plugin-protocol"],
         "abyss-query-cli": ["abyss-terminal-auth", "abyss-data-client"],
     }
     for package in packages:
