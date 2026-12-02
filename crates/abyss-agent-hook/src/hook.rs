@@ -341,13 +341,13 @@ impl ResponseTurn {
     pub fn boundary(direction: abyss_mitm::WebSocketDirection, payload: &[u8]) -> bool {
         #[derive(serde::Deserialize)]
         struct Envelope<'a> {
-            #[serde(rename = "type")]
-            kind: &'a str,
+            #[serde(borrow, rename = "type")]
+            kind: std::borrow::Cow<'a, str>,
         }
         serde_json::from_slice::<Envelope<'_>>(payload).is_ok_and(|frame| match direction {
             abyss_mitm::WebSocketDirection::ClientToServer => frame.kind == "response.create",
             abyss_mitm::WebSocketDirection::ServerToClient => {
-                crate::protocol::openai::responses::websocket::is_terminal_event(frame.kind)
+                crate::protocol::openai::responses::websocket::is_terminal_event(&frame.kind)
             }
             _ => false,
         })
