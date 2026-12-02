@@ -1,8 +1,17 @@
 //! Startup listener schema and validation shared by the broker and its local CLI.
 
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, path::PathBuf};
+use std::{
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+    path::PathBuf,
+};
 use thiserror::Error;
+
+/// Default TCP bind address for explicit and Windows WFP listeners.
+pub const DEFAULT_LISTEN_ADDR: SocketAddr =
+    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
+/// Default Unix socket for the macOS Network Extension.
+pub const DEFAULT_FLOW_SOCKET: &str = "/var/run/abyss/flow.sock";
 
 /// A listener configuration that the broker cannot start.
 #[derive(Debug, Error)]

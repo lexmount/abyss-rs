@@ -77,7 +77,7 @@ pub fn ensure_started_with_progress(
         local_config::write_startup(&config, &paths.config_file())?;
     }
     let platform = platform_adapter();
-    let ca_path = local_config::ca_path(&config, &paths.config_file())?;
+    let ca_path = local_config::ca_path(&config, &paths.config_file());
     let store = CaStore::at(ca_path);
     store.load_or_generate_with(platform.ca_material_persistence())?;
     progress(RuntimeStartProgress::InstallingCa);

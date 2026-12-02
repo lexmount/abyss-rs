@@ -1,11 +1,8 @@
 //! Persisted broker diagnostics, CA, ingress listeners and upstream configuration.
 
-use crate::ingress::{IngressList, InvalidIngress, ProxyIngressMode};
+use crate::ingress::{DEFAULT_LISTEN_ADDR, IngressList, InvalidIngress, ProxyIngressMode};
 use serde::{Deserialize, Serialize};
-use std::{
-    net::{Ipv4Addr, SocketAddr},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 /// Startup configuration file name.
@@ -202,9 +199,7 @@ impl BrokerConfig {
         self.validate()?;
         let index = self.explicit_index()?;
         let ingress = &mut self.proxy.entries[index];
-        let mut desired = ingress
-            .listen_addr
-            .unwrap_or_else(|| SocketAddr::from((Ipv4Addr::LOCALHOST, requested_port)));
+        let mut desired = ingress.listen_addr.unwrap_or(DEFAULT_LISTEN_ADDR);
         desired.set_port(requested_port);
         if ingress.listen_addr == Some(desired) {
             return Ok(false);

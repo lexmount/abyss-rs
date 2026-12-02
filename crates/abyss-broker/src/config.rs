@@ -5,19 +5,14 @@ use crate::{
     platform::PlatformAdapter,
 };
 use abyss_broker_config::{
-    ingress::{IngressConfig, IngressList, ProxyIngressMode},
+    ingress::{DEFAULT_LISTEN_ADDR, IngressConfig, IngressList, ProxyIngressMode},
     startup::{BrokerConfig, FILE_NAME as BROKER_CONFIG_FILE_NAME, InvalidConfig, StartupSettings},
 };
 use std::{
     io,
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     path::{Path, PathBuf},
 };
 use thiserror::Error;
-
-const LOOPBACK_EPHEMERAL: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
-#[cfg(target_os = "macos")]
-const DEFAULT_FLOW_SOCKET: &str = "/var/run/abyss/flow.sock";
 
 /// Errors returned while loading or validating broker config.
 #[derive(Debug, Error)]
@@ -119,7 +114,7 @@ impl IngressPlan {
     fn from_config(config: &IngressConfig) -> Result<Self, BrokerConfigError> {
         match config.mode {
             ProxyIngressMode::Explicit => {
-                let address = config.listen_addr.unwrap_or(LOOPBACK_EPHEMERAL);
+                let address = config.listen_addr.unwrap_or(DEFAULT_LISTEN_ADDR);
                 let endpoint = ExplicitIngressEndpoint::new(address);
                 Ok(Self::explicit(endpoint))
             }
@@ -140,10 +135,9 @@ impl IngressPlan {
             }),
             #[cfg(target_os = "macos")]
             ProxyIngressMode::MacosNetworkExtension => {
-                let socket = config
-                    .socket_path
-                    .clone()
-                    .unwrap_or_else(|| PathBuf::from(DEFAULT_FLOW_SOCKET));
+                let socket = config.socket_path.clone().unwrap_or_else(|| {
+                    PathBuf::from(abyss_broker_config::ingress::DEFAULT_FLOW_SOCKET)
+                });
                 Ok(Self::transparent(
                     crate::ingress::platform::TransparentIngressEndpoint::framed_unix(socket),
                 ))
@@ -151,7 +145,7 @@ impl IngressPlan {
             #[cfg(target_os = "windows")]
             ProxyIngressMode::WindowsWfp => Ok(Self::transparent(
                 crate::ingress::platform::TransparentIngressEndpoint::redirected_tcp(
-                    LOOPBACK_EPHEMERAL,
+                    DEFAULT_LISTEN_ADDR,
                 ),
             )),
             mode => Err(InvalidConfig::from(mode.unavailable()).into()),

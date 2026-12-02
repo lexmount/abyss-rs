@@ -26,10 +26,9 @@ pub fn write_startup(config: &BrokerConfig, path: &Path) -> Result<(), CliError>
     write_state_toml(config, path)
 }
 
-pub fn ca_path(config: &BrokerConfig, config_path: &Path) -> Result<PathBuf, CliError> {
-    config.validate()?;
+pub fn ca_path(config: &BrokerConfig, config_path: &Path) -> PathBuf {
     let directory = config_path.parent().unwrap_or_else(|| Path::new("."));
-    Ok(config.ca_directory(directory, directory))
+    config.ca_directory(directory, directory)
 }
 
 /// Reads the runtime policy or the CLI's packaged defaults.
@@ -256,28 +255,22 @@ mod tests {
         let config_path = directory.join("broker-config.toml");
         let mut config = toml::from_str::<LocalConfig>(PACKAGED_BROKER_CONFIG).unwrap();
 
-        assert_eq!(
-            ca_path(&config, &config_path).expect("relative CA path should resolve"),
-            directory.join("ca")
-        );
+        assert_eq!(ca_path(&config, &config_path), directory.join("ca"));
 
         let absolute = directory.join("managed-ca");
         config.ca.path = Some(absolute.clone());
-        assert_eq!(
-            ca_path(&config, &config_path).expect("absolute CA path should remain unchanged"),
-            absolute
-        );
+        assert_eq!(ca_path(&config, &config_path), absolute);
     }
 
     #[test]
     fn empty_ca_path_is_rejected_before_ca_provisioning() {
         let directory = test_directory();
         let config_path = directory.join("broker-config.toml");
-        let mut config = toml::from_str::<LocalConfig>(PACKAGED_BROKER_CONFIG).unwrap();
-        config.ca.path = Some(PathBuf::new());
-
-        let error = ca_path(&config, &config_path).expect_err("empty CA path should be rejected");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(&config_path, "schema_version = 2\n[ca]\npath = ''\n").unwrap();
+        let error = load_startup(&config_path).expect_err("empty CA path should be rejected");
         assert!(error.to_string().contains("ca.path must not be empty"));
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
