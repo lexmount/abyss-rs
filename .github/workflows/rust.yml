@@ -161,7 +161,7 @@ jobs:
             -- --exact --nocapture
 
       - name: Verify HTTPS event connectors
-        run: python scripts/blackbox_https_connectors.py
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/blackbox_https_connectors.py
 
       - name: Run broker config API black-box
         if: runner.os == 'macOS'
