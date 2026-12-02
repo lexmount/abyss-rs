@@ -16,6 +16,8 @@
     "type": "module"
   },
   "icons": {
+    "16": "abyss-icon-16.png",
+    "32": "abyss-icon-32.png",
     "128": "abyss-icon.png"
   },
   "options_ui": {

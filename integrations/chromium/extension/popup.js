@@ -17,27 +17,29 @@ async function update(action) {
       listener.textContent = "Endpoint unavailable";
     notice.textContent = diagnostic(state);
     notice.hidden = !notice.textContent;
-    const release = state.enabled || state.routingRequested || state.blocked;
+    const release = state.enabled || state.routingRequested;
     nextAction = release ? "disconnect" : "connect";
-    toggle.textContent = state.blocked
-      ? "Release setting"
-      : release
-        ? "Disconnect"
-        : "Connect";
+    toggle.textContent = release
+      ? state.blocked
+        ? "Release setting"
+        : "Disconnect"
+      : "Connect";
+    toggle.disabled = Boolean(state.blocked && !release);
+    toggle.title =
+      nextAction === "connect" && !toggle.disabled
+        ? "While connected, broker-selected domains use this proxy and other sites connect directly."
+        : "";
     toggle.classList.toggle("primary", !release);
   } catch (error) {
     notice.hidden = false;
     notice.textContent = error.message;
     toggle.textContent = "Retry";
     nextAction = "inspect";
-  } finally {
     toggle.disabled = false;
   }
 }
 
 document.querySelector("#close").onclick = () => window.close();
-document.querySelector("#manage").onclick = () =>
-  chrome.runtime.openOptionsPage();
 toggle.onclick = () => update(nextAction);
 const { proxyName = defaultName } = await chrome.storage.local.get("proxyName");
 document.querySelector("#name").textContent = proxyName;

@@ -29,7 +29,9 @@ changes made while connected. Proxy selection affects new connections.
 ## Extension surfaces
 
 The popup groups profile status, one shared broker row and links to the manager
-and documentation. Chromium opens the manager as a full options tab. Its Proxies
+and documentation. The popup and options header use the official
+[product mark](https://abyss.lexmount.com/abyss-icon.svg). The extension icons
+use the same layered artwork in Chromium-supported raster sizes. Chromium opens the manager as a full options tab. Its Proxies
 view saves a display name in this profile's local extension storage. Its Routing
 policy view shows the host patterns supplied by the same native snapshot used
 to generate the PAC. Discovery for a disconnected profile reads the snapshot

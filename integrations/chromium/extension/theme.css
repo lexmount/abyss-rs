@@ -76,7 +76,8 @@ button:disabled {
   gap: 9px;
 }
 .brand img {
-  border-radius: 7px;
+  flex: none;
+  color-scheme: light;
 }
 .brand strong {
   font-size: 22px;

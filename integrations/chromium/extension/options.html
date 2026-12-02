@@ -4,14 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Abyss Proxy Manager</title>
-    <link rel="icon" href="abyss-icon.png" />
+    <link rel="icon" href="abyss-mark.svg" />
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
     <aside>
       <div class="brand">
-        <img src="abyss-icon.png" width="32" height="32" alt="" /><strong
+        <img src="abyss-mark.svg" width="36" height="33" alt="" /><strong
           >Abyss</strong
         ><span>Proxy Manager</span>
       </div>
@@ -25,7 +25,6 @@
             <path d="M4 6h16M4 12h10M4 18h6" /></svg
           >Routing policy</a
         >
-        <p class="group-title">Help &amp; resources</p>
         <a href="#documentation"
           ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6" /></svg
@@ -38,7 +37,6 @@
         <div class="page-head">
           <div>
             <h1>Manage proxies</h1>
-            <p>Manage the local broker used by this Chromium profile.</p>
           </div>
           <button type="button" class="btn refresh">Refresh broker</button>
         </div>
@@ -91,10 +89,7 @@
         <div class="page-head">
           <div>
             <h1>Routing policy</h1>
-            <p>
-              These domains use the shared broker while connected. Other sites
-              connect directly.
-            </p>
+            <p>Unlisted sites connect directly while the proxy is on.</p>
           </div>
           <button type="button" class="btn refresh">Refresh broker</button>
         </div>
@@ -117,10 +112,6 @@
         <div class="page-head">
           <div>
             <h1>Documentation</h1>
-            <p>
-              Connect Chromium to the explicit listener of your shared Abyss
-              broker.
-            </p>
           </div>
         </div>
         <article class="panel docs">

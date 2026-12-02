@@ -9,9 +9,5 @@ export function statusText(state) {
 export function diagnostic(state) {
   if (state.error && state.enabled)
     return state.error + " Your last route is still active.";
-  return (
-    state.error ||
-    state.unavailable ||
-    (state.blocked ? "Managed by Chromium policy or another extension." : "")
-  );
+  return state.error || state.unavailable || "";
 }

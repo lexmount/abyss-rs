@@ -46,10 +46,8 @@ nav a[aria-current="page"] {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.group-title {
-  color: var(--muted);
-  font-size: 12px;
-  margin: 30px 10px 5px;
+nav a[href="#documentation"] {
+  margin-top: 22px;
 }
 main {
   width: 100%;
@@ -209,8 +207,8 @@ pre {
     padding: 7px;
     font-size: 13px;
   }
-  .group-title {
-    display: none;
+  nav a[href="#documentation"] {
+    margin-top: 0;
   }
   .page-head {
     align-items: start;

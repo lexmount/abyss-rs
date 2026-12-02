@@ -117,9 +117,9 @@ def exercise(root, chrome, screenshot, interactive):
         expect(popup.locator("#status")).to_have_text("No proxy connected")
         expect(popup.locator("#listener")).to_have_text(explicit["listen_addr"])
         with context.expect_page() as manager_page:
-            popup.get_by_role("button", name="Manage proxies").click()
+            popup.get_by_role("link", name="Manage proxies").click()
         manager = manager_page.value
-        manager.wait_for_url(ORIGIN + "options.html")
+        manager.wait_for_url(ORIGIN + "options.html#proxies")
         expect(manager.locator("#listener")).to_have_text(explicit["listen_addr"])
         expect(manager.locator("#status")).to_have_text("No proxy connected")
         manager.get_by_label("Proxy name").fill("My Abyss broker")
@@ -139,7 +139,10 @@ def exercise(root, chrome, screenshot, interactive):
         expect(
             manager.get_by_role("heading", name="Register the broker")
         ).to_be_visible()
-        manager.get_by_role("link", name="Proxies", exact=True).click()
+        with context.expect_page() as reopened_page:
+            popup.get_by_role("link", name="Manage proxies").click()
+        manager = reopened_page.value
+        expect(manager.get_by_role("heading", name="Manage proxies")).to_be_visible()
         popup.reload()
         expect(popup.locator("#name")).to_have_text("My Abyss broker")
         expect(popup.locator("#status")).to_have_text("No proxy connected")
