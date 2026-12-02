@@ -108,11 +108,14 @@ impl AgentResponseParser {
         head: &http::Request<()>,
         transport: abyss_mitm::ResponseTransport<'_>,
     ) -> bool {
-        let route = ProtocolDetector::detect_request(flow, head, None);
+        let route = ProtocolDetector::model_operation(flow, head);
         let prefix;
         let body = match transport {
             abyss_mitm::ResponseTransport::WebSocket => {
-                return matches!(route, Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses)));
+                return ProtocolDetector::responses_socket(head);
+            }
+            _ if head.method() != http::Method::POST => {
+                return route.is_some();
             }
             _ if route.is_some() => return true,
             abyss_mitm::ResponseTransport::Http(body) => body,
@@ -129,11 +132,9 @@ impl AgentResponseParser {
                 .clone()
                 .decode_request(head.headers().clone())
                 .await
-                .is_ok_and(|decoded| {
-                    ProtocolDetector::detect_request(flow, head, decoded.json()).is_some()
-                });
+                .is_ok_and(|decoded| ProtocolDetector::detect_payload(decoded.json()).is_some());
         }
-        ProtocolDetector::detect_request(flow, head, body.json()).is_some()
+        ProtocolDetector::detect_payload(body.json()).is_some()
     }
 
     /// Prefer the actual audit identity and content policy. Only inspection can
@@ -173,7 +174,9 @@ impl AgentResponseParser {
         Box<[abyss_plugin_protocol::event::AgentEvent]>,
         crate::event::AgentEventConversionError,
     > {
-        self.http_events(exchange, scope)
+        let protocol = ProtocolDetector::model_operation(&exchange.flow, &exchange.request)
+            .or_else(|| ProtocolDetector::detect_payload(exchange.request.body().json()));
+        self.http_events(exchange, scope, protocol)
             .into_iter()
             .map(TryInto::try_into)
             .collect()
@@ -183,12 +186,13 @@ impl AgentResponseParser {
         &self,
         exchange: &HttpExchange,
         scope: &ResponseScope,
+        protocol: Option<LlmProtocol>,
     ) -> Vec<NormalizedUsageEvent> {
         let detection = &scope.detection;
         if self.claude_web_context.record_upload(exchange) {
             return Vec::new();
         }
-        let Some(protocol) = ProtocolDetector::detect_http(exchange) else {
+        let Some(protocol) = protocol else {
             return Vec::new();
         };
         let provider = ProviderResolver::resolve(&http_host(exchange), protocol);
@@ -330,11 +334,8 @@ pub struct ResponseTurn(crate::protocol::openai::responses::websocket::Inspected
 impl ResponseTurn {
     /// Identify Responses WebSocket connections that can carry model turns.
     #[must_use]
-    pub fn supported(flow: &FlowContext, head: &http::Request<()>) -> bool {
-        matches!(
-            ProtocolDetector::detect_request(flow, head, None),
-            Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses))
-        )
+    pub fn supported(head: &http::Request<()>) -> bool {
+        ProtocolDetector::responses_socket(head)
     }
 
     /// Classify client creates and provider terminal events on a Responses socket.
@@ -399,7 +400,10 @@ where
         let events = self
             .parser
             .scope(&exchange.flow, &exchange.request, false)
-            .map(|scope| self.parser.http_events(exchange, &scope))
+            .map(|scope| {
+                self.parser
+                    .http_events(exchange, &scope, ProtocolDetector::detect_http(exchange))
+            })
             .unwrap_or_default();
         Box::pin(async move {
             self.delivery
@@ -520,6 +524,34 @@ mod tests {
         ) -> impl Future<Output = Result<(), Self::Error>> + Send {
             self.events.lock().unwrap().push(event);
             std::future::ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn response_inspection_selects_model_operations_within_provider_route_families() {
+        let exchange = openai_exchange("codex");
+        let body = CapturedBody::from_bytes(Vec::new().into());
+        for (method, path, expected) in [
+            ("GET", "/v1/responses-assets/archive", false),
+            ("GET", "/v1/messages/batches/test/results", false),
+            ("GET", "/v1/responses/resp_test", true),
+            ("GET", "/v1/chat/completions/chatcmpl-test", true),
+            ("POST", "/backend-api/codex/responses/compact", true),
+        ] {
+            let head = http::Request::builder()
+                .method(method)
+                .uri(path)
+                .body(())
+                .unwrap();
+            assert_eq!(
+                super::AgentResponseParser::supports(
+                    &exchange.flow,
+                    &head,
+                    abyss_mitm::ResponseTransport::Http(&body)
+                )
+                .await,
+                expected
+            );
         }
     }
 

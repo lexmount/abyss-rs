@@ -165,12 +165,12 @@ where
         Ok(!forwarded.is_close)
     }
 
-    async fn check_client_message<F: super::RequestForwardingControl>(
+    async fn check_client_message<F: super::RequestForwardingControl, T>(
         &mut self,
-        message: Result<Option<ForwardedWebSocketMessage>, TransparentFlowError>,
+        message: Result<Option<T>, TransparentFlowError>,
         control: &F,
         flow: &FlowContext,
-    ) -> Result<Option<ForwardedWebSocketMessage>, TransparentFlowError> {
+    ) -> Result<Option<T>, TransparentFlowError> {
         // Reassembly already uses tungstenite's bounded message/frame limits
         // for both modes. Inspection never sends an oversized prefix to a plugin.
         if matches!(
@@ -196,13 +196,15 @@ where
     async fn next_client_or_queued(
         &mut self,
         waiting: &mut WaitingRequests,
-        in_flight: bool,
-    ) -> Result<Option<ForwardedWebSocketMessage>, TransparentFlowError> {
-        if !in_flight && let Some(message) = waiting.pop() {
-            return Ok(Some(message));
+        pending: TurnState,
+    ) -> Result<Option<ClientInput>, TransparentFlowError> {
+        if let Some(message) = waiting.pop_ready(pending) {
+            return Ok(Some(ClientInput::Ready(message)));
         }
-        self.next_forwarded_message(FlowOperation::ReadAgentWebSocket)
-            .await
+        Ok(self
+            .next_forwarded_message(FlowOperation::ReadAgentWebSocket)
+            .await?
+            .map(ClientInput::Incoming))
     }
 
     async fn reject(
@@ -334,25 +336,17 @@ where
 
     loop {
         tokio::select! {
-            client_message = client_ws.next_client_or_queued(&mut waiting, pending.in_flight()) => {
+            client_message = client_ws.next_client_or_queued(&mut waiting, pending.state()) => {
                 let client_message = client_ws.check_client_message(client_message, control, flow).await?;
-                let Some(mut forwarded) = client_message else {
-                    break;
-                };
-                // Queue data behind a pending turn, but continue to read ping, close and EOF.
-                let starts_turn = pending.is_boundary(&forwarded);
-                let selected = if starts_turn {
-                    control.response_inspection(flow, &upgrade.request, super::ResponseTransport::WebSocket).await
-                } else {
-                    None
-                };
-                if waiting.must_wait(&forwarded, &pending, starts_turn, selected.is_some()) {
-                    if let Err(rejection) = waiting.push(forwarded, flow) {
+                let Some(input) = client_message else { break; };
+                let PlannedMessage { mut forwarded, turn } = match waiting.prepare(input, pending.state(), control, flow, &upgrade.request).await {
+                    Ok(Some(planned)) => planned,
+                    Ok(None) => continue,
+                    Err(rejection) => {
                         client_ws.reject(&rejection).await?;
                         return Err(rejection.into());
                     }
-                    continue;
-                }
+                };
                 let transport = forwarded.request_transport(&mut client_sequence)?;
                 if let Some(transport) = transport && let Some(plan) = control.plan() {
                     let mut body = super::CapturedBody::from_bytes(forwarded.message.clone().into_data());
@@ -396,8 +390,8 @@ where
                     forwarded.captured_body = Some(body);
                 }
                 if let Some(mut message) = forwarded.hook_message(flow, upgrade, &mut sequence)? {
-                    if starts_turn {
-                        pending.start(selected);
+                    if let Some(turn) = turn {
+                        pending.start(turn.inspector);
                     }
                     if let Some(inspector) = &mut pending.inspector
                         && let Err(rejection) = inspector.websocket(&mut message).await {
@@ -421,34 +415,67 @@ where
     Ok(outcome)
 }
 
+/// A create snapshots its participants as soon as it arrives, including an
+/// empty selection. Auxiliary messages belong to the preceding create.
+struct TurnPlan {
+    inspector: Option<Box<dyn super::ResponseInspection>>,
+}
+
+struct PlannedMessage {
+    forwarded: ForwardedWebSocketMessage,
+    turn: Option<TurnPlan>,
+}
+
+enum ClientInput {
+    Incoming(ForwardedWebSocketMessage),
+    Ready(PlannedMessage),
+}
+
 /// Client data waiting for a preceding inspected response. Transport control
 /// frames and socket shutdown always bypass this queue.
 #[derive(Default)]
 struct WaitingRequests {
-    messages: VecDeque<ForwardedWebSocketMessage>,
+    messages: VecDeque<PlannedMessage>,
     bytes: usize,
 }
 
 impl WaitingRequests {
-    fn must_wait(
-        &self,
-        message: &ForwardedWebSocketMessage,
-        pending: &PendingResponse,
-        starts_turn: bool,
-        selected: bool,
-    ) -> bool {
-        pending.in_flight()
-            && (message.message.is_text() || message.message.is_binary())
-            && (!self.messages.is_empty()
-                || (starts_turn && (pending.inspector.is_some() || selected)))
+    async fn prepare<F: super::RequestForwardingControl>(
+        &mut self,
+        input: ClientInput,
+        pending: TurnState,
+        control: &F,
+        flow: &FlowContext,
+        head: &Request<()>,
+    ) -> Result<Option<PlannedMessage>, super::LocalRejection> {
+        let forwarded = match input {
+            ClientInput::Ready(planned) => return Ok(Some(planned)),
+            ClientInput::Incoming(message) => message,
+        };
+        let turn = if pending.is_boundary(&forwarded) {
+            Some(TurnPlan {
+                inspector: control
+                    .response_inspection(flow, head, super::ResponseTransport::WebSocket)
+                    .await,
+            })
+        } else {
+            None
+        };
+        let is_data = forwarded.message.is_text() || forwarded.message.is_binary();
+        let planned = PlannedMessage { forwarded, turn };
+        if is_data && (!self.messages.is_empty() || pending.must_wait(planned.turn.as_ref())) {
+            self.push(planned, flow)?;
+            return Ok(None);
+        }
+        Ok(Some(planned))
     }
 
     fn push(
         &mut self,
-        message: ForwardedWebSocketMessage,
+        message: PlannedMessage,
         flow: &FlowContext,
     ) -> Result<(), super::LocalRejection> {
-        let bytes = self.bytes.saturating_add(message.message.len());
+        let bytes = self.bytes.saturating_add(message.forwarded.message.len());
         if bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
             || self.messages.len() >= MAX_PENDING_MESSAGES
         {
@@ -464,9 +491,12 @@ impl WaitingRequests {
         Ok(())
     }
 
-    fn pop(&mut self) -> Option<ForwardedWebSocketMessage> {
+    fn pop_ready(&mut self, pending: TurnState) -> Option<PlannedMessage> {
+        if pending.must_wait(self.messages.front()?.turn.as_ref()) {
+            return None;
+        }
         let message = self.messages.pop_front()?;
-        self.bytes = self.bytes.saturating_sub(message.message.len());
+        self.bytes = self.bytes.saturating_sub(message.forwarded.message.len());
         Some(message)
     }
 }
@@ -492,11 +522,28 @@ impl PendingResponse {
         }
     }
 
-    const fn in_flight(&self) -> bool {
-        self.inspector.is_some() || self.streaming_turns > 0
+    const fn state(&self) -> TurnState {
+        TurnState {
+            boundary: self.boundary,
+            inspected: self.inspector.is_some(),
+            streaming: self.streaming_turns > 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TurnState {
+    boundary: Option<super::WebSocketBoundary>,
+    inspected: bool,
+    streaming: bool,
+}
+
+impl TurnState {
+    fn must_wait(self, next: Option<&TurnPlan>) -> bool {
+        next.is_some_and(|turn| self.inspected || (self.streaming && turn.inspector.is_some()))
     }
 
-    fn is_boundary(&self, forwarded: &ForwardedWebSocketMessage) -> bool {
+    fn is_boundary(self, forwarded: &ForwardedWebSocketMessage) -> bool {
         self.boundary
             .is_some_and(|classify| match &forwarded.message {
                 Message::Text(data) => classify(forwarded.direction, data.as_bytes()),
@@ -518,7 +565,7 @@ async fn forward_provider_message<C: AsyncRead + AsyncWrite + Unpin>(
     let Some(mut forwarded) = message else {
         return Ok(false);
     };
-    if pending.streaming_turns > 0 && pending.is_boundary(&forwarded) {
+    if pending.streaming_turns > 0 && pending.state().is_boundary(&forwarded) {
         pending.streaming_turns = pending.streaming_turns.saturating_sub(1);
     }
     if let Some(mut message) = forwarded.hook_message(flow, upgrade, sequence)? {

@@ -96,8 +96,11 @@ class Origin(socketserver.BaseRequestHandler):
                 + b"\r\n\r\n"
             )
             closing_trial = False
+            waiting_for_detail = False
             while True:
                 opcode, payload = websocket_read(self.request)
+                if opcode in (9, 10):
+                    continue
                 if opcode != 1:
                     if closing_trial and opcode == 8:
                         self.server.early_close.set()
@@ -105,13 +108,37 @@ class Origin(socketserver.BaseRequestHandler):
                 assert not closing_trial, (
                     "the queued request reached upstream before close"
                 )
-                if json.loads(payload).get("input") == "hold-until-close":
+                envelope = json.loads(payload)
+                if envelope.get("input") == "wait-for-registration":
+                    self.request.sendall(
+                        frame({"type": "response.output_text.delta", "delta": ALLOWED})
+                    )
+                    # The proxy forwards this ping only after it has read the second create.
+                    assert websocket_read(self.request)[0] == 9
+                    self.server.queued_before_disconnect.set()
+                    assert self.server.resume_after_disconnect.wait(10)
+                    self.request.sendall(
+                        frame(
+                            {
+                                "type": "response.completed",
+                                "response": document(ALLOWED),
+                            }
+                        )
+                    )
+                    continue
+                if envelope.get("input") == "wait-for-detail":
+                    waiting_for_detail = True
+                    continue
+                if waiting_for_detail:
+                    assert envelope["type"] == "trial.detail"
+                    waiting_for_detail = False
+                if envelope.get("input") == "hold-until-close":
                     closing_trial = True
                     continue
-                if json.loads(payload).get("type") == "session.update":
+                if envelope.get("type") == "session.update":
                     self.request.sendall(frame({"type": "session.updated"}))
                     continue
-                if json.loads(payload).get("input") == "one":
+                if envelope.get("input") == "one":
                     assert self.server.release_sse.wait(4)
                 text = DENIED if b"case-b" in payload else ALLOWED
                 self.request.sendall(
@@ -120,7 +147,11 @@ class Origin(socketserver.BaseRequestHandler):
                 self.request.sendall(
                     frame({"type": "response.completed", "response": document(text)})
                 )
-        elif head.startswith(b"GET /download "):
+        elif head.split(b" ", 2)[1] in (
+            b"/download",
+            b"/v1/responses-assets/archive",
+            b"/v1/messages/batches/test/results",
+        ):
             self.request.sendall(
                 b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabc"
             )
@@ -133,7 +164,64 @@ class Origin(socketserver.BaseRequestHandler):
             )
 
 
+def queued_plugin_disconnect(broker, endpoint, origin):
+    with broker.connect("plain.invalid:80") as client:
+        open_responses(client)
+        websocket_send(
+            client, b'{"type":"response.create","input":"wait-for-registration"}'
+        )
+        assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
+        plugin = BrokerPlugin(
+            "temporary-inspector",
+            endpoint,
+            on_agent_response=lambda _: ResponseDecision.allow(),
+            agent_events=False,
+        ).connect()
+        try:
+            websocket_send(client, b'{"type":"response.create","input":"second"}')
+            websocket_send(client, b"queued", opcode=9)
+            assert origin.queued_before_disconnect.wait(3)
+        finally:
+            plugin.close_stream()
+        # An independently completed model call proves that the next plan is empty.
+        for _ in range(3):
+            if request(broker, b'{"input":"probe"}') == response_wire(ALLOWED):
+                break
+        else:
+            raise AssertionError("temporary plugin still participates in new calls")
+        origin.resume_after_disconnect.set()
+        opcode, data = websocket_read(client)
+        while opcode == 10:
+            opcode, data = websocket_read(client)
+        assert opcode == 1 and json.loads(data)["type"] == "response.completed"
+        opcode, data = websocket_read(client)
+        assert opcode == 8 and b"inspection_unavailable" in data
+    print("PASS queued create keeps its selected plugin through disconnect", flush=True)
+
+
+def queued_auxiliary_message(broker, origin):
+    with broker.connect("plain.invalid:80") as client:
+        open_responses(client)
+        websocket_send(client, b'{"type":"response.create","input":"one"}')
+        websocket_send(client, b'{"type":"response.create","input":"wait-for-detail"}')
+        websocket_send(client, b'{"type":"trial.detail"}')
+        # The first origin reply is gated, so the pong proves both data frames
+        # reached the relay before either create can complete.
+        websocket_send(client, b"ready", opcode=9)
+        assert websocket_read(client)[0] == 10
+        origin.release_sse.set()
+        for _ in range(2):
+            assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
+            assert json.loads(websocket_read(client)[1])["type"] == "response.completed"
+        origin.release_sse.clear()
+    print(
+        "PASS queued auxiliary data reaches its turn before the response terminates",
+        flush=True,
+    )
+
+
 def exercise(broker, endpoint, origin):
+    queued_plugin_disconnect(broker, endpoint, origin)
     seen = []
 
     def inspect(context):
@@ -258,20 +346,31 @@ def exercise(broker, endpoint, origin):
                 ALLOWED
             )
             assert seen[-1][0].path == "/vendor/custom" and len(seen) == 7
-            with broker.connect("plain.invalid:80") as client:
-                client.sendall(
-                    b"GET /download HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\n\r\n"
-                )
-                client.settimeout(2)
-                assert b"200 OK" in read_head(client)
-                assert exact(client, 3) == b"abc"
-                origin.release_sse.set()
-                assert exact(client, 3) == b"def"
+            for path in (
+                "/download",
+                "/v1/responses-assets/archive",
+                "/v1/messages/batches/test/results",
+            ):
+                with broker.connect("plain.invalid:80") as client:
+                    client.sendall(
+                        f"GET {path} HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\n\r\n".encode()
+                    )
+                    client.settimeout(2)
+                    assert b"200 OK" in read_head(client)
+                    assert exact(client, 3) == b"abc"
+                    origin.release_sse.set()
+                    assert exact(client, 3) == b"def"
+                    origin.release_sse.clear()
             assert len(seen) == 7
             print(
                 "PASS ordinary download streams immediately and JSON-only model route is inspected",
                 flush=True,
             )
+            queued_auxiliary_message(broker, origin)
+            assert [entries["request"] for _, entries in seen[-2:]] == [
+                ["one"],
+                ["wait-for-detail"],
+            ]
         finally:
             broker.close()
             reader.result(timeout=5)
@@ -280,6 +379,8 @@ def exercise(broker, endpoint, origin):
 def main():
     origin, proxy = LocalServer(Origin), LocalServer(NextHop)
     origin.early_close = threading.Event()
+    origin.queued_before_disconnect = threading.Event()
+    origin.resume_after_disconnect = threading.Event()
     tls_origin = LocalServer(Origin)
     proxy.tls_origin = tls_origin
     proxy.origin = origin

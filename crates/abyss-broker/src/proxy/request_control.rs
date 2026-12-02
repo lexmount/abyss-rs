@@ -41,10 +41,10 @@ impl RequestForwardingControl for RequestControl {
 
     fn websocket_turns(
         &self,
-        flow: &abyss_mitm::FlowContext,
+        _flow: &abyss_mitm::FlowContext,
         head: &axum::http::Request<()>,
     ) -> Option<abyss_mitm::WebSocketBoundary> {
-        abyss_agent_hook::ResponseTurn::supported(flow, head)
+        abyss_agent_hook::ResponseTurn::supported(head)
             .then_some(abyss_agent_hook::ResponseTurn::boundary)
     }
 
