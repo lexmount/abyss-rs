@@ -21,6 +21,10 @@ entry. An omitted list uses the platform default. An explicitly empty list
 fails validation. Distributions must update the startup file together with the
 broker binary. Runtime policy files continue to use schema version 1.
 
+Endpoint 3.0.0 is the first release with this startup format. Upgrade the broker
+and its startup configuration together. The [release checks](cli-release.md)
+verify the archived binaries on macOS, Windows and Linux.
+
 Place the macOS Network Extension or Windows WFP listener first. Desktop
 adapters read the first listener through the singular status fields. The CLI
 finds its `explicit_http` listener by source. Its `--port` option updates only
