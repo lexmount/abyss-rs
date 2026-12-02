@@ -14,7 +14,8 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::{error::CliError, local_config::LocalMitmConfig};
+use crate::error::CliError;
+use abyss_broker_config::runtime::MitmConfig;
 
 pub use endpoint::{BrokerConnection, BrokerEndpoint};
 const BROKER_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -239,7 +240,7 @@ impl BrokerClient {
     }
 
     /// Returns the effective broker MITM configuration.
-    pub fn mitm_config(&self) -> Result<LocalMitmConfig, CliError> {
+    pub fn mitm_config(&self) -> Result<MitmConfig, CliError> {
         self.request_json("GET", "/v1/mitm/config", None)
     }
 
@@ -414,7 +415,7 @@ mod tests {
     use super::{
         BrokerLogResponse, HealthResponse, ProxyLifecycle, ProxyMode, ProxyStatusResponse,
     };
-    use crate::local_config::LocalMitmConfig;
+    use abyss_broker_config::runtime::MitmConfig;
 
     #[test]
     fn proxy_status_uses_the_complete_broker_response_schema() {
@@ -498,7 +499,7 @@ mod tests {
         }))
         .expect("health response should deserialize");
 
-        let mitm: LocalMitmConfig = serde_json::from_value(json!({
+        let mitm: MitmConfig = serde_json::from_value(json!({
             "tls_decryption": {
                 "default_action": "passthrough",
                 "missing_sni_action": "passthrough",

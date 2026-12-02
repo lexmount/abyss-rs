@@ -11,8 +11,7 @@ use std::{
 };
 
 use abyss_agent_hook::{CaptureChange, HooksConfig, HooksRuntimeConfig};
-use abyss_mitm::{TlsDecryptionPolicy, ValidatedTlsDecryptionPolicy};
-use serde::{Deserialize, Serialize};
+use abyss_mitm::ValidatedTlsDecryptionPolicy;
 use thiserror::Error;
 use tokio::{fs, io::AsyncWriteExt as _, sync::Mutex};
 
@@ -21,52 +20,20 @@ use crate::{
     network_config::{NetworkConfig, NetworkRuntime},
 };
 
-const RUNTIME_POLICY_SCHEMA_VERSION: u32 = 1;
-const RUNTIME_POLICY_FILE_NAME: &str = "runtime-policy.toml";
-
-/// REST representation of dynamic MITM behavior.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct MitmConfig {
-    /// TLS decryption policy evaluated for new flows.
-    #[serde(default)]
-    pub tls_decryption: TlsDecryptionPolicy,
-}
-
-/// Complete durable snapshot of REST-managed policy.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RuntimePolicies {
-    /// Dynamic MITM policy.
-    #[serde(default)]
-    pub mitm: MitmConfig,
-    /// Dynamic Harness usage policy.
-    #[serde(default)]
-    pub hooks: HooksConfig,
-    /// None inherits startup proxy settings; Some with no upstream means direct.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub network: Option<NetworkConfig>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct RuntimePolicyFile {
-    schema_version: u32,
-    #[serde(default)]
-    mitm: MitmConfig,
-    #[serde(default)]
-    hooks: HooksConfig,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    network: Option<NetworkConfig>,
-}
+use abyss_broker_config::runtime::{FILE_NAME as RUNTIME_POLICY_FILE_NAME, RuntimePolicyFile};
+pub use abyss_broker_config::runtime::{MitmConfig, RuntimePolicies};
 
 /// Runtime policy loading or persistence failure.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum RuntimePolicyError {
-    /// An invalid persisted outbound route.
-    #[error("invalid runtime network policy: {0}")]
-    Network(String),
+    /// An invalid persisted policy.
+    #[error("invalid runtime policy `{path}`: {source}")]
+    Invalid {
+        path: PathBuf,
+        #[source]
+        source: abyss_broker_config::runtime::InvalidPolicy,
+    },
     /// An existing policy file could not be read.
     #[error("failed to read runtime policy `{path}`: {source}")]
     Read {
@@ -85,21 +52,6 @@ pub enum RuntimePolicyError {
         #[source]
         source: toml::de::Error,
     },
-    /// Policy schema epoch is unsupported by this broker.
-    #[error(
-        "runtime policy `{path}` uses unsupported schema_version {actual}; expected {expected}"
-    )]
-    UnsupportedSchema {
-        /// Policy path that failed.
-        path: PathBuf,
-        /// Version read from the file.
-        actual: u32,
-        /// Version supported by this broker.
-        expected: u32,
-    },
-    /// MITM policy validation failed.
-    #[error("invalid runtime MITM policy: {0}")]
-    Mitm(#[from] abyss_mitm::TlsDecryptionPolicyError),
     /// A policy update could not be persisted.
     #[error("failed to {operation} runtime policy `{path}`: {source}")]
     Persist {
@@ -142,59 +94,41 @@ struct TransactionCommitPause {
     resume: tokio::sync::Notify,
 }
 
-impl RuntimePolicies {
-    /// Loads the broker-owned policy snapshot, using safe defaults when absent.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when an existing file cannot be parsed or validated.
-    pub async fn load(path: &Path) -> Result<Self, RuntimePolicyError> {
-        let contents = match fs::read_to_string(path).await {
-            Ok(contents) => contents,
-            Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(source) => {
-                return Err(RuntimePolicyError::Read {
-                    path: path.to_path_buf(),
-                    source,
-                });
-            }
-        };
-        let file = toml::from_str::<RuntimePolicyFile>(&contents).map_err(|source| {
-            RuntimePolicyError::Toml {
+/// Loads the broker-owned policy snapshot, using safe defaults when absent.
+///
+/// # Errors
+///
+/// Returns an error when an existing file cannot be parsed or validated.
+pub async fn load(path: &Path) -> Result<RuntimePolicies, RuntimePolicyError> {
+    let contents = match fs::read_to_string(path).await {
+        Ok(contents) => contents,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            return Ok(RuntimePolicies::default());
+        }
+        Err(source) => {
+            return Err(RuntimePolicyError::Read {
                 path: path.to_path_buf(),
                 source,
-            }
-        })?;
-        if file.schema_version != RUNTIME_POLICY_SCHEMA_VERSION {
-            return Err(RuntimePolicyError::UnsupportedSchema {
-                path: path.to_path_buf(),
-                actual: file.schema_version,
-                expected: RUNTIME_POLICY_SCHEMA_VERSION,
             });
         }
-        let policies = Self {
-            mitm: file.mitm,
-            hooks: file.hooks,
-            network: file.network,
-        };
-        policies.mitm.tls_decryption.validate()?;
-        if let Some(upstream) = policies
-            .network
-            .as_ref()
-            .and_then(|network| network.upstream.as_ref())
-        {
-            upstream
-                .validate()
-                .map_err(|error| RuntimePolicyError::Network(error.to_string()))?;
+    };
+    let file = toml::from_str::<RuntimePolicyFile>(&contents).map_err(|source| {
+        RuntimePolicyError::Toml {
+            path: path.to_path_buf(),
+            source,
         }
-        Ok(policies)
-    }
+    })?;
+    file.into_policies()
+        .map_err(|source| RuntimePolicyError::Invalid {
+            path: path.to_owned(),
+            source,
+        })
+}
 
-    /// Returns the platform-local durable policy path.
-    #[must_use]
-    pub fn default_path(abyss_home: &Path) -> PathBuf {
-        abyss_home.join(RUNTIME_POLICY_FILE_NAME)
-    }
+/// Returns the platform-local durable policy path.
+#[must_use]
+pub fn default_path(abyss_home: &Path) -> PathBuf {
+    abyss_home.join(RUNTIME_POLICY_FILE_NAME)
 }
 
 impl RuntimeConfigService {
@@ -418,12 +352,7 @@ impl RuntimePolicyTransaction {
     }
 
     async fn persist(&self, policies: &RuntimePolicies) -> Result<(), RuntimePolicyError> {
-        let file = RuntimePolicyFile {
-            schema_version: RUNTIME_POLICY_SCHEMA_VERSION,
-            mitm: policies.mitm.clone(),
-            hooks: policies.hooks.clone(),
-            network: policies.network.clone(),
-        };
+        let file = RuntimePolicyFile::from(policies.clone());
         let mut contents = toml::to_string_pretty(&file)?;
         contents.push('\n');
         let parent = self.policy_path.parent().unwrap_or_else(|| Path::new("."));
@@ -603,7 +532,7 @@ mod tests {
     #[test]
     fn default_policy_path_uses_the_current_schema_epoch() {
         assert_eq!(
-            RuntimePolicies::default_path(Path::new("/var/lib/abyss")),
+            super::default_path(Path::new("/var/lib/abyss")),
             PathBuf::from("/var/lib/abyss/runtime-policy.toml")
         );
     }
@@ -629,7 +558,7 @@ mod tests {
             .update_mitm_config(config)
             .await
             .expect("valid MITM config should update");
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("persisted policy should load");
 
@@ -722,7 +651,7 @@ mod tests {
             .update_hooks_config(hooks)
             .await
             .expect("a later hooks policy should persist");
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("later policy snapshot should load");
         assert_eq!(persisted.mitm.tls_decryption.rules.len(), 1);
@@ -774,7 +703,7 @@ mod tests {
             Err(crate::error::BrokerError::InvalidConfig { .. })
         ));
         assert_eq!(tokio::fs::read(&path).await.unwrap(), before);
-        let saved = RuntimePolicies::load(&path).await.unwrap();
+        let saved = super::load(&path).await.unwrap();
         assert!(saved.hooks.harness_usage.config.harnesses.is_empty());
         cleanup(&path).await;
     }
@@ -789,11 +718,7 @@ mod tests {
         );
         capture.unwrap();
         context.unwrap();
-        let saved = RuntimePolicies::load(&path)
-            .await
-            .unwrap()
-            .hooks
-            .harness_usage;
+        let saved = super::load(&path).await.unwrap().hooks.harness_usage;
         assert!(!saved.enabled);
         assert!(
             !saved.config.content.conversation_text
@@ -814,7 +739,7 @@ mod tests {
             .update_hooks_config(config)
             .await
             .expect("hook policy should persist");
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("persisted policy should load");
 
@@ -857,7 +782,7 @@ mod tests {
             .update_mitm_config(mitm)
             .await
             .expect("a later MITM policy should persist");
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("later policy snapshot should load");
         assert!(!persisted.hooks.harness_usage.enabled);
@@ -899,7 +824,7 @@ mod tests {
             .expect("hooks update task should finish")
             .expect("hooks update should succeed");
 
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("concurrent policy snapshot should load");
         assert_serialized_eq(&persisted.mitm, &expected_mitm);
@@ -956,7 +881,7 @@ mod tests {
         .await
         .expect("detached transaction should finish after its waiter is cancelled");
 
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("committed policy snapshot should load");
         let committed = committed_policies(&service).await;
@@ -989,7 +914,7 @@ mod tests {
             .update_hooks_config(replacement_hooks)
             .await
             .expect("a later hooks transaction should complete");
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("later policy snapshot should load");
         assert!(persisted.mitm.tls_decryption.rules.is_empty());
@@ -1021,7 +946,7 @@ mod tests {
             .update_hooks_config(replacement_hooks)
             .await
             .expect("replacement hooks policy should persist");
-        let persisted = RuntimePolicies::load(&policy_path)
+        let persisted = super::load(&policy_path)
             .await
             .expect("policy snapshot should load");
         assert_serialized_eq(&persisted.mitm, &initial_mitm);
@@ -1031,7 +956,7 @@ mod tests {
     #[tokio::test]
     async fn missing_policy_file_uses_safe_defaults() {
         let policy_path = temp_policy_path();
-        let policies = RuntimePolicies::load(&policy_path)
+        let policies = super::load(&policy_path)
             .await
             .expect("missing policy should use defaults");
 
@@ -1065,10 +990,7 @@ mod tests {
         let committed = committed_policies(&service).await;
         assert_eq!(committed.network, Some(expected.clone()));
         assert_eq!(service.network_config(), expected);
-        assert_eq!(
-            RuntimePolicies::load(&path).await.unwrap().network,
-            Some(expected)
-        );
+        assert_eq!(super::load(&path).await.unwrap().network, Some(expected));
         cleanup(&path).await;
     }
 
@@ -1112,7 +1034,7 @@ mod tests {
             .update_hooks_config(HooksConfig::default())
             .await
             .unwrap();
-        let loaded = RuntimePolicies::load(&path).await.unwrap();
+        let loaded = super::load(&path).await.unwrap();
         let restarted = NetworkRuntime::new(config.upstream, loaded.network).unwrap();
         assert!(
             restarted.config().upstream.is_none(),
@@ -1134,7 +1056,7 @@ mod tests {
         assert!(service.update_network_config(invalid).await.is_err());
         assert_eq!(service.network_config(), initial);
         assert_eq!(
-            RuntimePolicies::load(&path).await.unwrap().network,
+            super::load(&path).await.unwrap().network,
             Some(initial.clone())
         );
         tokio::fs::remove_file(&path).await.unwrap();

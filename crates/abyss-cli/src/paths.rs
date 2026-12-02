@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-const BROKER_CONFIG_FILE_NAME: &str = "broker-config.toml";
+use abyss_broker_config::{runtime, startup};
 
 /// Endpoint CLI state rooted at the active platform's selected directory.
 #[derive(Debug, Clone)]
@@ -89,13 +89,13 @@ impl CliPaths {
     /// Persisted broker startup configuration.
     #[must_use]
     pub fn config_file(&self) -> PathBuf {
-        self.root.join(BROKER_CONFIG_FILE_NAME)
+        self.root.join(startup::FILE_NAME)
     }
 
     /// Persisted MITM and hook runtime policy.
     #[must_use]
     pub fn runtime_policy_file(&self) -> PathBuf {
-        self.root.join("runtime-policy.toml")
+        self.root.join(runtime::FILE_NAME)
     }
 
     /// Directory for support bundles and broker logs.

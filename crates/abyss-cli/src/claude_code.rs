@@ -16,7 +16,7 @@ use std::{
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
-use crate::{error::CliError, filesystem, local_config::LocalConfig, paths::CliPaths, platform};
+use crate::{error::CliError, filesystem, local_config::load_startup, paths::CliPaths, platform};
 
 const ROOT_CERTIFICATE_FILE_NAME: &str = "abyss-root-ca.pem";
 const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -62,8 +62,8 @@ impl ClaudeCodeConfigurator {
     }
 
     fn from_home_and_config(home: &Path, config_path: &Path) -> Result<Self, CliError> {
-        let config = LocalConfig::load(config_path)?;
-        let ca_directory = config.ca_path(config_path)?;
+        let config = load_startup(config_path)?;
+        let ca_directory = crate::local_config::ca_path(&config, config_path)?;
         Ok(Self::at(home, &ca_directory))
     }
 

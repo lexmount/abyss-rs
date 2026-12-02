@@ -47,6 +47,7 @@ The Rust workspace contains only active open crates:
 
 - `crates/abyss-agent-hook/` — Agent traffic parsing and normalized events.
 - `crates/abyss-broker/` — endpoint broker, REST control, and ingress contracts.
+- `crates/abyss-broker-config/` — startup and runtime policy file formats shared by the CLI and broker.
 - `crates/abyss-cli/` — explicit-proxy CLI for Linux and macOS.
 - `crates/abyss-data-client/` — client for the public data HTTP API.
 - `crates/abyss-query-cli/` — `abyss-query` data query CLI.
@@ -67,7 +68,7 @@ implementations remain outside this repository.
 ## Configuration boundary
 
 The open CLI embeds only generic `broker-config.toml` and
-`runtime-policy.toml` defaults from `crates/abyss-cli/defaults/`.
+`runtime-policy.toml` defaults from `crates/abyss-broker-config/defaults/`.
 `product-config.json` is deployment-supplied and must never have an
 environment-specific fallback compiled into the open binary.
 

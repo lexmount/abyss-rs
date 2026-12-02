@@ -14,7 +14,7 @@ use crate::{
     credential::CliCredentialStore,
     delivery::{DeliveryConnection, DeliveryWorker},
     error::CliError,
-    local_config::{LocalConfig, LocalRuntimePolicy},
+    local_config::{self, load_runtime_policy, load_startup},
     paths::CliPaths,
     platform::platform_adapter,
     product_config::CliProductConfig,
@@ -74,10 +74,10 @@ pub fn ensure_started_with_progress(
         .transpose()?
         .unwrap_or(false);
     if config_changed {
-        config.write(&paths.config_file())?;
+        local_config::write_startup(&config, &paths.config_file())?;
     }
     let platform = platform_adapter();
-    let ca_path = config.ca_path(&paths.config_file())?;
+    let ca_path = local_config::ca_path(&config, &paths.config_file())?;
     let store = CaStore::at(ca_path);
     store.load_or_generate_with(platform.ca_material_persistence())?;
     progress(RuntimeStartProgress::InstallingCa);
@@ -114,22 +114,22 @@ fn sync_delivery_credential(
 }
 
 /// Loads, validates, and seeds the CLI-owned configuration files.
-fn ensure_config(paths: &CliPaths) -> Result<LocalConfig, CliError> {
+fn ensure_config(paths: &CliPaths) -> Result<abyss_broker_config::startup::BrokerConfig, CliError> {
     let config_path = paths.config_file();
-    let config = LocalConfig::load(&config_path)?;
+    let config = load_startup(&config_path)?;
     config.require_explicit_ingress()?;
     config
         .proxy
         .startup_entries()
         .map_err(|error| CliError::InvalidConfiguration(error.to_string()))?;
     let policy_path = paths.runtime_policy_file();
-    let policy = LocalRuntimePolicy::load(&policy_path)?;
+    let policy = load_runtime_policy(&policy_path)?;
     CliProductConfig::load(&paths.product_config_file())?;
     if !config_path.exists() {
-        config.write(&config_path)?;
+        local_config::write_startup(&config, &config_path)?;
     }
     if !policy_path.exists() {
-        policy.write(&policy_path)?;
+        local_config::write_state_toml(&policy, &policy_path)?;
     }
     Ok(config)
 }
@@ -153,7 +153,7 @@ mod tests {
     use std::{fs, path::PathBuf, time::SystemTime};
 
     use super::ensure_config;
-    use crate::{local_config::LocalConfig, paths::CliPaths};
+    use crate::{local_config::load_startup, paths::CliPaths};
 
     const PRODUCT_CONFIG: &str = r#"{
         "schema_version": 1,
@@ -188,8 +188,8 @@ mod tests {
             .expect("product configuration should write");
 
         ensure_config(&paths).expect("missing open configuration should be seeded");
-        let config = LocalConfig::load(&paths.config_file())
-            .expect("seeded startup configuration should load");
+        let config =
+            load_startup(&paths.config_file()).expect("seeded startup configuration should load");
         config
             .require_explicit_ingress()
             .expect("seeded configuration must stay explicit");

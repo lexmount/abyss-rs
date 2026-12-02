@@ -8,6 +8,7 @@ on:
     # Keep these filters aligned across the four harness entry workflows.
     paths:
       - 'crates/abyss-broker/**'
+      - 'crates/abyss-broker-config/**'
       - 'crates/abyss-agent-hook/**'
       - 'crates/abyss-mitm/**'
   workflow_dispatch:

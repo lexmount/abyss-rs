@@ -4,9 +4,6 @@ use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, path::PathBuf};
 use thiserror::Error;
 
-/// Version of broker-config.toml.
-pub const SCHEMA_VERSION: u32 = 2;
-
 /// A listener configuration that the broker cannot start.
 #[derive(Debug, Error)]
 #[error("{message}")]

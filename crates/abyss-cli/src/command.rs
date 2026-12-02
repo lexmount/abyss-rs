@@ -19,7 +19,7 @@ use crate::{
         LogCommand, ProxyCommand, RunArgs,
     },
     error::CliError,
-    local_config::LocalRuntimePolicy,
+    local_config::load_runtime_policy,
     paths::CliPaths,
     platform::platform_adapter,
     product_config::CliProductConfig,
@@ -425,7 +425,7 @@ impl StatusBroker {
 impl StatusCommandRunner {
     fn run(broker_api: Option<&str>) -> Result<(), CliError> {
         let paths = CliPaths::from_env()?;
-        let policy = LocalRuntimePolicy::load(&paths.runtime_policy_file())?;
+        let policy = load_runtime_policy(&paths.runtime_policy_file())?;
         let credential = crate::credential::CliCredentialStore::from_paths(&paths)
             .ok()
             .and_then(|store| store.read().ok());

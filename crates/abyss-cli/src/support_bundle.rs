@@ -22,7 +22,7 @@ use crate::{
     broker::{BrokerClient, BrokerConnection, ProxyStatusResponse},
     error::CliError,
     filesystem,
-    local_config::LocalConfig,
+    local_config::load_startup,
     paths::CliPaths,
     platform,
 };
@@ -325,7 +325,7 @@ impl SupportBundleCollector {
         files: &mut Vec<SupportBundleFileRecord>,
         errors: &mut Vec<SupportBundleCollectionError>,
     ) -> Result<(), CliError> {
-        let persisted = match LocalConfig::load(&self.paths.config_file()) {
+        let persisted = match load_startup(&self.paths.config_file()) {
             Ok(config) => serde_json::to_value(config).map_err(CliError::Json)?,
             Err(error) => {
                 push_error(

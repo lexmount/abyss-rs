@@ -19,6 +19,7 @@ PACKAGES = (
     "abyss-storage",
     "abyss-mitm",
     "abyss-agent-hook",
+    "abyss-broker-config",
     "abyss-broker",
     "abyss-sdk",
     "abyss-terminal-auth",

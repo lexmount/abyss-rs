@@ -1,91 +1,23 @@
-//! Static startup configuration owned by `abyss-broker`.
-//!
-//! The startup file deliberately excludes MITM and Harness usage policy. Those
-//! policies are runtime state managed through the broker REST API. This module
-//! owns only developer diagnostics, CA location, and proxy selection.
-
-use std::{
-    io,
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
-    path::{Path, PathBuf},
-};
-
-use abyss_mitm::ingress::{
-    IngressConfig, IngressList, InvalidIngress, ProxyIngressMode,
-    SCHEMA_VERSION as BROKER_CONFIG_SCHEMA_VERSION,
-};
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
+//! Load the startup file and construct the broker's platform-specific listeners.
 
 use crate::{
     ingress::{IngressPlan, ProxyPlan, explicit::ExplicitIngressEndpoint},
     platform::PlatformAdapter,
 };
+use abyss_broker_config::{
+    ingress::{IngressConfig, IngressList, ProxyIngressMode},
+    startup::{BrokerConfig, FILE_NAME as BROKER_CONFIG_FILE_NAME, InvalidConfig, StartupSettings},
+};
+use std::{
+    io,
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+    path::{Path, PathBuf},
+};
+use thiserror::Error;
 
 const LOOPBACK_EPHEMERAL: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
-const BROKER_CONFIG_FILE_NAME: &str = "broker-config.toml";
 #[cfg(target_os = "macos")]
 const DEFAULT_FLOW_SOCKET: &str = "/var/run/abyss/flow.sock";
-
-/// Static broker configuration loaded once during startup.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct BrokerConfig {
-    /// Developer diagnostics and local reliability controls.
-    #[serde(default)]
-    pub devtools: DevtoolsConfig,
-    /// Externally provisioned MITM CA location.
-    #[serde(default)]
-    pub ca: CaConfig,
-    /// Proxy mode and endpoint settings.
-    #[serde(default)]
-    pub proxy: IngressList,
-    /// Initial upstream route shared by every listener.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
-}
-
-/// Developer diagnostics configuration.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DevtoolsConfig {
-    /// Maximum normal log verbosity.
-    #[serde(default)]
-    pub log_level: LogLevel,
-    /// Whether the separate performance trace is written.
-    #[serde(default)]
-    pub performance_trace: bool,
-    /// Directory containing broker log files.
-    #[serde(default)]
-    pub log_location: Option<PathBuf>,
-}
-
-/// Supported normal log levels.
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
-#[non_exhaustive]
-#[serde(rename_all = "snake_case")]
-pub enum LogLevel {
-    /// Emit trace and more severe records.
-    Trace,
-    /// Emit debug and more severe records.
-    Debug,
-    /// Emit informational and more severe records.
-    #[default]
-    Info,
-    /// Emit warnings and errors only.
-    Warn,
-    /// Emit errors only.
-    Error,
-}
-
-/// Externally provisioned MITM CA configuration.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct CaConfig {
-    /// Directory containing the CA certificate and private key material.
-    #[serde(default)]
-    pub path: Option<PathBuf>,
-}
 
 /// Errors returned while loading or validating broker config.
 #[derive(Debug, Error)]
@@ -117,171 +49,70 @@ pub enum BrokerConfigError {
     },
 }
 
-impl From<InvalidIngress> for BrokerConfigError {
-    fn from(error: InvalidIngress) -> Self {
+impl From<InvalidConfig> for BrokerConfigError {
+    fn from(error: InvalidConfig) -> Self {
         Self::Invalid {
             message: error.to_string(),
         }
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrokerConfigFile {
-    schema_version: u32,
-    #[serde(default)]
-    devtools: DevtoolsConfig,
-    #[serde(default)]
-    ca: CaConfig,
-    #[serde(default)]
-    proxy: IngressList,
-    #[serde(default)]
-    upstream: Option<abyss_mitm::outbound::UpstreamProxyConfig>,
+/// Loads an explicit file, the platform-local default file, or built-ins.
+///
+/// An explicitly supplied path must exist. When no path is supplied, a
+/// missing platform-local file is the signal to use built-in defaults.
+///
+/// # Errors
+///
+/// Returns an error when a selected file cannot be read or validated.
+pub async fn load(
+    explicit_path: Option<&Path>,
+    platform: &dyn PlatformAdapter,
+) -> Result<StartupSettings, BrokerConfigError> {
+    let home = platform.abyss_home();
+    let path = explicit_path.map_or_else(|| home.join(BROKER_CONFIG_FILE_NAME), Path::to_path_buf);
+    match from_path(&path, &home).await {
+        Ok(config) => Ok(config),
+        Err(BrokerConfigError::File { source, .. })
+            if explicit_path.is_none() && source.kind() == io::ErrorKind::NotFound =>
+        {
+            Ok(BrokerConfig::default().into_settings(&home, &home)?)
+        }
+        Err(error) => Err(error),
+    }
 }
 
-impl Default for DevtoolsConfig {
-    fn default() -> Self {
-        Self {
-            log_level: LogLevel::Info,
-            performance_trace: false,
-            log_location: None,
-        }
-    }
-}
-
-impl BrokerConfig {
-    /// Loads an explicit file, the platform-local default file, or built-ins.
-    ///
-    /// An explicitly supplied path must exist. When no path is supplied, a
-    /// missing platform-local file is the signal to use built-in defaults.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when a selected file cannot be read or validated.
-    pub async fn load(
-        explicit_path: Option<&Path>,
-        platform: &dyn PlatformAdapter,
-    ) -> Result<Self, BrokerConfigError> {
-        let path = explicit_path.map_or_else(|| Self::default_path(platform), Path::to_path_buf);
-        match Self::from_path(&path).await {
-            Ok(config) => Ok(config),
-            Err(BrokerConfigError::File { source, .. })
-                if explicit_path.is_none() && source.kind() == io::ErrorKind::NotFound =>
-            {
-                Ok(Self::default())
-            }
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Returns the platform-local fallback configuration file.
-    #[must_use]
-    pub fn default_path(platform: &dyn PlatformAdapter) -> PathBuf {
-        platform.abyss_home().join(BROKER_CONFIG_FILE_NAME)
-    }
-
-    /// Loads one TOML startup file.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file cannot be read, parsed, or validated.
-    pub async fn from_path<P>(path: P) -> Result<Self, BrokerConfigError>
-    where
-        P: AsRef<Path>,
-    {
-        let path = path.as_ref();
-        let contents =
-            tokio::fs::read_to_string(path)
-                .await
-                .map_err(|source| BrokerConfigError::File {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-        let config = toml::from_str::<BrokerConfigFile>(&contents).map_err(|source| {
-            BrokerConfigError::Toml {
+/// Loads one TOML startup file.
+///
+/// # Errors
+///
+/// Returns an error when the file cannot be read, parsed, or validated.
+async fn from_path(path: &Path, home: &Path) -> Result<StartupSettings, BrokerConfigError> {
+    let contents =
+        tokio::fs::read_to_string(path)
+            .await
+            .map_err(|source| BrokerConfigError::File {
                 path: path.to_path_buf(),
                 source,
-            }
+            })?;
+    let config =
+        toml::from_str::<BrokerConfig>(&contents).map_err(|source| BrokerConfigError::Toml {
+            path: path.to_path_buf(),
+            source,
         })?;
-        if config.schema_version != BROKER_CONFIG_SCHEMA_VERSION {
-            return Err(BrokerConfigError::Invalid {
-                message: format!(
-                    "unsupported schema_version {}; expected {BROKER_CONFIG_SCHEMA_VERSION}",
-                    config.schema_version
-                ),
-            });
-        }
-        let mut config = Self {
-            devtools: config.devtools,
-            ca: config.ca,
-            proxy: config.proxy,
-            upstream: config.upstream,
-        };
-        config.validate()?;
-        config.resolve_relative_paths(path.parent().unwrap_or_else(|| Path::new(".")));
-        Ok(config)
-    }
+    Ok(config.into_settings(path.parent().unwrap_or_else(|| Path::new(".")), home)?)
+}
 
-    /// Resolves the configured CA directory or the platform-local default.
-    #[must_use]
-    pub fn ca_path(&self, platform: &dyn PlatformAdapter) -> PathBuf {
-        self.ca
-            .path
-            .clone()
-            .unwrap_or_else(|| platform.abyss_home().join("ca"))
-    }
-
-    fn validate(&self) -> Result<(), BrokerConfigError> {
-        if self
-            .ca
-            .path
-            .as_ref()
-            .is_some_and(|path| path.as_os_str().is_empty())
-        {
-            return Err(BrokerConfigError::Invalid {
-                message: "ca.path must not be empty".to_owned(),
-            });
-        }
-        if self
-            .devtools
-            .log_location
-            .as_ref()
-            .is_some_and(|path| path.as_os_str().is_empty())
-        {
-            return Err(BrokerConfigError::Invalid {
-                message: "devtools.log_location must not be empty".to_owned(),
-            });
-        }
-        if let Some(upstream) = &self.upstream {
-            upstream
-                .validate()
-                .map_err(|error| BrokerConfigError::Invalid {
-                    message: error.to_string(),
-                })?;
-        }
-        self.proxy.validated_entries()?;
-        Ok(())
-    }
-
-    fn resolve_relative_paths(&mut self, base: &Path) {
-        resolve_relative_path(&mut self.ca.path, base);
-        resolve_relative_path(&mut self.devtools.log_location, base);
-        for ingress in &mut self.proxy.entries {
-            resolve_relative_path(&mut ingress.socket_path, base);
-        }
-    }
-
-    /// Resolves the configured listeners for the current platform before binding.
-    pub fn proxy_plan(&self) -> Result<ProxyPlan, BrokerConfigError> {
-        let (first, rest) = self.proxy.startup_entries()?;
-        Ok(ProxyPlan {
-            primary: IngressPlan::from_config(first)?,
-            additional: rest
-                .iter()
-                .map(IngressPlan::from_config)
-                .collect::<Result<_, _>>()?,
-        })
-    }
+/// Resolves the configured listeners for the current platform before binding.
+pub fn proxy_plan(listeners: &IngressList) -> Result<ProxyPlan, BrokerConfigError> {
+    let (first, rest) = listeners.startup_entries().map_err(InvalidConfig::from)?;
+    Ok(ProxyPlan {
+        primary: IngressPlan::from_config(first)?,
+        additional: rest
+            .iter()
+            .map(IngressPlan::from_config)
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 impl IngressPlan {
@@ -323,17 +154,8 @@ impl IngressPlan {
                     LOOPBACK_EPHEMERAL,
                 ),
             )),
-            mode => Err(mode.unavailable().into()),
+            mode => Err(InvalidConfig::from(mode.unavailable()).into()),
         }
-    }
-}
-
-fn resolve_relative_path(path: &mut Option<PathBuf>, base: &Path) {
-    let Some(value) = path else {
-        return;
-    };
-    if value.is_relative() {
-        *value = base.join(&*value);
     }
 }
 
@@ -342,9 +164,11 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        BROKER_CONFIG_FILE_NAME, BrokerConfig, BrokerConfigError, LogLevel, ProxyIngressMode,
+        BROKER_CONFIG_FILE_NAME, BrokerConfig, BrokerConfigError, ProxyIngressMode,
+        StartupSettings, from_path, load, proxy_plan,
     };
     use crate::platform::PlatformAdapter;
+    use abyss_broker_config::{ingress::IngressList, startup::LogLevel};
 
     struct TestPlatformAdapter {
         home: PathBuf,
@@ -389,7 +213,7 @@ listen_addr = "127.0.0.1:28999"
 
         assert_eq!(config.devtools.log_level, LogLevel::Debug);
         assert!(config.devtools.performance_trace);
-        assert_eq!(config.ca.path, Some(ca_path));
+        assert_eq!(config.ca_directory, ca_path);
         assert_eq!(config.proxy.entries[0].mode, ProxyIngressMode::Explicit);
     }
 
@@ -416,7 +240,7 @@ socket_path = "run/flow.sock"
             config.devtools.log_location,
             Some(std::env::temp_dir().join("logs"))
         );
-        assert_eq!(config.ca.path, Some(std::env::temp_dir().join("ca")));
+        assert_eq!(config.ca_directory, std::env::temp_dir().join("ca"));
         assert_eq!(
             config.proxy.entries[0].socket_path,
             Some(std::env::temp_dir().join("run/flow.sock"))
@@ -451,12 +275,12 @@ socket_path = "run/flow.sock"
             rand::random::<u64>()
         ));
         let platform = TestPlatformAdapter::at(root.clone());
-        let config = BrokerConfig::load(None, &platform)
+        let config = load(None, &platform)
             .await
             .expect("missing local config should use defaults");
 
+        assert_eq!(config.ca_directory, root.join("ca"));
         assert_eq!(config.devtools.log_level, LogLevel::Info);
-        assert_eq!(config.ca_path(&platform), root.join("ca"));
     }
 
     #[tokio::test]
@@ -480,7 +304,7 @@ socket_path = "run/flow.sock"
         .expect("default config should write");
         let platform = TestPlatformAdapter::at(root.clone());
 
-        let config = BrokerConfig::load(None, &platform)
+        let config = load(None, &platform)
             .await
             .expect("current platform-local config should load instead of the retired file");
 
@@ -508,7 +332,7 @@ socket_path = "run/flow.sock"
         .expect("retired config should write");
         let platform = TestPlatformAdapter::at(root.clone());
 
-        let config = BrokerConfig::load(None, &platform)
+        let config = load(None, &platform)
             .await
             .expect("retired config should not affect current defaults");
 
@@ -526,7 +350,7 @@ socket_path = "run/flow.sock"
             rand::random::<u64>()
         ));
         let platform = TestPlatformAdapter::at(PathBuf::from("/unused"));
-        let error = BrokerConfig::load(Some(&path), &platform)
+        let error = load(Some(&path), &platform)
             .await
             .expect_err("explicit config must exist");
 
@@ -578,13 +402,12 @@ socket_path = "run/flow.sock"
 
     #[test]
     fn explicit_mode_uses_an_ephemeral_loopback_listener_when_omitted() {
-        let config = super::BrokerConfig {
-            proxy: super::IngressList::single(ProxyIngressMode::Explicit),
-            ..super::BrokerConfig::default()
+        let config = BrokerConfig {
+            proxy: IngressList::single(ProxyIngressMode::Explicit),
+            ..BrokerConfig::default()
         };
 
-        let plan = config
-            .proxy_plan()
+        let plan = proxy_plan(&config.proxy)
             .expect("explicit proxy should be available on every broker artifact");
 
         assert_eq!(plan.endpoint_label(), "127.0.0.1:0");
@@ -632,7 +455,7 @@ socket_path = "run/flow.sock"
             config.proxy.entries[0].socket_path.as_ref().unwrap(),
             &std::env::temp_dir().join("primary.sock")
         );
-        assert_eq!(config.proxy_plan().is_ok(), cfg!(target_os = "macos"));
+        assert_eq!(proxy_plan(&config.proxy).is_ok(), cfg!(target_os = "macos"));
     }
 
     #[tokio::test]
@@ -682,7 +505,7 @@ socket_path = "run/flow.sock"
         let config = load_temp_config("schema_version = 2\n[[proxy]]\nmode = 'macos_tun'\n")
             .await
             .expect("macOS TUN config should parse");
-        let plan = config.proxy_plan();
+        let plan = proxy_plan(&config.proxy);
         #[cfg(not(target_os = "macos"))]
         assert!(plan.is_err());
         #[cfg(target_os = "macos")]
@@ -711,7 +534,7 @@ socket_path = "run/flow.sock"
         )
         .await
         .expect("valid TUN configuration");
-        let plan = config.proxy_plan().expect("Linux TUN plan");
+        let plan = proxy_plan(&config.proxy).expect("Linux TUN plan");
         assert_eq!(plan.mode(), crate::ingress::ProxyMode::Transparent);
         assert_eq!(plan.endpoint_label(), "abyss0");
         let status = crate::ingress::IngressRuntimeStatus::Tun {
@@ -740,7 +563,9 @@ socket_path = "run/flow.sock"
             .await
             .expect("valid socket address should load");
             assert_eq!(
-                config.proxy_plan().expect("explicit plan").endpoint_label(),
+                proxy_plan(&config.proxy)
+                    .expect("explicit plan")
+                    .endpoint_label(),
                 address
             );
         }
@@ -763,13 +588,12 @@ socket_path = "run/flow.sock"
     #[cfg(target_os = "windows")]
     #[test]
     fn windows_wfp_mode_uses_an_ephemeral_builtin_listener_when_omitted() {
-        let config = super::BrokerConfig {
-            proxy: super::IngressList::single(ProxyIngressMode::WindowsWfp),
-            ..super::BrokerConfig::default()
+        let config = BrokerConfig {
+            proxy: IngressList::single(ProxyIngressMode::WindowsWfp),
+            ..BrokerConfig::default()
         };
 
-        let plan = config
-            .proxy_plan()
+        let plan = proxy_plan(&config.proxy)
             .expect("built-in Windows WFP proxy config should be startable");
 
         assert_eq!(plan.endpoint_label(), "127.0.0.1:0");
@@ -782,7 +606,7 @@ socket_path = "run/flow.sock"
         ).await.expect("valid upstream config");
         let upstream = config.upstream.as_ref().expect("upstream retained");
         assert_eq!(upstream.connect_timeout_ms, 10_000, "default timeout");
-        config.proxy_plan().expect("explicit proxy plan");
+        proxy_plan(&config.proxy).expect("explicit proxy plan");
         for mode in ["windows_wfp", "macos_network_extension"] {
             let contents = format!(
                 "schema_version = 2\n[[proxy]]\nmode = {mode:?}\n[upstream]\nprotocol = \"http_connect\"\nendpoint = \"http://proxy.example:3128\"\n"
@@ -813,7 +637,7 @@ socket_path = "run/flow.sock"
         }
     }
 
-    async fn load_temp_config(contents: &str) -> Result<BrokerConfig, BrokerConfigError> {
+    async fn load_temp_config(contents: &str) -> Result<StartupSettings, BrokerConfigError> {
         let path = std::env::temp_dir().join(format!(
             "abyss-broker-config-test-{}-{}.toml",
             std::process::id(),
@@ -822,7 +646,7 @@ socket_path = "run/flow.sock"
         tokio::fs::write(&path, contents)
             .await
             .expect("temp config should write");
-        let config = BrokerConfig::from_path(&path).await;
+        let config = from_path(&path, &std::env::temp_dir()).await;
         tokio::fs::remove_file(path)
             .await
             .expect("temp config should be removed");

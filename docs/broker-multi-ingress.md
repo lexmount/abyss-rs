@@ -26,7 +26,10 @@ adapters read the first listener through the singular status fields. The CLI
 finds its `explicit_http` listener by source. Its `--port` option updates only
 that listener. All listeners share the upstream route and broker policies.
 
-The CLI and broker share the listener schema and platform checks. The CLI validates
+The CLI and broker read both TOML file formats through `abyss-broker-config`.
+It owns schema versions, defaults and validation for diagnostics, CA paths,
+listeners, upstream settings, and runtime policy. It uses the native MITM
+and hook policy types. The broker binds listeners and applies policy updates. The CLI validates
 the configuration before writing a new port or starting platform services. The
 broker resolves the complete plan before binding. A single
 worker owns the bound listeners, selects ready accepts fairly and shares one

@@ -77,7 +77,7 @@ abyss-root-ca-key.pem
 
 Write runtime-only `broker-config.toml`, `runtime-policy.toml`, and
 `product-config.json` files using the public broker and policy defaults in
-`crates/abyss-cli/defaults` plus a deployment-local product profile following
+`crates/abyss-broker-config/defaults` plus a deployment-local product profile following
 `docs/configuration.md`. Select explicit proxy mode, intercept only the provider
 domains being tested, enable the desired Harness, and configure the delivery
 plugin endpoint as:
