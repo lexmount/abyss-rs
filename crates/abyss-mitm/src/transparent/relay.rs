@@ -282,8 +282,13 @@ where
             mut head,
             head_buffer,
         } = response;
-        let mut response_capture = if let Some(mut inspection) =
-            control.response_inspection(&self.context, &self.first_request, false)
+        let mut response_capture = if let Some(mut inspection) = control
+            .response_inspection(
+                &self.context,
+                &self.first_request,
+                super::ResponseTransport::Http(Some(&request_capture.body)),
+            )
+            .await
         {
             let mut retained =
                 RetainedBody::new(max_body_bytes.saturating_add(head_buffer.head_bytes().len()));

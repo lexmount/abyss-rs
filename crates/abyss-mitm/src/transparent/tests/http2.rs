@@ -423,9 +423,10 @@ impl RequestForwardingControl for InspectOutput {
         &self,
         _: &crate::FlowContext,
         _: &Request<()>,
-        _: bool,
-    ) -> Option<Box<dyn crate::ResponseInspection>> {
-        Some(Box::new(Self))
+        _: crate::ResponseTransport<'_>,
+    ) -> impl Future<Output = Option<Box<dyn crate::ResponseInspection>>> + Send {
+        let inspector: Box<dyn crate::ResponseInspection> = Box::new(Self);
+        future::ready(Some(inspector))
     }
 }
 
@@ -470,6 +471,24 @@ async fn inspected_streams_release_original_data_and_trailers_or_only_a_local_er
     assert!(body.contains("abyss-broker blocked the response: test rule"));
     assert!(!body.contains("private"));
     assert!(blocked.2.is_none());
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn inspects_a_complete_early_response_with_the_upload_still_open() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    let mut sender = fixture.sender.clone().ready().await.unwrap();
+    let request = Request::post(format!("https://{}/early", fixture.authority))
+        .body(())
+        .unwrap();
+    let (response, upload) = sender.send_request(request, false).unwrap();
+    let response = timeout(Duration::from_secs(2), response)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    drop(upload);
+    drop(sender);
     fixture.close().await;
 }
 
@@ -863,6 +882,21 @@ fn spawn_origin(
     })
 }
 
+fn send_early_error(respond: &mut h2::server::SendResponse<Bytes>) {
+    let mut downstream = respond
+        .send_response(
+            Response::builder()
+                .status(StatusCode::PAYLOAD_TOO_LARGE)
+                .body(())
+                .unwrap(),
+            false,
+        )
+        .unwrap();
+    downstream
+        .send_data(Bytes::from_static(b"private"), true)
+        .unwrap();
+}
+
 async fn serve_origin(
     tcp: tokio::net::TcpStream,
     config: tokio_rustls::rustls::ServerConfig,
@@ -883,6 +917,10 @@ async fn serve_origin(
             let ended_on_headers = body.is_end_stream();
             let head = Request::from_parts(parts, ());
             let mut bytes = Vec::new();
+            if head.uri().path() == "/early" {
+                send_early_error(&mut respond);
+                return;
+            }
             while let Some(chunk) = body.data().await {
                 let chunk = chunk.unwrap();
                 bytes.extend_from_slice(&chunk);

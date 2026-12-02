@@ -6,6 +6,10 @@ The broker snapshots participating connections in registration order. It reuses 
 
 For inspected exchanges the transport retains bounded original wire data. HTTP/1 preserves framing and compression. HTTP/2 retains DATA and trailers per stream. Responses WebSocket turns retain provider data messages through the terminal event and keep control frames moving. After parsing, the broker calls each participant and releases the retained response on unanimous allowance. Holding a complete response adds latency and requires a size limit. The broker fails closed on overflow and on an unavailable selected plugin.
 
+Inspection selects model routes using the same path and request JSON recognition as the parser. An ordinary download from a recognized Harness continues to stream. When audit rules match a custom Harness, the callback and event publication use that same identity and content policy. An inspection-only match keeps its events private to response subscribers.
+
+For HTTP/2, a final upstream response may arrive before the agent finishes its upload. The broker can inspect and release the complete response using the request head and available request capture. Consecutive inspected WebSocket creates wait for the preceding terminal event, so each callback is associated with its own request. Connection setup frames continue to pass immediately.
+
 Validation covers capability negotiation, correlation, ordering and allow/block callbacks, including chunked output and multi-frame WebSocket turns. Live trials compare the broker error with what the Harness displays.
 
 ## Trying the callback

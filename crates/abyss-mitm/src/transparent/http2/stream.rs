@@ -63,7 +63,7 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
     async fn download(
         &self,
         respond: &mut SendResponse<Bytes>,
-        response: h2::client::ResponseFuture,
+        response: Response<RecvStream>,
         inspected: bool,
     ) -> Result<
         (
@@ -73,8 +73,6 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         ),
         TransparentFlowError,
     > {
-        let response =
-            receive_response(respond, response, self.engine.timeouts.http1_response_head).await?;
         let (parts, body) = response.into_parts();
         // Same framing rule as requests: a trailing empty DATA frame turns a
         // HEADERS-only response, such as a 304 with Content-Length, malformed.
@@ -201,6 +199,10 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         let (response, request_stream) = upstream
             .send_request(wire_head, end_of_stream)
             .map_err(error)?;
+        let retained_capture = match &body {
+            RequestBody::Retained(retained) => Some(retained.capture().clone()),
+            RequestBody::Streaming(_) => None,
+        };
         let upload = async {
             let capture = match body {
                 RequestBody::Retained(retained) if end_of_stream => Ok(retained.into_capture()),
@@ -216,22 +218,92 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
             let request_sent_at = SystemTime::now();
             Ok((capture, request_sent_at))
         };
-        let mut inspection = self
+        self.finish_exchange(&head, retained_capture, upload, response, respond)
+            .await
+    }
+
+    #[expect(
+        clippy::integer_division_remainder_used,
+        reason = "tokio::select! uses remainder internally"
+    )]
+    async fn finish_exchange(
+        &self,
+        head: &Request<()>,
+        retained_capture: Option<super::super::CapturedBody>,
+        upload: impl std::future::Future<
+            Output = Result<(super::super::CapturedBody, SystemTime), TransparentFlowError>,
+        >,
+        response: h2::client::ResponseFuture,
+        respond: &mut SendResponse<Bytes>,
+    ) -> Result<HttpExchange, TransparentFlowError> {
+        let request_started_at = SystemTime::now();
+        let mut upload = std::pin::pin!(upload);
+        // Select against headers, not the end of the response. An early final
+        // status may be the client's signal to stop an unfinished upload.
+        let (uploaded, response) = {
+            let headers =
+                receive_response(respond, response, self.engine.timeouts.http1_response_head);
+            tokio::pin!(headers);
+            tokio::select! {
+                biased;
+                request = &mut upload => (Some(request), headers.await?),
+                response = &mut headers => (None, response?),
+            }
+        };
+        let available = uploaded
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .map(|(capture, _)| capture)
+            .or(retained_capture.as_ref());
+        let inspection = self
             .control
-            .response_inspection(&self.context, &head, false);
+            .response_inspection(
+                &self.context,
+                head,
+                super::super::ResponseTransport::Http(available),
+            )
+            .await;
         let download = self.download(respond, response, inspection.is_some());
-        // Upload and download progress independently: early responses and streaming
-        // APIs must not wait for the entire request body to finish uploading.
-        let ((capture, request_sent_at), (response, response_ended_at, retained)) =
-            tokio::try_join!(upload, download)?;
-        let mut exchange = HttpExchange {
+        let partial = || {
+            (
+                retained_capture.unwrap_or_else(|| {
+                    super::super::CapturedBody::from_truncated_bytes(Bytes::new())
+                }),
+                request_started_at,
+            )
+        };
+        let ((capture, request_sent_at), (response, response_ended_at, retained)) = match uploaded {
+            Some(request) if inspection.is_none() => (request?, download.await?),
+            Some(request) => (request.unwrap_or_else(|_| partial()), download.await?),
+            None if inspection.is_some() => {
+                tokio::pin!(download);
+                tokio::select! {
+                    biased;
+                    request = &mut upload => (request.unwrap_or_else(|_| partial()), download.await?),
+                    response = &mut download => (partial(), response?),
+                }
+            }
+            None => tokio::try_join!(upload, download)?,
+        };
+        let exchange = HttpExchange {
             flow: self.context.clone(),
-            request: head.map(|()| capture),
+            request: head.clone().map(|()| capture),
             response,
             request_sent_at,
             response_ended_at,
         };
-        if let (Some(inspection), Some(retained)) = (inspection.as_mut(), retained) {
+        self.deliver_exchange(exchange, inspection, retained, respond)
+            .await
+    }
+
+    async fn deliver_exchange(
+        &self,
+        mut exchange: HttpExchange,
+        inspection: Option<Box<dyn super::super::ResponseInspection>>,
+        retained: Option<super::body::RetainedResponse>,
+        respond: &mut SendResponse<Bytes>,
+    ) -> Result<HttpExchange, TransparentFlowError> {
+        if let (Some(mut inspection), Some(retained)) = (inspection, retained) {
             let annotations =
                 super::super::forwarding::inspect_http(inspection.as_mut(), exchange.clone())
                     .await?;

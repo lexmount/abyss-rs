@@ -22,7 +22,6 @@ pub(super) struct ResponseControl {
     turn: ResponseTurn,
     request_id: String,
     related_request_id: Option<String>,
-    harness: abyss_agent_hook::HarnessId,
     flow_id: String,
     method: String,
     path: String,
@@ -35,10 +34,8 @@ impl ResponseControl {
         parser: Arc<AgentResponseParser>,
         flow: &FlowContext,
         head: &Request<()>,
-        harness: abyss_agent_hook::HarnessId,
     ) -> Self {
         Self {
-            harness,
             related_request_id: None,
             plugins,
             plan,
@@ -68,7 +65,7 @@ impl ResponseControl {
         &self,
         status: StatusCode,
         events: Box<[AgentEvent]>,
-        observe: bool,
+        scope: &abyss_agent_hook::ResponseScope,
     ) -> Result<(), LocalRejection> {
         let context = Arc::new(AgentResponseContext {
             request_id: self.request_id.clone(),
@@ -78,9 +75,9 @@ impl ResponseControl {
             status: status.as_u16(),
             events: events.into_vec().into_iter().map(Arc::new).collect(),
             related_request_id: self.related_request_id.clone(),
-            harness: self.harness.as_str().to_owned(),
+            harness: scope.harness().to_owned(),
         });
-        if observe {
+        if scope.publish() {
             for event in &context.events {
                 self.plugins.publish_event(event.clone());
             }
@@ -144,19 +141,25 @@ impl ResponseInspection for ResponseControl {
                     "Response could not be decoded completely",
                 ));
             }
-            let events = self.parser.inspect_http(exchange).map_err(|e| {
+            let scope = self
+                .parser
+                .scope(&exchange.flow, &exchange.request, true)
+                .ok_or_else(|| {
+                    self.reject(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "inspection_unavailable",
+                        "Harness scope changed during response inspection",
+                    )
+                })?;
+            let events = self.parser.inspect_http(exchange, &scope).map_err(|e| {
                 self.reject(
                     StatusCode::BAD_GATEWAY,
                     "invalid_response_event",
                     e.to_string(),
                 )
             })?;
-            self.decide(
-                exchange.response.status(),
-                events,
-                self.parser.observes(&exchange.flow, &exchange.request),
-            )
-            .await?;
+            self.decide(exchange.response.status(), events, &scope)
+                .await?;
             let mut annotations = axum::http::Extensions::new();
             annotations.insert(abyss_agent_hook::ParsedDuringInspection);
             Ok(annotations)
@@ -175,7 +178,17 @@ impl ResponseInspection for ResponseControl {
             if let Some(body) = &message.captured_body {
                 self.correlate(body);
             }
-            let Some(events) = self.turn.push(&self.parser, message).map_err(|e| {
+            let scope = self
+                .parser
+                .scope(&message.flow, &message.upgrade_request, true)
+                .ok_or_else(|| {
+                    self.reject(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "inspection_unavailable",
+                        "Harness scope changed during response inspection",
+                    )
+                })?;
+            let Some(events) = self.turn.push(&self.parser, &scope, message).map_err(|e| {
                 self.reject(
                     StatusCode::BAD_GATEWAY,
                     "invalid_response_event",
@@ -185,13 +198,8 @@ impl ResponseInspection for ResponseControl {
             else {
                 return Ok(false);
             };
-            self.decide(
-                message.upgrade_response.status(),
-                events,
-                self.parser
-                    .observes(&message.flow, &message.upgrade_request),
-            )
-            .await?;
+            self.decide(message.upgrade_response.status(), events, &scope)
+                .await?;
             Ok(true)
         })
     }

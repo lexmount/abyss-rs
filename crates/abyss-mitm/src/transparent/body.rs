@@ -101,6 +101,21 @@ impl CapturedBody {
         &self.bytes
     }
 
+    /// Decode a captured request on a worker for payload-based protocol detection.
+    ///
+    /// # Errors
+    /// Reports a cancelled decoder worker.
+    pub async fn decode_request(
+        mut self,
+        headers: http::HeaderMap,
+    ) -> Result<Self, tokio::task::JoinError> {
+        tokio::task::spawn_blocking(move || {
+            super::content_encoding::ContentDecoder::decode_body(&headers, &mut self, false);
+            self
+        })
+        .await
+    }
+
     /// Parsed JSON body when the payload is a JSON object or array.
     #[must_use]
     pub const fn json(&self) -> Option<&Value> {

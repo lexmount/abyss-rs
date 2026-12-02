@@ -54,6 +54,21 @@ struct ForwardedWebSocketMessage {
 }
 
 impl ForwardedWebSocketMessage {
+    fn request_transport(
+        &self,
+        sequence: &mut u64,
+    ) -> Result<Option<super::RequestTransport>, TransparentFlowError> {
+        Ok(match &self.message {
+            Message::Text(_) => Some(super::RequestTransport::WebSocketText {
+                sequence: next_sequence(sequence)?,
+            }),
+            Message::Binary(_) => Some(super::RequestTransport::WebSocketBinary {
+                sequence: next_sequence(sequence)?,
+            }),
+            _ => None,
+        })
+    }
+
     fn hook_message(
         &mut self,
         flow: &FlowContext,
@@ -136,6 +151,45 @@ where
             .await
             .map_err(|source| TransparentFlowError::websocket(operation, source))?;
         Ok(())
+    }
+
+    async fn check_client_message<F: super::RequestForwardingControl>(
+        &mut self,
+        message: Result<Option<ForwardedWebSocketMessage>, TransparentFlowError>,
+        control: &F,
+        flow: &FlowContext,
+    ) -> Result<Option<ForwardedWebSocketMessage>, TransparentFlowError> {
+        // Reassembly already uses tungstenite's bounded message/frame limits
+        // for both modes. Inspection never sends an oversized prefix to a plugin.
+        if matches!(
+            &message,
+            Err(TransparentFlowError::WebSocket {
+                source: WebSocketError::Capacity(_),
+                ..
+            })
+        ) && control.plan().is_some()
+        {
+            let rejection = super::LocalRejection::new(
+                http::StatusCode::PAYLOAD_TOO_LARGE,
+                "inspection_body_too_large",
+                "WebSocket message exceeds the relay limit",
+                flow.flow_id.to_string(),
+            );
+            self.reject(&rejection).await?;
+            return Err(rejection.into());
+        }
+        message
+    }
+
+    async fn next_client_or_queued(
+        &mut self,
+        waiting: &mut Option<ForwardedWebSocketMessage>,
+    ) -> Result<Option<ForwardedWebSocketMessage>, TransparentFlowError> {
+        if let Some(message) = waiting.take() {
+            return Ok(Some(message));
+        }
+        self.next_forwarded_message(FlowOperation::ReadAgentWebSocket)
+            .await
     }
 
     async fn reject(
@@ -258,30 +312,33 @@ where
 {
     let mut sequence = 0_u64;
     let mut client_sequence = 0_u64;
-    let mut pending = PendingResponse::default();
+    let mut pending = PendingResponse {
+        boundary: control.websocket_turns(flow, &upgrade.request),
+        ..PendingResponse::default()
+    };
+    let mut waiting = None;
     let mut outcome = WebSocketRelayOutcome::default();
 
     loop {
         tokio::select! {
-            client_message = client_ws.next_forwarded_message(FlowOperation::ReadAgentWebSocket) => {
-                // Reassembly already uses tungstenite's bounded message/frame limits
-                // for both modes. Inspection never sends an oversized prefix to a plugin.
-                if matches!(&client_message, Err(TransparentFlowError::WebSocket { source: WebSocketError::Capacity(_), .. }))
-                    && control.plan().is_some()
-                {
-                    let rejection = super::LocalRejection::new(http::StatusCode::PAYLOAD_TOO_LARGE,
-                        "inspection_body_too_large", "WebSocket message exceeds the relay limit", flow.flow_id.to_string());
-                    client_ws.reject(&rejection).await?;
-                    return Err(rejection.into());
-                }
-                let Some(mut forwarded) = client_message? else {
+            client_message = client_ws.next_client_or_queued(&mut waiting), if waiting.is_none() || !pending.in_flight() => {
+                let client_message = client_ws.check_client_message(client_message, control, flow).await?;
+                let Some(mut forwarded) = client_message else {
                     break;
                 };
-                let transport = match &forwarded.message {
-                    Message::Text(_) => Some(super::RequestTransport::WebSocketText { sequence: next_sequence(&mut client_sequence)? }),
-                    Message::Binary(_) => Some(super::RequestTransport::WebSocketBinary { sequence: next_sequence(&mut client_sequence)? }),
-                    _ => None,
+                // Backpressure at most one queued create; its request and policy
+                // remain separate from the turn whose terminal frame is pending.
+                let starts_turn = pending.is_boundary(&forwarded);
+                let selected = if starts_turn {
+                    control.response_inspection(flow, &upgrade.request, super::ResponseTransport::WebSocket).await
+                } else {
+                    None
                 };
+                if starts_turn && (pending.inspector.is_some() || (pending.streaming_turns > 0 && selected.is_some())) {
+                    waiting = Some(forwarded);
+                    continue;
+                }
+                let transport = forwarded.request_transport(&mut client_sequence)?;
                 if let Some(transport) = transport && let Some(plan) = control.plan() {
                     let mut body = super::CapturedBody::from_bytes(forwarded.message.clone().into_data());
                     let result = {
@@ -324,8 +381,8 @@ where
                     forwarded.captured_body = Some(body);
                 }
                 if let Some(mut message) = forwarded.hook_message(flow, upgrade, &mut sequence)? {
-                    if pending.inspector.is_none() {
-                        pending.inspector = control.response_inspection(flow, &upgrade.request, true);
+                    if starts_turn {
+                        pending.start(selected);
                     }
                     if let Some(inspector) = &mut pending.inspector
                         && let Err(rejection) = inspector.websocket(&mut message).await {
@@ -360,9 +417,33 @@ where
 /// Control frames continue to flow while the parser waits for a terminal event.
 #[derive(Default)]
 struct PendingResponse {
+    boundary: Option<super::WebSocketBoundary>,
+    streaming_turns: usize,
     inspector: Option<Box<dyn super::ResponseInspection>>,
     messages: Vec<Message>,
     bytes: usize,
+}
+
+impl PendingResponse {
+    fn start(&mut self, selected: Option<Box<dyn super::ResponseInspection>>) {
+        self.inspector = selected;
+        if self.inspector.is_none() {
+            self.streaming_turns = self.streaming_turns.saturating_add(1);
+        }
+    }
+
+    const fn in_flight(&self) -> bool {
+        self.inspector.is_some() || self.streaming_turns > 0
+    }
+
+    fn is_boundary(&self, forwarded: &ForwardedWebSocketMessage) -> bool {
+        self.boundary
+            .is_some_and(|classify| match &forwarded.message {
+                Message::Text(data) => classify(forwarded.direction, data.as_bytes()),
+                Message::Binary(data) => classify(forwarded.direction, data),
+                _ => false,
+            })
+    }
 }
 
 async fn forward_provider_message<C: AsyncRead + AsyncWrite + Unpin>(
@@ -377,6 +458,9 @@ async fn forward_provider_message<C: AsyncRead + AsyncWrite + Unpin>(
     let Some(mut forwarded) = message else {
         return Ok(false);
     };
+    if pending.streaming_turns > 0 && pending.is_boundary(&forwarded) {
+        pending.streaming_turns = pending.streaming_turns.saturating_sub(1);
+    }
     if let Some(mut message) = forwarded.hook_message(flow, upgrade, sequence)? {
         if let Some(inspector) = &mut pending.inspector {
             pending.bytes = pending.bytes.saturating_add(forwarded.message.len());
@@ -412,7 +496,8 @@ async fn forward_provider_message<C: AsyncRead + AsyncWrite + Unpin>(
                         u64::try_from(pending.bytes)
                             .map_err(|_| TransparentFlowError::ByteCountOverflow)?,
                     )?;
-                    *pending = PendingResponse::default();
+                    pending.inspector = None;
+                    pending.bytes = 0;
                     return Ok(true);
                 }
             }

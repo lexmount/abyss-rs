@@ -489,7 +489,11 @@ A response subscriber receives `inspect_agent_response` after the broker parses
 the HTTP response or the terminal frame of a Responses WebSocket turn. The
 context identifies the flow, method, path, Harness and status. Its ordered
 `events` contain the policy-retained request and response observations. A side
-may be absent when the parser produces no event. The optional
+may be absent when the parser produces no event, including when an HTTP/2
+provider replies before an upload is complete. The capture policy and Harness
+identity are selected together. Each inspected WebSocket create receives its
+own callback. Auxiliary traffic such as ordinary downloads stays on the
+normal streaming path. The optional
 `related_request_id` links a preceding request inspection. Reply using the
 response callback's own `request_id` in an `inspect_response` frame.
 

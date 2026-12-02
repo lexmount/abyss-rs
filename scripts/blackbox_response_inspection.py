@@ -87,15 +87,28 @@ class Origin(socketserver.BaseRequestHandler):
                 + accept
                 + b"\r\n\r\n"
             )
-            _, payload = websocket_read(self.request)
-            text = DENIED if b"case-b" in payload else ALLOWED
+            while True:
+                opcode, payload = websocket_read(self.request)
+                if opcode != 1:
+                    return
+                if json.loads(payload).get("type") == "session.update":
+                    self.request.sendall(frame({"type": "session.updated"}))
+                    continue
+                if json.loads(payload).get("input") == "one":
+                    assert self.server.release_sse.wait(4)
+                text = DENIED if b"case-b" in payload else ALLOWED
+                self.request.sendall(
+                    frame({"type": "response.output_text.delta", "delta": text})
+                )
+                self.request.sendall(
+                    frame({"type": "response.completed", "response": document(text)})
+                )
+        elif head.startswith(b"GET /download "):
             self.request.sendall(
-                frame({"type": "response.output_text.delta", "delta": text})
+                b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nabc"
             )
-            self.request.sendall(
-                frame({"type": "response.completed", "response": document(text)})
-            )
-            websocket_read(self.request)
+            if self.server.release_sse.wait(4):
+                self.request.sendall(b"def")
         else:
             body = exact(self.request, int(headers[b"content-length"]))
             self.request.sendall(
@@ -103,7 +116,7 @@ class Origin(socketserver.BaseRequestHandler):
             )
 
 
-def exercise(broker, endpoint):
+def exercise(broker, endpoint, origin):
     seen = []
 
     def inspect(context):
@@ -180,6 +193,62 @@ def exercise(broker, endpoint):
                         flush=True,
                     )
             assert len({ctx.request_id for ctx, _ in seen}) == len(seen) == 4
+            # Two harmless requests may be written before the first reply. Both
+            # completed turns must have their own callback and request entries.
+            with broker.connect("plain.invalid:80") as client:
+                client.sendall(
+                    b"GET /v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                )
+                assert b"101" in read_head(client)
+                websocket_send(client, b'{"type":"session.update"}')
+                assert (
+                    json.loads(websocket_read(client)[1])["type"] == "session.updated"
+                )
+                for case in ("one", "case-b"):
+                    websocket_send(
+                        client,
+                        json.dumps({"type": "response.create", "input": case}).encode(),
+                    )
+                origin.release_sse.set()
+                assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
+                assert (
+                    json.loads(websocket_read(client)[1])["type"]
+                    == "response.completed"
+                )
+                opcode, data = websocket_read(client)
+                assert (
+                    opcode == 8
+                    and REASON.encode() in data
+                    and DENIED.encode() not in data
+                )
+                origin.release_sse.clear()
+                assert [entries["request"] for _, entries in seen[4:]] == [
+                    ["one"],
+                    ["case-b"],
+                ]
+            print(
+                "PASS consecutive WebSocket turns have independent callbacks",
+                flush=True,
+            )
+            payload = b'{"model":"fixture","input":"case-a"}'
+            assert request(broker, payload, path="/vendor/custom") == response_wire(
+                ALLOWED
+            )
+            assert seen[-1][0].path == "/vendor/custom" and len(seen) == 7
+            with broker.connect("plain.invalid:80") as client:
+                client.sendall(
+                    b"GET /download HTTP/1.1\r\nHost: plain.invalid\r\nOriginator: codex_cli_rs\r\n\r\n"
+                )
+                client.settimeout(2)
+                assert b"200 OK" in read_head(client)
+                assert exact(client, 3) == b"abc"
+                origin.release_sse.set()
+                assert exact(client, 3) == b"def"
+            assert len(seen) == 7
+            print(
+                "PASS ordinary download streams immediately and JSON-only model route is inspected",
+                flush=True,
+            )
         finally:
             broker.close()
             reader.result(timeout=5)
@@ -200,6 +269,7 @@ def main():
                     json.loads((directory / "startup.json").read_text())[
                         "plugin_endpoint"
                     ],
+                    origin,
                 )
             finally:
                 if not broker.log.closed:

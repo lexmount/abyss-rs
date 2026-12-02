@@ -39,21 +39,32 @@ impl RequestForwardingControl for RequestControl {
         self.plugins.inspection_plan()
     }
 
-    fn response_inspection(
+    fn websocket_turns(
         &self,
         flow: &abyss_mitm::FlowContext,
         head: &axum::http::Request<()>,
-        websocket: bool,
+    ) -> Option<abyss_mitm::WebSocketBoundary> {
+        abyss_agent_hook::ResponseTurn::supported(flow, head)
+            .then_some(abyss_agent_hook::ResponseTurn::boundary)
+    }
+
+    async fn response_inspection(
+        &self,
+        flow: &abyss_mitm::FlowContext,
+        head: &axum::http::Request<()>,
+        transport: abyss_mitm::ResponseTransport<'_>,
     ) -> Option<Box<dyn abyss_mitm::ResponseInspection>> {
         let plan = self.plugins.response_plan()?;
-        let harness = self.parser.inspection_harness(flow, head, websocket)?;
+        self.parser.scope(flow, head, true)?;
+        if !abyss_agent_hook::AgentResponseParser::supports(flow, head, transport).await {
+            return None;
+        }
         Some(Box::new(super::response_control::ResponseControl::new(
             self.plugins.clone(),
             plan,
             self.parser.clone(),
             flow,
             head,
-            harness,
         )))
     }
 

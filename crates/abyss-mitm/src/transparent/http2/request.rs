@@ -247,6 +247,11 @@ impl RetainedRequest {
         self.bytes.is_empty() && self.trailers.is_none()
     }
 
+    /// The client's complete inspected request, even if the provider replies early.
+    pub(super) const fn capture(&self) -> &CapturedBody {
+        &self.capture
+    }
+
     pub(super) fn into_capture(self) -> CapturedBody {
         self.capture
     }

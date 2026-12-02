@@ -48,7 +48,7 @@ pub use self::engine::{MitmEngine, MitmTimeouts};
 pub use self::flow_id::FlowId;
 pub use self::forwarding::{
     InspectionFuture, LocalRejection, RequestForwardingControl, RequestTransport, RequestView,
-    ResponseInspection, UncontrolledForwarding,
+    ResponseInspection, ResponseTransport, UncontrolledForwarding, WebSocketBoundary,
 };
 pub use self::hook::{
     CapturedBody, FlowContext, HookError, HookFuture, HookResult, HttpExchange, MitmHook,

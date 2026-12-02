@@ -35,6 +35,22 @@ pub enum RequestTransport {
     WebSocketBinary { sequence: u64 },
 }
 
+/// Request information available when selecting response inspection.
+#[derive(Clone, Copy)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "consumers must select supported model protocols for each transport"
+)]
+pub enum ResponseTransport<'a> {
+    /// The body is available once the client finishes its upload.
+    Http(Option<&'a super::CapturedBody>),
+    /// A turn on an upgraded connection.
+    WebSocket,
+}
+
+/// Classifies the start or end of a logical model response by frame direction.
+pub type WebSocketBoundary = fn(super::WebSocketDirection, &[u8]) -> bool;
+
 /// A selected plugin pipeline, retained for one HTTP exchange or WebSocket turn.
 pub trait ResponseInspection: Send {
     /// Inspect a complete, content-decoded exchange before committing downstream headers.
@@ -62,14 +78,24 @@ pub trait RequestForwardingControl: Send + Sync {
     /// Returns a snapshot when inspection is active. `None` keeps streaming.
     fn plan(&self) -> Option<Self::Plan>;
 
+    /// Identify turn boundaries on multiplexed model sockets, including turns
+    /// sent before a response subscriber joined.
+    fn websocket_turns(
+        &self,
+        _flow: &FlowContext,
+        _head: &Request<()>,
+    ) -> Option<WebSocketBoundary> {
+        None
+    }
+
     /// Selects response inspection at the beginning of an exchange or WebSocket turn.
     fn response_inspection(
         &self,
         _flow: &FlowContext,
         _head: &Request<()>,
-        _websocket: bool,
-    ) -> Option<Box<dyn ResponseInspection>> {
-        None
+        _transport: ResponseTransport<'_>,
+    ) -> impl Future<Output = Option<Box<dyn ResponseInspection>>> + Send {
+        std::future::ready(None)
     }
 
     /// Decides before any request bytes reach the provider and returns annotations
