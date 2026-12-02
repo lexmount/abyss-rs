@@ -101,11 +101,12 @@ def windows_operator_rotation(broker, saved):
         control(broker, credential=old_token, expected=401)
         assert control(broker) == [saved]
         command = (
-            "$acl=Get-Acl -LiteralPath $env:TEST_TOKEN_PATH;"
-            "$acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]) | "
-            "Where-Object { $_.AccessControlType -eq 'Allow' -and "
-            "($_.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadData) } | "
-            "ForEach-Object { $_.IdentityReference.Value }"
+            "$ErrorActionPreference='Stop';"
+            "$acl=[System.IO.File]::GetAccessControl($env:TEST_TOKEN_PATH);"
+            "foreach ($rule in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])) {"
+            "if ($rule.AccessControlType -eq 'Allow' -and "
+            "($rule.FileSystemRights -band [System.Security.AccessControl.FileSystemRights]::ReadData)) "
+            "{ $rule.IdentityReference.Value } }"
         )
         readers = subprocess.check_output(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
