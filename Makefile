@@ -66,7 +66,7 @@ test-blackbox-broker-wireguard:
 test-blackbox-macos-ne-redirect:
 	@test "$$(uname -s)" = Darwin || { echo "macOS is required for NE ingress"; exit 1; }
 	cargo test --locked --all-features --package abyss-broker --test broker_cli_blackbox \
-	  custom_harness_emits_events_through_real_broker_flow_and_plugin_boundaries -- --exact
+	  ne_redirect
 
 .PHONY: test-blackbox-broker-transparent-upstream
 test-blackbox-broker-transparent-upstream:

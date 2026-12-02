@@ -198,7 +198,7 @@ fn send_model_request(socket_path: &Path, process: &str, application_id: Option<
         }))
         .unwrap(),
     );
-    let response = read_response(&mut stream);
+    let response = read_response(&mut stream, flow_id);
     assert!(
         response.ends_with(response_body),
         "response body must be forwarded unchanged"

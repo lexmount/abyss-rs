@@ -172,7 +172,7 @@ fn send_model_request(
     let broker_flow_id = inspect_live();
     resume.send(()).unwrap();
     assert!(
-        read_response(&mut stream).ends_with(response_body),
+        read_response(&mut stream, flow_id).ends_with(response_body),
         "response body must be forwarded unchanged"
     );
     server.join().unwrap();

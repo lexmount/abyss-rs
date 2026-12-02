@@ -23,7 +23,7 @@ pub fn assert_no_event(plugin: &mut UnixStream) {
     clippy::big_endian_bytes,
     reason = "Ingress frame lengths are network byte order."
 )]
-pub fn read_response(stream: &mut UnixStream) -> Vec<u8> {
+pub fn read_response(stream: &mut UnixStream, flow_id: uuid::Uuid) -> Vec<u8> {
     let mut response = Vec::new();
     loop {
         let mut header = [0_u8; 28];
@@ -33,6 +33,7 @@ pub fn read_response(stream: &mut UnixStream) -> Vec<u8> {
             b"ABY1",
             "response must use the framed ingress protocol"
         );
+        assert_eq!(&header[8..24], flow_id.as_bytes(), "response frame flow ID");
         let len = u32::from_be_bytes([header[24], header[25], header[26], header[27]]);
         assert!(
             len < 0x0100_0000,

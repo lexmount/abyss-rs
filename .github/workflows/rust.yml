@@ -164,7 +164,7 @@ jobs:
         if: runner.os == 'macOS'
         run: make test-blackbox-broker-config-api
 
-      - name: Verify redirection and observation through simulated macOS NE ingress
+      - name: Verify simulated macOS NE routing, failure isolation and observation
         if: runner.os == 'macOS'
         run: make test-blackbox-macos-ne-redirect
 
