@@ -34,6 +34,11 @@ class RoutingTests(unittest.TestCase):
             },
         )
 
+    def test_omitted_mitm_tables_use_broker_defaults(self):
+        for item in ({"schema_version": 1}, {"schema_version": 1, "mitm": {}}):
+            with self.subTest(item=item):
+                self.assertEqual(project(item), {"domains": [], "skipped": 0})
+
     def test_empty_policy_releases_all_previous_candidates(self):
         self.assertEqual(project(policy()), {"domains": [], "skipped": 0})
 

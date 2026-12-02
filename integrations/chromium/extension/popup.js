@@ -24,13 +24,14 @@ async function update(action) {
         : enabled
           ? `${state.count} host pattern${state.count === 1 ? "" : "s"} via ${state.listener}.${state.skipped ? ` ${state.skipped} source-specific rule${state.skipped === 1 ? "" : "s"} excluded.` : ""}`
           : "Selected domains use your broker. Other sites connect directly while enabled.");
-    toggle.textContent = enabled
+    const canDisconnect = enabled || state.routingRequested;
+    toggle.textContent = canDisconnect
       ? "Disconnect"
       : state.blocked
         ? "Release proxy setting"
         : "Connect";
     toggle.onclick = () =>
-      update(enabled || state.blocked ? "disconnect" : "connect");
+      update(canDisconnect || state.blocked ? "disconnect" : "connect");
     toggle.disabled = false;
   } catch (error) {
     detail.textContent = error.message;

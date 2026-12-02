@@ -39,8 +39,8 @@ The extension has no page access. The PAC matches exact domains and one-label
 wildcards. Rules requiring process identity do not apply to explicit ingress.
 The broker enforces its own TLS decisions and existing CA trust requirements.
 Update policy using the broker's supported configuration path so the file
-matches the effective policy. The extension refreshes on popup open and on a
-one-minute alarm. If discovery fails, the previous PAC stays in place until
+matches the effective policy. The extension refreshes on browser startup, popup open and on a
+one-minute alarm. It remembers your connect/disconnect choice across restarts. If discovery fails, the previous PAC stays in place until
 you disconnect. A stale or restarted listener can therefore require refresh.
 Traffic content, bearer tokens and upstream credentials are never sent to the
 extension. This prototype verifies browser routing; it does not parse AI websites.

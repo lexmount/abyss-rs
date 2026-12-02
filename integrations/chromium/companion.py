@@ -53,7 +53,7 @@ def project(policy):
     """Compute candidate hosts only. The broker still decides each flow's action."""
     if policy["schema_version"] != 1:
         raise RoutingError("Unsupported runtime policy schema")
-    tls = policy["mitm"]["tls_decryption"]
+    tls = policy.get("mitm", {}).get("tls_decryption", {})
     if set(tls) - {"default_action", "missing_sni_action", "rules"} or any(
         tls.get(key, "passthrough") != "passthrough"
         for key in ("default_action", "missing_sni_action")

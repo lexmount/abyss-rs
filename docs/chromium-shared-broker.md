@@ -18,9 +18,10 @@ matching hosts use the explicit proxy, others go directly. A wildcard matches
 one label. Restrictive defaults cannot be represented and produce an error.
 Chromium retains its own bypass rules, including loopback.
 
-Chrome's applied proxy setting is the source of truth. Refresh discovers policy
-and listener changes on popup open and periodically while the extension owns
-routing. Failed refresh preserves the last applied route and surfaces an error.
+Chromium reports actual ownership of the proxy preference. A single local
+boolean records the user's connection choice, so profile startup can reapply the
+PAC if Chromium discarded it. Startup also restores the periodic refresh alarm.
+Refresh checks proxy ownership before applying policy or listener changes. Failed refresh preserves the last applied route and surfaces an error.
 Disconnect clears the extension's preference even when the companion is
 unavailable. Clearing lets Chromium resolve the underlying preference, including
 changes made while connected. Proxy selection affects new connections.

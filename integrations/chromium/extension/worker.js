@@ -6,18 +6,23 @@ const alarm = "refresh-routing";
 let queue = Promise.resolve();
 
 async function route(action) {
-  let current = await settings.get({ incognito: false });
   if (action === "disconnect") {
+    await chrome.storage.local.remove("routingRequested");
     await settings.clear({ scope });
-    current = await settings.get({ incognito: false });
   }
+  const current = await settings.get({ incognito: false });
   const enabled = current.levelOfControl === "controlled_by_this_extension";
   const blocked =
     !enabled && current.levelOfControl !== "controllable_by_this_extension";
-  if (action === "disconnect" || (action === "refresh" && !enabled)) {
-    return { enabled: false, blocked };
+  const { routingRequested = false } =
+    await chrome.storage.local.get("routingRequested");
+  if (
+    action === "disconnect" ||
+    (action === "refresh" && !enabled && !routingRequested) ||
+    blocked
+  ) {
+    return { enabled, blocked, routingRequested };
   }
-  if (blocked) return { enabled, blocked };
 
   try {
     const snapshot = await chrome.runtime.sendNativeMessage(
@@ -39,6 +44,8 @@ async function route(action) {
     ) {
       throw new Error("Chromium could not apply the broker route.");
     }
+    if (!routingRequested)
+      await chrome.storage.local.set({ routingRequested: true });
     return {
       enabled: true,
       listener: snapshot.listener,
@@ -46,7 +53,13 @@ async function route(action) {
       skipped: snapshot.skipped,
     };
   } catch (error) {
-    return { enabled, error: error.message };
+    return {
+      enabled:
+        (await settings.get({ incognito: false })).levelOfControl ===
+        "controlled_by_this_extension",
+      routingRequested,
+      error: error.message,
+    };
   }
 }
 
@@ -70,4 +83,14 @@ chrome.runtime.onMessage.addListener((action, sender, respond) => {
 chrome.alarms.onAlarm.addListener(({ name }) => {
   if (name === alarm) void run("refresh");
 });
-chrome.alarms.create(alarm, { periodInMinutes: 1 });
+// Chromium can keep the profile's proxy setting but discard its alarms on
+// restart. Reconcile the route immediately, even without an open popup.
+async function restore() {
+  if (!(await chrome.alarms.get(alarm))) {
+    await chrome.alarms.create(alarm, { periodInMinutes: 1 });
+  }
+  await run("refresh");
+}
+
+chrome.runtime.onInstalled.addListener(restore);
+chrome.runtime.onStartup.addListener(restore);

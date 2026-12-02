@@ -85,21 +85,26 @@ def exercise(root, chrome, screenshot, interactive):
         )
         extension = INTEGRATION / "extension"
         playwright = stack.enter_context(sync_playwright())
-        context = playwright.chromium.launch_persistent_context(
-            str(profile),
-            executable_path=chrome,
-            channel="chromium",
-            headless=not interactive,
-            ignore_default_args=["--disable-extensions"],
-            args=[
-                f"--load-extension={extension}",
-                f"--disable-extensions-except={extension}",
-                "--disable-background-networking",
-                "--disable-component-update",
-                "--host-resolver-rules=MAP *.invalid ~NOTFOUND",
-            ],
-        )
-        stack.callback(context.close)
+
+        def launch():
+            context = playwright.chromium.launch_persistent_context(
+                str(profile),
+                executable_path=chrome,
+                channel="chromium",
+                headless=not interactive,
+                ignore_default_args=["--disable-extensions"],
+                args=[
+                    f"--load-extension={extension}",
+                    f"--disable-extensions-except={extension}",
+                    "--disable-background-networking",
+                    "--disable-component-update",
+                    "--host-resolver-rules=MAP *.invalid ~NOTFOUND",
+                ],
+            )
+            stack.callback(context.close)
+            return context
+
+        context = launch()
         popup = context.new_page()
         popup.goto(ORIGIN + "popup.html")
         page = context.new_page()
@@ -129,6 +134,34 @@ def exercise(root, chrome, screenshot, interactive):
         broker.request("PUT", "/v1/mitm/config", original)
         popup.reload()
         expect(popup.locator("#detail")).to_contain_text("1 host pattern via")
+        # Restart with routing enabled but its periodic wakeup removed.
+        # Check the service worker directly: opening the popup would refresh it.
+        assert popup.evaluate("chrome.alarms.clear('refresh-routing')")
+        context.close()
+        broker.request("PUT", "/v1/mitm/config", {"tls_decryption": {"rules": []}})
+        context = launch()
+        worker = (context.service_workers or [context.wait_for_event("serviceworker")])[
+            0
+        ]
+        assert worker.evaluate("""async () => {
+          for (let i = 0; i < 100; i++) {
+            const pref = await chrome.proxy.settings.get({incognito: false});
+            if (pref.levelOfControl === 'controlled_by_this_extension' &&
+                !pref.value.pacScript.data.includes('plain.invalid') &&
+                await chrome.alarms.get('refresh-routing')) return true;
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          return false;
+        }"""), "startup must restore the periodic alarm and current browser route"
+        broker.request("PUT", "/v1/mitm/config", original)
+        popup = context.new_page()
+        popup.goto(ORIGIN + "popup.html")
+        expect(popup.locator("#detail")).to_contain_text("1 host pattern via")
+        page = context.new_page()
+        print(
+            "Browser restart: restored missing alarm and updated retained PAC before opening popup.",
+            flush=True,
+        )
         # A saved PAC must still be releasable while discovery is unavailable.
         handoff = root / "startup.json"
         hidden = handoff.with_suffix(".hidden")
