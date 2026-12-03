@@ -11,8 +11,6 @@ mod opencode;
 mod workbuddy;
 
 use abyss_mitm::FlowContext;
-#[cfg(test)]
-use abyss_mitm::{HttpExchange, WebSocketMessage};
 use http::{HeaderMap, Method, Request, Uri};
 
 use crate::{config::HarnessUsageConfig, http_metadata::header};
@@ -50,22 +48,6 @@ pub(super) trait HarnessDetector {
 pub struct HarnessRegistry;
 
 impl HarnessRegistry {
-    #[cfg(test)]
-    pub fn detect_http(
-        exchange: &HttpExchange,
-        config: &HarnessUsageConfig,
-    ) -> Option<HarnessDetection> {
-        Self::recognize_request(&exchange.flow, &exchange.request, config, true)
-    }
-
-    #[cfg(test)]
-    pub fn detect_websocket(
-        message: &WebSocketMessage,
-        config: &HarnessUsageConfig,
-    ) -> Option<HarnessDetection> {
-        Self::recognize_request(&message.flow, &message.upgrade_request, config, true)
-    }
-
     /// Recognition can be reused independently of observation enablement.
     pub(crate) fn recognize_request<B>(
         flow: &FlowContext,
@@ -160,11 +142,8 @@ fn client_version(user_agent: &str, prefixes: &[&str]) -> Option<String> {
 mod tests {
     use std::net::SocketAddr;
 
-    use abyss_mitm::{
-        CapturedBody, FlowContext, HttpExchange, OriginalDestination, SourceProcess,
-        TransparentProtocol, WebSocketDirection, WebSocketMessage,
-    };
-    use http::{Request, Response};
+    use abyss_mitm::{FlowContext, OriginalDestination, SourceProcess, TransparentProtocol};
+    use http::Request;
 
     use crate::config::HarnessUsageConfig;
 
@@ -224,46 +203,25 @@ mod tests {
             (vec![("x-codex-turn-metadata", "{}")], Some("codex")),
         ] {
             for path in ["/backend-api/codex/responses", "/v1/responses"] {
-                let mut request = Request::builder()
-                    .method("POST")
-                    .uri(path)
-                    .header("host", "chatgpt.com");
-                for (name, value) in &headers {
-                    request = request.header(*name, *value);
+                for method in ["POST", "GET"] {
+                    let mut request = Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("host", "chatgpt.com");
+                    for (name, value) in &headers {
+                        request = request.header(*name, *value);
+                    }
+                    let request = request.body(()).unwrap();
+                    let detected =
+                        HarnessRegistry::recognize_request(&flow, &request, &config, true);
+                    assert_eq!(
+                        detected
+                            .as_ref()
+                            .map(|detection| detection.harness_id.as_str()),
+                        expected,
+                        "{method} {path} {headers:?}",
+                    );
                 }
-                let exchange = HttpExchange::new(
-                    flow.clone(),
-                    request.body(CapturedBody::from_bytes("{}".into())).unwrap(),
-                    Response::new(CapturedBody::from_bytes("{}".into())),
-                );
-                let detected = HarnessRegistry::detect_http(&exchange, &config);
-                assert_eq!(
-                    detected
-                        .as_ref()
-                        .map(|detection| detection.harness_id.as_str()),
-                    expected,
-                    "HTTP {path} {headers:?}",
-                );
-
-                let (mut parts, _) = exchange.request.into_parts();
-                parts.method = http::Method::GET;
-                let message = WebSocketMessage::new(
-                    flow.clone(),
-                    Request::from_parts(parts, ()),
-                    Response::builder().status(101).body(()).unwrap(),
-                    WebSocketDirection::ClientToServer,
-                    1,
-                    Some("{}".to_owned()),
-                    None,
-                );
-                let detected = HarnessRegistry::detect_websocket(&message, &config);
-                assert_eq!(
-                    detected
-                        .as_ref()
-                        .map(|detection| detection.harness_id.as_str()),
-                    expected,
-                    "WebSocket {path} {headers:?}",
-                );
             }
         }
     }
