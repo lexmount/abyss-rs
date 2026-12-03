@@ -74,6 +74,11 @@ test-blackbox-broker-transparent-upstream:
 	cargo build --locked --package abyss-broker
 	python3 scripts/blackbox_abyss_broker_transparent_upstream.py
 
+.PHONY: test-blackbox-response-inspection
+test-blackbox-response-inspection:
+	cargo build --locked -p abyss-broker
+	python3 scripts/blackbox_response_inspection.py
+
 .PHONY: test-blackbox-request-blocking
 test-blackbox-request-blocking:
 	cargo build --locked --package abyss-broker

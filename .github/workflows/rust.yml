@@ -194,6 +194,10 @@ jobs:
         if: runner.os != 'Windows'
         run: make test-blackbox-request-blocking
 
+      - name: Check parsed response inspection
+        if: runner.os != 'Windows'
+        run: make test-blackbox-response-inspection
+
       - name: MITM redirect black-box
         if: runner.os != 'Windows'
         run: make test-blackbox-mitm-redirect

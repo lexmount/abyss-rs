@@ -47,7 +47,40 @@ impl ProtocolDetector {
         request: &http::Request<B>,
         payload: Option<&serde_json::Value>,
     ) -> Option<LlmProtocol> {
-        let path = request.uri().path();
+        Self::route(flow, request, false).or_else(|| Self::detect_payload(payload))
+    }
+
+    /// Pre-delivery inspection applies to model generation and stored output.
+    /// Observation also recognizes provider route families for passive capture.
+    pub fn model_operation<B>(
+        flow: &abyss_mitm::FlowContext,
+        request: &http::Request<B>,
+    ) -> Option<LlmProtocol> {
+        if request.method() == http::Method::POST {
+            return Self::route(flow, request, true);
+        }
+        if request.method() == http::Method::GET {
+            let (parent, id) = request
+                .uri()
+                .path()
+                .trim_end_matches('/')
+                .rsplit_once('/')?;
+            if parent.ends_with("/responses") && id.starts_with("resp_") {
+                return Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses));
+            }
+            if parent.ends_with("/chat/completions") && id.starts_with("chatcmpl-") {
+                return Some(LlmProtocol::OpenAi(OpenAiProtocol::ChatCompletions));
+            }
+        }
+        None
+    }
+
+    fn route<B>(
+        flow: &abyss_mitm::FlowContext,
+        request: &http::Request<B>,
+        model_only: bool,
+    ) -> Option<LlmProtocol> {
+        let path = request.uri().path().trim_end_matches('/');
         if super::openai::chatgpt::matches_request(flow, request) {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::ChatGptConversation));
         }
@@ -56,19 +89,27 @@ impl ProtocolDetector {
                 ClaudeWebProtocol::ConversationCompletion,
             )));
         }
-        if path.starts_with("/v1/responses")
-            || path.starts_with("/backend-api/codex/responses")
-            || path.ends_with("/responses")
+        if path.ends_with("/responses")
+            || path.ends_with("/responses/compact")
+            || (!model_only
+                && (path.starts_with("/v1/responses")
+                    || path.starts_with("/backend-api/codex/responses")))
         {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses));
         }
-        if path.starts_with("/v1/chat/completions") || path.ends_with("/chat/completions") {
+        if path.ends_with("/chat/completions")
+            || (!model_only && path.starts_with("/v1/chat/completions"))
+        {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::ChatCompletions));
         }
-        if path.starts_with("/v1/messages") || path.ends_with("/messages") {
+        if path.ends_with("/messages") || (!model_only && path.starts_with("/v1/messages")) {
             return Some(LlmProtocol::Anthropic(AnthropicProtocol::Messages));
         }
 
+        None
+    }
+
+    pub fn detect_payload(payload: Option<&serde_json::Value>) -> Option<LlmProtocol> {
         let request = payload?;
         if request.get("input").is_some() {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses));
@@ -79,12 +120,21 @@ impl ProtocolDetector {
             .map(|_| LlmProtocol::Anthropic(AnthropicProtocol::Messages))
     }
 
+    pub fn responses_socket<B>(request: &http::Request<B>) -> bool {
+        request.method() == http::Method::GET
+            && request
+                .uri()
+                .path()
+                .trim_end_matches('/')
+                .ends_with("/responses")
+    }
+
     /// Selects the protocol carried by one upgraded WebSocket flow.
     pub fn detect_websocket(message: &WebSocketMessage) -> Option<LlmProtocol> {
         let path = message.upgrade_request.uri().path();
         (path.starts_with("/v1/responses")
             || path.starts_with("/backend-api/codex/responses")
-            || path.ends_with("/responses"))
+            || Self::responses_socket(&message.upgrade_request))
         .then_some(LlmProtocol::OpenAi(OpenAiProtocol::Responses))
     }
 }

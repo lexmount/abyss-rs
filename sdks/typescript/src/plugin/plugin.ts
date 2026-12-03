@@ -1,6 +1,11 @@
 /** High-level broker plugin handshake and typed event stream. */
 
-import type { AgentRequestContext, RequestHandler } from "./inspection.js";
+import type {
+  AgentRequestContext,
+  AgentResponseContext,
+  RequestHandler,
+  ResponseHandler,
+} from "./inspection.js";
 
 import type { Socket } from "node:net";
 
@@ -16,6 +21,7 @@ import { connectPluginStream, resolvePluginEndpoint } from "./transport.js";
 export interface BrokerPluginOptions {
   consumerId: string;
   endpoint?: string;
+  onAgentResponse?: ResponseHandler;
   onAgentRequest?: RequestHandler;
   agentEvents?: boolean;
 }
@@ -33,6 +39,7 @@ interface BrokerHello {
 export class PluginConnection implements AsyncIterable<AgentEvent> {
   readonly #socket: Socket;
   readonly #frames: AsyncIterator<unknown>;
+  readonly #response: ResponseHandler | undefined;
   readonly #inspect: RequestHandler | undefined;
   #close: BrokerClose | undefined;
   #finished = false;
@@ -41,10 +48,12 @@ export class PluginConnection implements AsyncIterable<AgentEvent> {
     socket: Socket,
     frames: AsyncIterator<unknown>,
     inspect?: RequestHandler,
+    response?: ResponseHandler,
   ) {
     this.#socket = socket;
     this.#frames = frames;
     this.#inspect = inspect;
+    this.#response = response;
   }
 
   get close(): BrokerClose | undefined {
@@ -72,13 +81,29 @@ export class PluginConnection implements AsyncIterable<AgentEvent> {
           this.#socket.end();
           return undefined;
         }
-        const frame = next.value as {
-          type: string;
-          event?: unknown;
-          context: AgentRequestContext;
-        };
+        const frame = next.value as
+          | { type: "agent_event"; event: unknown }
+          | { type: "inspect_request"; context: AgentRequestContext }
+          | { type: "inspect_agent_response"; context: AgentResponseContext };
         if (frame.type === "agent_event") return decodeAgentEvent(frame.event);
-        if (frame.type !== "inspect_request" || this.#inspect === undefined) {
+        if (frame.type === "inspect_agent_response" && this.#response) {
+          const id = frame.context.request_id;
+          const result = this.#response({
+            ...frame.context,
+            events: frame.context.events.map(decodeAgentEvent),
+          });
+          void Promise.resolve(result)
+            .then((decision) =>
+              writeJsonFrame(this.#socket, {
+                type: "inspect_response",
+                request_id: id,
+                decision,
+              }),
+            )
+            .catch((error: Error) => this.#socket.destroy(error));
+          continue;
+        }
+        if (frame.type !== "inspect_request" || !this.#inspect) {
           throw new BrokerPluginError("unexpected broker session message");
         }
         const decision = await this.#inspect(frame.context);
@@ -108,6 +133,7 @@ export class PluginConnection implements AsyncIterable<AgentEvent> {
 export class BrokerPlugin {
   readonly #consumerId: string;
   readonly #endpoint: string | undefined;
+  readonly #response: ResponseHandler | undefined;
   readonly #inspect: RequestHandler | undefined;
   readonly #events: boolean;
 
@@ -120,6 +146,7 @@ export class BrokerPlugin {
     this.#consumerId = options.consumerId;
     this.#endpoint = options.endpoint;
     this.#inspect = options.onAgentRequest;
+    this.#response = options.onAgentResponse;
     this.#events = options.agentEvents ?? true;
   }
 
@@ -131,6 +158,7 @@ export class BrokerPlugin {
       await writeJsonFrame(socket, {
         type: "plugin_hello",
         capabilities: [
+          ...(this.#response ? ["agent_response"] : []),
           ...(this.#events ? ["agent_events"] : []),
           ...(this.#inspect === undefined ? [] : ["agent_request"]),
         ],
@@ -153,7 +181,12 @@ export class BrokerPlugin {
           "broker returned an invalid handshake response",
         );
       }
-      return new PluginConnection(socket, frames, this.#inspect);
+      return new PluginConnection(
+        socket,
+        frames,
+        this.#inspect,
+        this.#response,
+      );
     } catch (error) {
       socket.destroy();
       throw error;

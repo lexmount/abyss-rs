@@ -59,8 +59,8 @@ pub struct CompletedTurn {
 /// Collects request and streaming response messages until a terminal response arrives.
 #[derive(Debug, Default)]
 pub struct OpenAiWebSocketAccumulator {
-    /// Unfinished turns keyed by WebSocket flow.
-    pending: Mutex<HashMap<FlowId, PendingTurn>>,
+    /// Unfinished turns keyed by connection and originating create message.
+    pending: Mutex<HashMap<(FlowId, Option<u64>), PendingTurn>>,
 }
 
 #[derive(Debug)]
@@ -90,6 +90,7 @@ impl OpenAiWebSocketAccumulator {
     pub fn push_at(
         &self,
         flow_id: &FlowId,
+        request_sequence: Option<u64>,
         frame: OpenAiWebSocketFrame,
         direction: WebSocketDirection,
         at: SystemTime,
@@ -102,21 +103,12 @@ impl OpenAiWebSocketAccumulator {
         let mut pending = self.pending.lock();
         let now = Instant::now();
         pending.retain(|_, turn| now.duration_since(turn.updated_at) <= PENDING_TURN_TTL);
+        let key = (flow_id.clone(), request_sequence);
         let mut turn = pending
-            .remove(flow_id)
+            .remove(&key)
             .unwrap_or_else(|| PendingTurn::new(now));
-        if client {
-            turn.request_at.get_or_insert(at);
-        }
-        turn.record(frame);
-        if turn.exchange.as_ref().is_some_and(is_terminal_response) {
-            // The protocol answers only a client frame, so one always came first.
-            let request_at = turn.request_at.unwrap_or(at);
-            return turn.assemble_exchange().map(|exchange| CompletedTurn {
-                exchange,
-                request_at,
-                response_at: at,
-            });
+        if turn.push_frame(frame, direction, at) {
+            return turn.complete(at);
         }
         turn.updated_at = now;
         if pending.len() >= MAX_PENDING_TURNS
@@ -127,7 +119,7 @@ impl OpenAiWebSocketAccumulator {
         {
             pending.remove(&oldest);
         }
-        pending.insert(flow_id.clone(), turn);
+        pending.insert(key, turn);
         None
     }
 }
@@ -147,12 +139,59 @@ impl OpenAiWebSocketAccumulator {
             }
             _ => WebSocketDirection::ClientToServer,
         };
-        self.push_at(flow_id, frame, direction, SystemTime::now())
+        self.push_at(flow_id, None, frame, direction, SystemTime::now())
             .map(|turn| turn.exchange)
     }
 }
 
+/// Flow-owned assembly does not expire while original frames await a decision.
+#[derive(Default)]
+pub struct InspectedTurn(Option<PendingTurn>);
+
+impl InspectedTurn {
+    pub fn push(
+        &mut self,
+        frame: OpenAiWebSocketFrame,
+        direction: WebSocketDirection,
+        at: SystemTime,
+    ) -> Option<CompletedTurn> {
+        let turn = self
+            .0
+            .get_or_insert_with(|| PendingTurn::new(Instant::now()));
+        if turn.push_frame(frame, direction, at) {
+            return self.0.take()?.complete(at);
+        }
+        None
+    }
+}
+
 impl PendingTurn {
+    fn push_frame(
+        &mut self,
+        frame: OpenAiWebSocketFrame,
+        direction: WebSocketDirection,
+        at: SystemTime,
+    ) -> bool {
+        if direction == WebSocketDirection::ClientToServer {
+            self.request_at.get_or_insert(at);
+        }
+        // Nested tool and content types contribute to event metadata. Only the
+        // provider frame's envelope ends a wire turn.
+        let terminal = matches!(&frame, OpenAiWebSocketFrame::Response(response)
+            if response.document.get("type").and_then(Value::as_str).is_some_and(is_terminal_event));
+        self.record(frame);
+        terminal
+    }
+
+    fn complete(self, at: SystemTime) -> Option<CompletedTurn> {
+        let request_at = self.request_at.unwrap_or(at);
+        self.assemble_exchange().map(|exchange| CompletedTurn {
+            exchange,
+            request_at,
+            response_at: at,
+        })
+    }
+
     const fn new(now: Instant) -> Self {
         Self {
             exchange: None,
@@ -311,17 +350,8 @@ impl PendingTurn {
 
 /// Whether a Responses event type ends a turn.
 pub fn is_terminal_event(kind: &str) -> bool {
-    matches!(
-        kind,
-        "response.completed" | "response.failed" | "response.incomplete" | "error"
-    )
-}
-
-fn is_terminal_response(parsed: &ParsedOpenAiExchange) -> bool {
-    parsed
-        .event_types
-        .iter()
-        .any(|kind| is_terminal_event(kind))
+    super::is_completion_event(kind)
+        || matches!(kind, "response.failed" | "response.incomplete" | "error")
 }
 
 fn append_unique(target: &mut Vec<String>, source: Vec<String>) {
@@ -359,7 +389,7 @@ mod tests {
         assert!(accumulator.push(&flow_id, request("hello")).is_none());
         assert!(
             accumulator
-                .push(&flow_id, response(0, "part one", false))
+                .push(&flow_id, text_response(0, "part one"))
                 .is_none()
         );
         assert!(
@@ -368,7 +398,7 @@ mod tests {
                 .is_none()
         );
         let completed = accumulator
-            .push(&flow_id, response(1, "part two", true))
+            .push(&flow_id, completed_response(&["part one", "part two"]))
             .expect("terminal response should complete the interaction");
 
         assert_eq!(
@@ -412,9 +442,25 @@ mod tests {
                 },
             );
             accumulator.push(&flow, frame);
-            let completed = accumulator.push(&flow, response(0, "", true)).unwrap();
+            let completed = accumulator.push(&flow, completed_response(&[""])).unwrap();
             assert_eq!(completed.generates_output, second);
         }
+    }
+
+    #[test]
+    fn normalized_event_labels_do_not_set_the_frame_lifecycle() {
+        let accumulator = OpenAiWebSocketAccumulator::default();
+        let flow = FlowId::generate();
+        let mut progress = text_response(0, "hello");
+        if let OpenAiWebSocketFrame::Response(response) = &mut progress {
+            response.exchange.event_types.push("error".to_owned());
+        }
+        assert!(accumulator.push(&flow, progress).is_none());
+        assert!(
+            accumulator
+                .push(&flow, completed_response(&["hello"]))
+                .is_some()
+        );
     }
 
     #[test]
@@ -427,7 +473,7 @@ mod tests {
         assert!(accumulator.push(&second_flow, request("second")).is_none());
 
         let first = accumulator
-            .push(&first_flow, response(0, "done", true))
+            .push(&first_flow, completed_response(&["done"]))
             .expect("first flow should complete");
         assert_eq!(
             role_texts(&first.request_conversation),
@@ -458,7 +504,7 @@ mod tests {
                     .is_none()
             );
             let completed = accumulator
-                .push(&flow_id, response(0, "answer", true))
+                .push(&flow_id, completed_response(&["answer"]))
                 .expect("terminal response should complete the interaction");
 
             assert_eq!(completed.request_conversation.completeness, request_side);
@@ -477,16 +523,19 @@ mod tests {
         assert!(accumulator.push(&flow_id, request("hello")).is_none());
         assert!(
             accumulator
-                .push(&flow_id, response(0, "kept", false))
+                .push(&flow_id, text_response(0, "kept"))
                 .is_none()
         );
-        let mut oversized = response(1, "dropped", false);
+        let mut oversized = text_response(1, "dropped");
         if let OpenAiWebSocketFrame::Response(frame) = &mut oversized {
             frame.byte_len = MAX_RESPONSE_DOCUMENT_BYTES;
         }
         assert!(accumulator.push(&flow_id, oversized).is_none());
         let completed = accumulator
-            .push(&flow_id, response(2, "after overflow", true))
+            .push(
+                &flow_id,
+                completed_response(&["kept", "dropped", "after overflow"]),
+            )
             .expect("terminal response should complete the interaction");
 
         assert_eq!(
@@ -528,7 +577,7 @@ mod tests {
                 .is_none()
         );
         let completed = accumulator
-            .push(&flow_id, response(0, "done", true))
+            .push(&flow_id, completed_response(&["done"]))
             .expect("terminal response should complete the interaction");
         let conversation = &completed.request_conversation;
 
@@ -559,7 +608,7 @@ mod tests {
             accumulator.push(&flow_id, OpenAiWebSocketFrame::Request(frame));
         }
         let completed = accumulator
-            .push(&flow_id, response(0, "done", true))
+            .push(&flow_id, completed_response(&["done"]))
             .expect("terminal response should complete the interaction");
 
         assert_eq!(completed.session_id, "first-content");
@@ -581,19 +630,9 @@ mod tests {
         OpenAiWebSocketFrame::Request(Box::new(parsed))
     }
 
-    fn response(output_index: u64, text: &str, completed: bool) -> OpenAiWebSocketFrame {
-        let mut parsed = exchange();
-        if completed {
-            parsed.usage = TokenUsage {
-                input_tokens: 1,
-                output_tokens: 2,
-                total_tokens: 3,
-                ..TokenUsage::default()
-            };
-            parsed.event_types = vec!["response.completed".to_owned()];
-        }
+    fn text_response(output_index: u64, text: &str) -> OpenAiWebSocketFrame {
         OpenAiWebSocketFrame::Response(Box::new(OpenAiWebSocketResponse {
-            exchange: parsed,
+            exchange: exchange(),
             document: json!({
                 "type": "response.output_text.done",
                 "output_index": output_index,
@@ -601,6 +640,26 @@ mod tests {
                 "text": text
             }),
             byte_len: text.len(),
+        }))
+    }
+
+    fn completed_response(texts: &[&str]) -> OpenAiWebSocketFrame {
+        let mut parsed = exchange();
+        parsed.usage = TokenUsage {
+            input_tokens: 1,
+            output_tokens: 2,
+            total_tokens: 3,
+            ..TokenUsage::default()
+        };
+        parsed.event_types = vec!["response.completed".to_owned()];
+        let output: Vec<_> = texts.iter().map(|text| json!({
+            "type": "message", "role": "assistant", "content": [{"type":"output_text", "text":text}]
+        })).collect();
+        let document = json!({"type":"response.completed", "response":{"output":output}});
+        OpenAiWebSocketFrame::Response(Box::new(OpenAiWebSocketResponse {
+            byte_len: document.to_string().len(),
+            document,
+            exchange: parsed,
         }))
     }
 

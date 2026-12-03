@@ -7,6 +7,7 @@
 mod explicit_peer;
 mod lifecycle;
 mod request_control;
+mod response_control;
 
 use lifecycle::{WorkerExit, WorkerSupervisor};
 
@@ -229,8 +230,9 @@ impl ProxyService {
         mut self,
         plugins: crate::plugin::PluginClient,
         hooks: abyss_agent_hook::HooksRuntimeConfig,
+        parser: Arc<abyss_agent_hook::AgentResponseParser>,
     ) -> Self {
-        self.worker_services.request_control = Some(RequestControl::new(plugins, hooks));
+        self.worker_services.request_control = Some(RequestControl::new(plugins, hooks, parser));
         self
     }
 

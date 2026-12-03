@@ -26,8 +26,9 @@ pub use config::{
     platform_device_identity,
 };
 pub use delivery::AgentEventSink;
+pub use event::AgentEventConversionError;
 pub use harness::{BuiltInHarness, HarnessId};
-pub use hook::HarnessUsageHook;
+pub use hook::{AgentResponseParser, HarnessUsageHook, ResponseScope, ResponseTurn};
 pub use request::{AgentRequestParser, RequestActionError, RequestActions};
 
 pub use protocol::model::request::ParsedAgentRequest;

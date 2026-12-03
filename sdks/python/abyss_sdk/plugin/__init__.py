@@ -18,11 +18,13 @@ from .errors import BrokerPluginError, HandshakeRejectedError, UnexpectedBrokerE
 from .inspection import (
     AgentRequestContext,
     AgentRequestProjection,
+    AgentResponseContext,
     DecodedContent,
     ModifyAction,
     RequestDecision,
     RequestHarness,
     RequestSourceProcess,
+    ResponseDecision,
 )
 from .plugin import AgentEventStream, BrokerClose, BrokerPlugin
 
@@ -32,6 +34,7 @@ __all__ = [
     "AgentEventStream",
     "AgentRequestContext",
     "AgentRequestProjection",
+    "AgentResponseContext",
     "BrokerClose",
     "BrokerPlugin",
     "BrokerPluginError",
@@ -50,6 +53,7 @@ __all__ = [
     "RequestDecision",
     "RequestHarness",
     "RequestSourceProcess",
+    "ResponseDecision",
     "TokenUsage",
     "UnexpectedBrokerEofError",
 ]

@@ -208,7 +208,7 @@ impl ResponsesResponse {
                     Self::reconcile_output_item(slots, output_index, item);
                 }
             }
-            "response.completed" | "response.done" => {
+            kind if super::is_completion_event(kind) => {
                 if let Some(output) = value.pointer("/response/output").and_then(Value::as_array) {
                     Self::apply_output(slots, output);
                 }

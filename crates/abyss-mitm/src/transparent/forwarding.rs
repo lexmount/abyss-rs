@@ -35,6 +35,56 @@ pub enum RequestTransport {
     WebSocketBinary { sequence: u64 },
 }
 
+/// Request information available when selecting response inspection.
+#[derive(Clone, Copy)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "consumers must select supported model protocols for each transport"
+)]
+pub enum ResponseTransport<'a> {
+    /// The complete uploaded request.
+    Http(&'a super::CapturedBody),
+    /// An early HTTP/2 response can be classified from the bounded upload prefix.
+    /// Capture it only if an interested subscriber needs the request JSON.
+    HttpPrefix(&'a (dyn Fn() -> super::CapturedBody + Sync)),
+    /// A turn on an upgraded connection.
+    WebSocket {
+        /// Provider stream selected by the create, if named.
+        stream_id: Option<&'a str>,
+        /// Request inspection annotations for this create, if any.
+        body: Option<&'a super::CapturedBody>,
+    },
+}
+
+/// Identifies the protocol stream and whether this frame starts or ends its current call.
+#[derive(Default)]
+pub struct WebSocketRoute {
+    /// Omitted on the default Responses stream.
+    pub stream_id: Option<String>,
+    /// A client create or a terminal provider frame, according to direction.
+    pub boundary: bool,
+}
+
+/// Identifies call frames. Connection-level events have no call route.
+pub type WebSocketClassifier = fn(&super::WebSocketMessage) -> Option<WebSocketRoute>;
+
+/// A selected plugin pipeline, retained for one HTTP exchange or WebSocket turn.
+pub trait ResponseInspection: Send {
+    /// Inspect a complete, content-decoded exchange before committing downstream headers.
+    fn http<'a>(&'a mut self, exchange: &'a super::HttpExchange) -> InspectionFuture<'a, ()>;
+
+    /// Parse one frame. A terminal frame runs the response plugins before delivery.
+    fn websocket<'a>(
+        &'a mut self,
+        message: &'a super::WebSocketMessage,
+        terminal: bool,
+    ) -> InspectionFuture<'a, ()>;
+}
+
+/// Async decision on the optional response path.
+pub type InspectionFuture<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, LocalRejection>> + Send + 'a>>;
+
 /// Static dispatch boundary for optional request inspection.
 pub trait RequestForwardingControl: Send + Sync {
     /// Snapshot retained for one request or complete client message.
@@ -43,6 +93,26 @@ pub trait RequestForwardingControl: Send + Sync {
     /// Returns a snapshot when inspection is active. `None` keeps streaming.
     fn plan(&self) -> Option<Self::Plan>;
 
+    /// Identify turn boundaries on multiplexed model sockets, including turns
+    /// sent before a response subscriber joined.
+    fn websocket_turns(
+        &self,
+        _flow: &FlowContext,
+        _head: &Request<()>,
+    ) -> Option<WebSocketClassifier> {
+        None
+    }
+
+    /// Selects response inspection at the beginning of an exchange or WebSocket turn.
+    fn response_inspection(
+        &self,
+        _flow: &FlowContext,
+        _head: &Request<()>,
+        _transport: ResponseTransport<'_>,
+    ) -> impl Future<Output = Option<Box<dyn ResponseInspection>>> + Send {
+        std::future::ready(None)
+    }
+
     /// Decides before any request bytes reach the provider and returns annotations
     /// to retain on the captured body for later observation.
     fn before_forward(
@@ -50,6 +120,27 @@ pub trait RequestForwardingControl: Send + Sync {
         plan: Self::Plan,
         request: RequestView<'_>,
     ) -> impl Future<Output = Result<super::RequestForwardingResult, LocalRejection>> + Send;
+}
+
+/// Decode both sides with the same bounded decoder as the observation worker.
+pub(super) async fn inspect_http(
+    inspection: &mut dyn ResponseInspection,
+    exchange: super::HttpExchange,
+) -> Result<(), LocalRejection> {
+    let id = exchange.flow.flow_id.to_string();
+    let exchange = tokio::task::spawn_blocking(move || {
+        super::content_encoding::ContentDecoder::decode_exchange(exchange)
+    })
+    .await
+    .map_err(|_| {
+        LocalRejection::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "inspection_unavailable",
+            "Response decoder unavailable",
+            id,
+        )
+    })?;
+    inspection.http(&exchange).await
 }
 
 /// Default transport behavior with no inspection stage or body retention.
@@ -105,6 +196,19 @@ impl LocalRejection {
         }
     }
 
+    /// Harnesses often display only the message from a provider-style HTTP error.
+    pub(super) fn http_error_body(&self) -> String {
+        let message = if self.code == "agent_response_blocked" {
+            std::borrow::Cow::Owned(format!(
+                "abyss-broker blocked the response: {}",
+                self.reason
+            ))
+        } else {
+            std::borrow::Cow::Borrowed(self.reason.as_str())
+        };
+        serde_json::json!({"error": {"source": "abyss-broker", "code": self.code, "message": message, "request_id": self.request_id, "rule_id": self.rule_id}}).to_string()
+    }
+
     /// Sends the local error and closes the HTTP connection.
     ///
     /// # Errors
@@ -113,7 +217,7 @@ impl LocalRejection {
         &self,
         writer: &mut W,
     ) -> Result<(), TransparentFlowError> {
-        let body = serde_json::json!({"error": {"source": "abyss-broker", "code": self.code, "message": self.reason, "request_id": self.request_id, "rule_id": self.rule_id}}).to_string();
+        let body = self.http_error_body();
         let head = format!(
             "HTTP/1.1 {}\r\nServer: abyss-broker\r\nX-Abyss-Blocked: true\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             self.status,

@@ -72,6 +72,27 @@ pub struct RuntimeServices {
     pub traffic: crate::traffic::TrafficMonitor,
 }
 
+fn agent_pipeline(
+    mitm: abyss_mitm::MitmEngine,
+    hooks: &abyss_agent_hook::HooksRuntimeConfig,
+    plugin_server: &crate::plugin::PluginServer,
+) -> (
+    Arc<abyss_mitm::MitmEngine>,
+    Arc<abyss_agent_hook::AgentResponseParser>,
+) {
+    let parser = Arc::new(abyss_agent_hook::AgentResponseParser::new(
+        abyss_agent_hook::HarnessUsageHookConfig::from_platform(),
+        hooks.clone(),
+    ));
+    let mitm = Arc::new(
+        mitm.with_hook(abyss_agent_hook::HarnessUsageHook::with_parser(
+            parser.clone(),
+            plugin_server.client(),
+        )),
+    );
+    (mitm, parser)
+}
+
 /// Runs the broker REST server until an operating-system signal or REST shutdown.
 ///
 /// # Errors
@@ -106,7 +127,7 @@ pub async fn serve(
         traffic,
     } = runtime;
     let plugin_endpoint = plugin_server.endpoint_label();
-    let mitm = Arc::new(mitm);
+    let (mitm, parser) = agent_pipeline(mitm, &hooks, &plugin_server);
     let listener = TcpListener::bind(api_addr)
         .await
         .map_err(|source| BrokerError::io("bind broker REST API", source))?;
@@ -121,7 +142,7 @@ pub async fn serve(
         traffic.clone(),
         network.clone(),
     )
-    .with_plugins(plugin_server.client(), hooks.clone());
+    .with_plugins(plugin_server.client(), hooks.clone(), parser);
     let diagnostics =
         BrokerDiagnosticsService::new(actual_addr, proxy_endpoint_label, flow_diagnostics).await;
     let _proxy_status = proxy.start(proxy_plan).await?;

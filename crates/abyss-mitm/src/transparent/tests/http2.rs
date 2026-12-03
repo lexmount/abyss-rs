@@ -404,6 +404,172 @@ impl RequestForwardingControl for Inspect {
     }
 }
 
+/// Responds only after reading the complete origin body on the inspected stream.
+struct InspectOutput;
+
+impl RequestForwardingControl for InspectOutput {
+    type Plan = ();
+    fn plan(&self) -> Option<()> {
+        None
+    }
+    fn before_forward(
+        &self,
+        (): (),
+        _: RequestView<'_>,
+    ) -> impl Future<Output = Result<RequestForwardingResult, LocalRejection>> + Send {
+        future::ready(Ok(RequestForwardingResult::default()))
+    }
+    fn response_inspection(
+        &self,
+        _: &crate::FlowContext,
+        head: &Request<()>,
+        transport: crate::ResponseTransport<'_>,
+    ) -> impl Future<Output = Option<Box<dyn crate::ResponseInspection>>> + Send {
+        let selected = head.uri().path() != "/duplex"
+            || matches!(transport,
+            crate::ResponseTransport::HttpPrefix(snapshot) if snapshot().json().is_some_and(|body| body.get("input").is_some()));
+        future::ready(selected.then(|| -> Box<dyn crate::ResponseInspection> { Box::new(Self) }))
+    }
+}
+
+impl crate::ResponseInspection for InspectOutput {
+    fn http<'a>(&'a mut self, exchange: &'a HttpExchange) -> crate::InspectionFuture<'a, ()> {
+        Box::pin(async move {
+            if exchange.request.uri().path() == "/duplex" {
+                assert_eq!(exchange.request.body().json().unwrap()["input"], "test");
+                assert!(exchange.request.body().raw_truncated());
+            }
+            if exchange.response.body().bytes() == b"private" {
+                Err(LocalRejection::new(
+                    StatusCode::FORBIDDEN,
+                    "agent_response_blocked",
+                    "test rule",
+                    exchange.flow.flow_id.to_string(),
+                ))
+            } else {
+                Ok(())
+            }
+        })
+    }
+    fn websocket<'a>(
+        &'a mut self,
+        _: &'a crate::WebSocketMessage,
+        _: bool,
+    ) -> crate::InspectionFuture<'a, ()> {
+        unreachable!("HTTP/2 does not upgrade to WebSocket")
+    }
+}
+
+#[tokio::test]
+async fn inspected_streams_release_original_data_and_trailers_or_only_a_local_error() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    let (allowed, blocked) = tokio::join!(
+        fixture.call("/allowed", Bytes::from_static(b"public")),
+        fixture.call("/blocked", Bytes::from_static(b"private")),
+    );
+    assert_eq!(allowed.0, StatusCode::OK);
+    assert_eq!(allowed.1, b"public");
+    assert_eq!(allowed.2.unwrap()["x-response-trailer"], "complete");
+    assert_eq!(blocked.0, StatusCode::FORBIDDEN);
+    let body = String::from_utf8(blocked.1).unwrap();
+    assert!(body.contains("abyss-broker blocked the response: test rule"));
+    assert!(!body.contains("private"));
+    assert!(blocked.2.is_none());
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn inspects_a_complete_early_response_with_the_upload_still_open() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    let mut sender = fixture.sender.clone().ready().await.unwrap();
+    let request = Request::post(format!("https://{}/early", fixture.authority))
+        .body(())
+        .unwrap();
+    let (response, upload) = sender.send_request(request, false).unwrap();
+    let response = timeout(Duration::from_secs(2), response)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    drop(upload);
+    drop(sender);
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn allowed_early_response_preserves_subsequent_upload_data_and_trailers() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    let mut sender = fixture.sender.clone().ready().await.unwrap();
+    let request = Request::post(format!("https://{}/early-allow", fixture.authority))
+        .body(())
+        .unwrap();
+    let (response, mut upload) = sender.send_request(request, false).unwrap();
+    upload
+        .send_data(Bytes::from_static(b"first"), false)
+        .unwrap();
+    let response = timeout(Duration::from_secs(2), response)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let mut response = response.into_body();
+    assert_eq!(response.data().await.unwrap().unwrap(), b"accepted"[..]);
+    assert!(fixture.capture.0.lock().is_empty());
+    upload
+        .send_data(Bytes::from_static(b"last"), false)
+        .unwrap();
+    let mut trailers = http::HeaderMap::new();
+    trailers.insert("x-upload", "complete".parse().unwrap());
+    upload.send_trailers(trailers).unwrap();
+    let captures = fixture.captured(1).await;
+    assert_eq!(captures.len(), 1);
+    assert_eq!(captures[0].request.body().bytes(), b"firstlast");
+    drop(sender);
+    fixture.close().await;
+}
+
+#[tokio::test]
+async fn model_prefix_is_inspected_while_unrecognized_duplex_requests_keep_streaming() {
+    let fixture = Fixture::start(InspectOutput, 1024).await;
+    for (payload, status) in [
+        (br#"{"input":"test"}"#.as_slice(), StatusCode::FORBIDDEN),
+        (b"rpc".as_slice(), StatusCode::OK),
+    ] {
+        let mut sender = fixture.sender.clone().ready().await.unwrap();
+        let request = Request::post(format!("https://{}/duplex", fixture.authority))
+            .body(())
+            .unwrap();
+        let (response, mut upload) = sender.send_request(request, false).unwrap();
+        upload
+            .send_data(Bytes::copy_from_slice(payload), false)
+            .unwrap();
+        let response = timeout(Duration::from_secs(2), response)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(response.status(), status);
+        if status == StatusCode::OK {
+            let mut body = response.into_body();
+            assert_eq!(
+                timeout(Duration::from_secs(2), body.data())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap(),
+                b"ack"[..]
+            );
+            upload.send_data(Bytes::from_static(b"end"), true).unwrap();
+            assert!(
+                timeout(Duration::from_secs(2), body.data())
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
+    }
+    fixture.close().await;
+}
+
 struct RouteModel;
 
 impl RequestForwardingControl for RouteModel {
@@ -710,6 +876,32 @@ async fn cancellation_of_an_idle_response_releases_the_origin_stream() {
 }
 
 #[tokio::test]
+async fn inspected_reset_records_the_complete_request_and_incomplete_response_once() {
+    let fixture = Fixture::start(InspectOutput, 2 * 1024 * 1024).await;
+    let mut sender = fixture.sender.clone().ready().await.unwrap();
+    let request = Request::post(format!("https://{}/reset-inspected", fixture.authority))
+        .body(())
+        .unwrap();
+    let (response, mut upload) = sender.send_request(request, false).unwrap();
+    upload
+        .send_data(Bytes::from_static(b"complete request"), true)
+        .unwrap();
+    assert!(
+        response.await.is_err(),
+        "partial provider output must stay withheld"
+    );
+    let captured = fixture.captured(1).await;
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0].request.body().raw_bytes(), b"complete request");
+    let body = captured[0].response.body();
+    assert!(body.raw_truncated());
+    assert!(!body.raw_bytes().is_empty());
+    assert!(body.raw_bytes().iter().all(|&byte| byte == b'x'));
+    drop(sender);
+    fixture.close().await;
+}
+
+#[tokio::test]
 async fn cancellation_retains_observed_response_bytes_as_incomplete() {
     let fixture = Fixture::start(crate::transparent::UncontrolledForwarding, 1024).await;
     let mut sender = fixture.sender.clone().ready().await.unwrap();
@@ -794,6 +986,61 @@ fn spawn_origin(
     })
 }
 
+fn send_early_error(respond: &mut h2::server::SendResponse<Bytes>) {
+    let mut downstream = respond
+        .send_response(
+            Response::builder()
+                .status(StatusCode::PAYLOAD_TOO_LARGE)
+                .body(())
+                .unwrap(),
+            false,
+        )
+        .unwrap();
+    downstream
+        .send_data(Bytes::from_static(b"private"), true)
+        .unwrap();
+}
+
+async fn serve_open_upload(
+    path: &str,
+    mut body: h2::RecvStream,
+    respond: &mut h2::server::SendResponse<Bytes>,
+) {
+    if path == "/early" {
+        send_early_error(respond);
+        return;
+    }
+    let first = body.data().await.unwrap().unwrap();
+    body.flow_control().release_capacity(first.len()).unwrap();
+    if path == "/early-allow" {
+        let response = Response::builder()
+            .status(StatusCode::ACCEPTED)
+            .body(())
+            .unwrap();
+        respond
+            .send_response(response, false)
+            .unwrap()
+            .send_data(Bytes::from_static(b"accepted"), true)
+            .unwrap();
+        assert_eq!(body.data().await.unwrap().unwrap(), b"last"[..]);
+        assert!(body.data().await.is_none());
+        assert_eq!(
+            body.trailers().await.unwrap().unwrap()["x-upload"],
+            "complete"
+        );
+        return;
+    }
+    if first.starts_with(b"{") {
+        send_early_error(respond);
+        return;
+    }
+    let mut stream = respond.send_response(Response::new(()), false).unwrap();
+    stream.send_data(Bytes::from_static(b"ack"), false).unwrap();
+    let last = body.data().await.unwrap().unwrap();
+    assert_eq!(last, b"end"[..]);
+    stream.send_data(Bytes::from_static(b"done"), true).unwrap();
+}
+
 async fn serve_origin(
     tcp: tokio::net::TcpStream,
     config: tokio_rustls::rustls::ServerConfig,
@@ -814,6 +1061,10 @@ async fn serve_origin(
             let ended_on_headers = body.is_end_stream();
             let head = Request::from_parts(parts, ());
             let mut bytes = Vec::new();
+            if matches!(head.uri().path(), "/duplex" | "/early" | "/early-allow") {
+                serve_open_upload(head.uri().path(), body, &mut respond).await;
+                return;
+            }
             while let Some(chunk) = body.data().await {
                 let chunk = chunk.unwrap();
                 bytes.extend_from_slice(&chunk);
@@ -858,40 +1109,54 @@ async fn serve_origin(
                     )
                     .unwrap();
             }
-            let response = Response::builder()
-                .version(Version::HTTP_2)
-                .header("content-type", "application/octet-stream")
-                .body(())
-                .unwrap();
-            let mut stream = respond.send_response(response, false).unwrap();
-            if path == "/idle" {
-                let reason = std::future::poll_fn(|cx| stream.poll_reset(cx))
-                    .await
-                    .unwrap();
-                assert_eq!(reason, h2::Reason::CANCEL);
-                return;
-            }
-            crate::transparent::http2::body::send_data(&mut stream, Bytes::from(bytes))
-                .await
-                .unwrap();
-            if matches!(
-                path.as_str(),
-                "/cancel-after-data" | "/disconnect-after-data"
-            ) {
-                let reason = std::future::poll_fn(|cx| stream.poll_reset(cx)).await;
-                if path == "/cancel-after-data" {
-                    assert_eq!(reason.unwrap(), h2::Reason::CANCEL);
-                }
-                return;
-            }
-            let mut trailers = HeaderMap::new();
-            trailers.insert("x-response-trailer", "complete".parse().unwrap());
-            stream.send_trailers(trailers).unwrap();
+            write_origin_response(&path, bytes, respond).await;
         });
     }
     while let Some(result) = workers.join_next().await {
         result.unwrap();
     }
+}
+
+async fn write_origin_response(
+    path: &str,
+    bytes: Vec<u8>,
+    mut respond: h2::server::SendResponse<Bytes>,
+) {
+    let response = Response::builder()
+        .version(Version::HTTP_2)
+        .header("content-type", "application/octet-stream")
+        .body(())
+        .unwrap();
+    let mut stream = respond.send_response(response, false).unwrap();
+    if path == "/reset-inspected" {
+        // Exceed the initial stream window, so credit must return from the reader
+        // before the origin can reset. No timing delay is needed.
+        crate::transparent::http2::body::send_data(&mut stream, vec![b'x'; 1024 * 1024].into())
+            .await
+            .unwrap();
+        stream.send_reset(h2::Reason::CANCEL);
+        return;
+    }
+    if path == "/idle" {
+        let reason = std::future::poll_fn(|cx| stream.poll_reset(cx))
+            .await
+            .unwrap();
+        assert_eq!(reason, h2::Reason::CANCEL);
+        return;
+    }
+    crate::transparent::http2::body::send_data(&mut stream, Bytes::from(bytes))
+        .await
+        .unwrap();
+    if matches!(path, "/cancel-after-data" | "/disconnect-after-data") {
+        let reason = std::future::poll_fn(|cx| stream.poll_reset(cx)).await;
+        if path == "/cancel-after-data" {
+            assert_eq!(reason.unwrap(), h2::Reason::CANCEL);
+        }
+        return;
+    }
+    let mut trailers = HeaderMap::new();
+    trailers.insert("x-response-trailer", "complete".parse().unwrap());
+    stream.send_trailers(trailers).unwrap();
 }
 
 #[tokio::test]

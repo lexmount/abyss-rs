@@ -79,11 +79,8 @@ pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
 mod tests {
     use std::net::SocketAddr;
 
-    use abyss_mitm::{
-        CapturedBody, FlowContext, HttpExchange, OriginalDestination, SourceProcess,
-        TransparentProtocol, WebSocketDirection, WebSocketMessage,
-    };
-    use http::{HeaderMap, HeaderName, HeaderValue, Request, Response};
+    use abyss_mitm::{FlowContext, OriginalDestination, SourceProcess, TransparentProtocol};
+    use http::{HeaderMap, HeaderName, HeaderValue, Request};
     use serde_json::json;
 
     use crate::config::HarnessUsageConfig;
@@ -103,29 +100,9 @@ mod tests {
             .header("user-agent", "axios/1.18.1")
             .header("x-conversation-id", "session-1")
             .header("x-conversation-request-id", "turn-1")
-            .body(CapturedBody::from_bytes("{}".into()))
+            .body(())
             .unwrap();
-        let exchange = HttpExchange::new(
-            flow.clone(),
-            request,
-            Response::new(CapturedBody::from_bytes("".into())),
-        );
-        let detection = HarnessRegistry::detect_http(&exchange, config);
-        assert_eq!(
-            detection.as_ref().map(|item| item.harness_id.as_str()),
-            expected.then_some("workbuddy")
-        );
-        let (parts, _) = exchange.request.into_parts();
-        let message = WebSocketMessage::new(
-            flow,
-            Request::from_parts(parts, ()),
-            Response::builder().status(101).body(()).unwrap(),
-            WebSocketDirection::ClientToServer,
-            1,
-            Some("{}".to_owned()),
-            None,
-        );
-        let detection = HarnessRegistry::detect_websocket(&message, config);
+        let detection = HarnessRegistry::recognize_request(&flow, &request, config, true);
         assert_eq!(
             detection.as_ref().map(|item| item.harness_id.as_str()),
             expected.then_some("workbuddy")

@@ -229,13 +229,13 @@ where
                 .relay_websocket_response(response, capture, hooks, control)
                 .await;
         }
-        self.forward_http_response_and_submit(
+        Box::pin(self.forward_http_response_and_submit(
             response,
             capture,
             hooks,
             max_body_bytes,
-            CapturedExchangeLog::Http1,
-        )
+            control,
+        ))
         .await
     }
 
@@ -251,25 +251,25 @@ where
     where
         U: AsyncRead + AsyncWrite + Unpin + Send,
     {
-        self.relay_with_connector(
+        Box::pin(self.relay_with_connector(
             std::future::ready(Ok(upstream)),
             |_| async { unreachable!("test upstream was supplied directly") },
             hooks,
             timeouts,
             limit,
             control,
-        )
+        ))
         .await
     }
 
     #[tracing::instrument(level = "trace", skip_all)]
-    async fn forward_http_response_and_submit<U>(
+    async fn forward_http_response_and_submit<U, C: RequestForwardingControl>(
         mut self,
         response: DecodedUpstreamResponse<U>,
         request_capture: MessageCapture,
         hooks: &HookDispatcher,
         max_body_bytes: usize,
-        log_kind: CapturedExchangeLog,
+        control: &C,
     ) -> Result<RelayOutcome, TransparentFlowError>
     where
         U: AsyncRead + Unpin + Send,
@@ -282,48 +282,97 @@ where
             head,
             head_buffer,
         } = response;
-        let mut response_capture = Box::pin(forward_response(
-            &mut stream,
-            &mut self.stream,
-            &self.first_request,
-            &head,
-            &head_buffer,
-            max_body_bytes,
-        ))
-        .await?;
-        // For macOS transparent flows this client stream is backed by
-        // `FramedFlowIo`, not a plain socket. Its `shutdown()` implementation
-        // serializes a protocol-level FlowClose frame before closing the Unix
-        // socket to the Network Extension.
-        //
-        // Do not rely on dropping `self.stream` here. A drop can surface as a
-        // raw socket EOF on the Swift bridge while it still has a partial frame
-        // buffered, which is reported as `unexpectedEOF` and can make Codex
-        // report that the response body could not be decoded. When forwarding
-        // succeeded, this is the earliest point where closing the client side
-        // is both correct and framed-protocol safe.
-        //
-        // Observation is complete once upstream HTTP framing is complete. An
-        // Agent may close after its final SSE event, before the chunk terminator
-        // arrives. Preserve that capture, while still reporting the write error
-        // and counting only bytes actually accepted by the client stream.
-        // Enqueue only after the final write or shutdown attempt has finished.
-        let close_result = match response_capture.agent_write_error.take() {
-            Some(error) => Err(error),
-            None => shutdown_completed_agent_stream(&mut self.stream).await,
+        let inspection = control
+            .response_inspection(
+                &self.context,
+                &self.first_request,
+                super::ResponseTransport::Http(&request_capture.body),
+            )
+            .await;
+        let retaining = inspection.is_some();
+        let flow_id = self.context.flow_id.clone();
+        let result = async {
+            let mut retained =
+                RetainedBody::new(max_body_bytes.saturating_add(head_buffer.head_bytes().len()));
+            let mut capture = if retaining {
+                Box::pin(forward_response(
+                    &mut stream,
+                    &mut retained,
+                    &self.first_request,
+                    &head,
+                    &head_buffer,
+                    max_body_bytes,
+                ))
+                .await?
+            } else {
+                Box::pin(forward_response(
+                    &mut stream,
+                    &mut self.stream,
+                    &self.first_request,
+                    &head,
+                    &head_buffer,
+                    max_body_bytes,
+                ))
+                .await?
+            };
+            let delivery = async {
+                if let Some(error) = capture.agent_write_error.take() {
+                    return Err(error);
+                }
+                if let Some(mut inspection) = inspection {
+                    let exchange = HttpExchange {
+                        flow: self.context.clone(),
+                        request: request_with_body(
+                            self.first_request.clone(),
+                            request_capture.body.clone(),
+                        ),
+                        response: response_with_body(head.clone(), capture.body.clone()),
+                        request_sent_at: request_capture.at,
+                        response_ended_at: capture.at,
+                    };
+                    super::forwarding::inspect_http(inspection.as_mut(), exchange).await?;
+                    self.stream
+                        .write_all(&retained.bytes)
+                        .await
+                        .map_err(|source| TransparentFlowError::Io {
+                            operation: FlowOperation::WriteAgentResponseBody,
+                            source,
+                        })?;
+                }
+                // A framed NE connection must send its FlowClose before being dropped.
+                shutdown_completed_agent_stream(&mut self.stream).await
+            }
+            .await;
+            // Once framing is complete, observation has the exchange regardless of delivery.
+            let outcome = submit_captured_exchange(
+                self.context,
+                self.first_request,
+                head,
+                request_capture,
+                capture,
+                hooks,
+                CapturedExchangeLog::Http1,
+            );
+            delivery?;
+            Ok(outcome)
+        }
+        .await;
+        let rejection = match result {
+            Err(TransparentFlowError::Io { source, .. })
+                if retaining && source.kind() == std::io::ErrorKind::FileTooLarge =>
+            {
+                LocalRejection::new(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "inspection_body_too_large",
+                    "Response exceeds inspection limit",
+                    flow_id.to_string(),
+                )
+            }
+            Err(TransparentFlowError::Rejected(rejection)) => rejection,
+            other => return other,
         };
-
-        let outcome = submit_captured_exchange(
-            self.context,
-            self.first_request,
-            head,
-            request_capture,
-            response_capture,
-            hooks,
-            log_kind,
-        );
-        close_result?;
-        Ok(outcome)
+        rejection.response_error(&mut self.stream).await?;
+        Err(rejection.into())
     }
 
     #[tracing::instrument(level = "trace", skip_all)]

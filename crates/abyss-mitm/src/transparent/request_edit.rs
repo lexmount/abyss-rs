@@ -17,6 +17,15 @@ pub struct RequestForwardingResult {
     pub annotations: Extensions,
 }
 
+impl RequestForwardingResult {
+    /// Attaches typed data for later observation.
+    #[must_use]
+    pub fn with_annotation<T: Clone + Send + Sync + 'static>(mut self, annotation: T) -> Self {
+        self.annotations.insert(annotation);
+        self
+    }
+}
+
 /// Borrowed original request with replacements allocated only when edited.
 pub struct RequestEditor<'a> {
     original: RequestView<'a>,
@@ -208,12 +217,11 @@ impl<'a> RequestEditor<'a> {
         self,
         annotation: T,
     ) -> RequestForwardingResult {
-        let mut annotations = Extensions::new();
-        annotations.insert(annotation);
         RequestForwardingResult {
             head: self.head,
             body: self.body,
-            annotations,
+            annotations: Extensions::new(),
         }
+        .with_annotation(annotation)
     }
 }

@@ -1,11 +1,22 @@
 """Shared v1 action fixtures and callback input semantics."""
 
 import json
+import os
+import struct
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
+from multiprocessing.connection import Listener
 from pathlib import Path
+from threading import Event
 
-from abyss_sdk.plugin import AgentRequestContext, ModifyAction, RequestDecision
+from abyss_sdk.plugin import (
+    AgentRequestContext,
+    BrokerPlugin,
+    ModifyAction,
+    RequestDecision,
+    ResponseDecision,
+)
 
 FIXTURES = Path(__file__).resolve().parents[3] / "specs/broker-plugin-protocol/v1/fixtures"
 
@@ -55,3 +66,41 @@ class InspectionTests(unittest.TestCase):
         self.assertNotIn("private-credential", repr(context))
         with self.assertRaises(FrozenInstanceError):
             context.auth_token = "changed"
+
+    @unittest.skipUnless(os.name == "nt", "requires a Windows Named Pipe")
+    def test_response_callback_writes_while_the_pipe_reader_waits(self) -> None:
+        from uuid import uuid4
+
+        fixture = json.loads((FIXTURES / "inspect-agent-response.json").read_text())
+        endpoint = rf"\\.\pipe\abyss-response-{uuid4()}"
+        release = Event()
+
+        def decide(ctx):
+            if ctx.stream_id == "a" and not release.wait(5):
+                raise TimeoutError("second decision did not reach the broker")
+            return ResponseDecision.allow()
+
+        def send(pipe, message):
+            payload = json.dumps(message).encode()
+            pipe.send_bytes(struct.pack(">I", len(payload)) + payload)
+
+        with Listener(endpoint, family="AF_PIPE") as server, ThreadPoolExecutor() as pool:
+            client = BrokerPlugin(
+                "pipe-inspection", endpoint, on_agent_response=decide, agent_events=False
+            )
+            session = pool.submit(client.run)
+            with server.accept() as pipe:
+                self.assertEqual(json.loads(pipe.recv_bytes()[4:])["type"], "plugin_hello")
+                send(pipe, {"type": "broker_hello", "protocol_version": 1})
+                for stream in ["a", "b"]:
+                    fixture["context"].update(request_id=stream, stream_id=stream)
+                    send(pipe, fixture)
+                try:
+                    self.assertTrue(pipe.poll(5), "waiting for input must leave the pipe writable")
+                    self.assertEqual(json.loads(pipe.recv_bytes()[4:])["request_id"], "b")
+                finally:
+                    release.set()
+                self.assertTrue(pipe.poll(5))
+                self.assertEqual(json.loads(pipe.recv_bytes()[4:])["request_id"], "a")
+                send(pipe, {"type": "broker_close", "code": 100, "reason": "done"})
+                self.assertEqual(session.result(timeout=5).code, 100)

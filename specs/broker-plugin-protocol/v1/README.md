@@ -28,7 +28,8 @@ The plugin first sends:
 
 Capabilities are independent. `agent_events` subscribes to the bounded observation
 stream. `agent_request` makes this connection eligible for pre-forwarding request
-decisions. An event-only connection does not enable inspection. No separate broker
+decisions. `agent_response` registers an independent pre-delivery callback for
+recognized Harness exchanges. An event-only connection does not enable inspection. No separate broker
 configuration, endpoint, inspector list, or persistent registration is needed.
 The broker replies with `broker_hello`, or `broker_error` and closes the connection.
 A deliberate shutdown sends `broker_close` when the transport remains writable.
@@ -481,3 +482,28 @@ structured event unchanged.
 
 The complete event schema is in
 [`agent-event.schema.json`](agent-event.schema.json).
+
+## Parsed response inspection
+
+A response subscriber receives `inspect_agent_response` after the broker parses
+the HTTP response or the terminal frame of a Responses WebSocket turn. The
+context identifies the flow, method, path, Harness and status. Its ordered
+`events` contain the policy-retained request and response observations. A side
+may be absent when the parser produces no event, including when an HTTP/2
+provider replies before an upload is complete. The capture policy and Harness
+identity are selected together. Each inspected WebSocket create receives its
+own callback. Auxiliary traffic such as ordinary downloads stays on the
+normal streaming path. The optional
+`related_request_id` links a preceding request inspection. Reply using the
+response callback's own `request_id` in an `inspect_response` frame. A named
+Responses WebSocket conversation includes its provider `stream_id`. Several
+callbacks may be outstanding on one socket, and plugins may reply in any order.
+The broker preserves delivery order within each stream, including the default stream.
+
+Respond with `allow` or `block` and a reason. Response modification is invalid.
+The broker consults the selected connections in registration order and stops
+at the first block or failure. A block replaces the whole HTTP response with a
+403 local error or closes the WebSocket with policy code 1008. The broker
+retains original response bytes until allowance, including streaming deltas.
+An active response inspector therefore adds time to first output. Exceeding
+the retention budget fails the exchange.

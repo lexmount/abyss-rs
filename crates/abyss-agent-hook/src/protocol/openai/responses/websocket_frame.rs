@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use abyss_mitm::{WebSocketDirection, WebSocketMessage};
+use abyss_mitm::{WebSocketDirection, WebSocketMessage, WebSocketRoute};
 use serde_json::Value;
 
 use super::{
@@ -20,6 +20,57 @@ use crate::protocol::{
     },
 };
 
+/// Route model events using the same wire fields as the observer.
+#[must_use]
+pub fn websocket_route(message: &WebSocketMessage) -> Option<WebSocketRoute> {
+    let Some(document) = websocket_json_payload(message) else {
+        // Undecodable data on the default stream still belongs to its current response.
+        return Some(WebSocketRoute::default());
+    };
+    call_route(message.direction, &document)
+}
+
+fn call_route(direction: WebSocketDirection, document: &Value) -> Option<WebSocketRoute> {
+    if !is_call_event(direction, document) {
+        return None;
+    }
+    let kind = document.get("type").and_then(Value::as_str);
+    Some(WebSocketRoute {
+        stream_id: document
+            .get("stream_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        boundary: match direction {
+            WebSocketDirection::ClientToServer => kind == Some("response.create"),
+            WebSocketDirection::ServerToClient => kind.is_some_and(is_terminal_event),
+            _ => false,
+        },
+    })
+}
+
+fn is_call_event(direction: WebSocketDirection, document: &Value) -> bool {
+    match (
+        direction,
+        document.get("type").and_then(Value::as_str),
+        document.get("stream_id"),
+    ) {
+        // The provider rejects these creates without opening a stream.
+        (WebSocketDirection::ClientToServer, Some("response.create"), Some(id)) => {
+            id.as_str().is_some_and(|id| {
+                (1..=256).contains(&id.len())
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+            })
+        }
+        (WebSocketDirection::ServerToClient, Some("error"), None) => !matches!(
+            document.pointer("/error/code").and_then(Value::as_str),
+            Some("invalid_stream_id" | "websocket_connection_limit_reached")
+        ),
+        _ => true,
+    }
+}
+
 /// Decodes one OpenAI Responses WebSocket frame after a successful HTTP 101.
 ///
 /// A frame whose payload is not JSON is reported as undecodable so the turn
@@ -33,6 +84,9 @@ pub fn parse_openai_websocket_message(message: &WebSocketMessage) -> OpenAiWebSo
     let Some(payload) = websocket_json_payload(message) else {
         return OpenAiWebSocketFrame::Undecodable(message.direction);
     };
+    if message.request_sequence.is_none() && !is_call_event(message.direction, &payload) {
+        return OpenAiWebSocketFrame::Irrelevant;
+    }
     // A frame that cannot be attributed to a host is not a content failure.
     let Some(host) = request_host(
         message.upgrade_request.headers(),
@@ -158,4 +212,53 @@ fn websocket_session_id(message: &WebSocketMessage, payload: &Value) -> String {
             header(message.upgrade_request.headers(), "x-conversation-id").map(str::to_owned)
         })
         .unwrap_or_else(|| format!("flow-{}", message.flow.flow_id))
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use abyss_mitm::WebSocketDirection::{ClientToServer, ServerToClient};
+    use serde_json::json;
+
+    use super::call_route;
+
+    #[test]
+    fn connection_errors_and_request_errors_have_distinct_scopes() {
+        for code in ["invalid_stream_id", "websocket_connection_limit_reached"] {
+            assert!(
+                call_route(
+                    ServerToClient,
+                    &json!({"type":"error","error":{"code":code}})
+                )
+                .is_none()
+            );
+        }
+        let mut request_error =
+            json!({"type":"error","error":{"code":"previous_response_not_found"}});
+        let default = call_route(ServerToClient, &request_error).unwrap();
+        assert!(default.boundary && default.stream_id.is_none());
+        request_error["stream_id"] = "planner".into();
+        let named = call_route(ServerToClient, &request_error).unwrap();
+        assert!(named.boundary);
+        assert_eq!(named.stream_id.as_deref(), Some("planner"));
+    }
+
+    #[test]
+    fn only_valid_creates_open_a_named_or_default_stream() {
+        let mut create = json!({"type":"response.create"});
+        assert!(call_route(ClientToServer, &create).unwrap().boundary);
+        for invalid in [
+            json!(null),
+            json!(3_i32),
+            json!(""),
+            json!("two words"),
+            json!("a".repeat(257)),
+        ] {
+            create["stream_id"] = invalid;
+            assert!(call_route(ClientToServer, &create).is_none());
+        }
+        create["stream_id"] = "review_2.a-b".into();
+        let named = call_route(ClientToServer, &create).unwrap();
+        assert!(named.boundary);
+        assert_eq!(named.stream_id.as_deref(), Some("review_2.a-b"));
+    }
 }

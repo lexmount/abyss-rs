@@ -352,6 +352,8 @@ pub enum WebSocketDirection {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct WebSocketMessage {
+    /// Sequence of the client create to which this message belongs, if known.
+    pub request_sequence: Option<u64>,
     /// Complete message body already prepared by forwarding control, when present.
     /// Includes consumer annotations; independent of the HTTP upgrade capture.
     pub captured_body: Option<CapturedBody>,
@@ -391,6 +393,7 @@ impl WebSocketMessage {
         binary: Option<Bytes>,
     ) -> Self {
         Self {
+            request_sequence: None,
             captured_body: None,
             flow,
             upgrade_request,
@@ -490,8 +493,11 @@ impl HookDispatcher {
 
     /// Submits one WebSocket message without waiting for hook execution.
     #[tracing::instrument(level = "trace", skip_all)]
-    pub(super) fn submit_websocket_message(&self, message: WebSocketMessage) -> HookDispatchStatus {
-        self.submit_event(HookEvent::WebSocketMessage(Box::new(message)))
+    pub(super) fn submit_websocket_message(
+        &self,
+        message: Arc<WebSocketMessage>,
+    ) -> HookDispatchStatus {
+        self.submit_event(HookEvent::WebSocketMessage(message))
     }
 
     #[tracing::instrument(level = "trace", skip_all)]
@@ -575,7 +581,7 @@ async fn run_hook_worker(chain: HookChain, mut receiver: mpsc::Receiver<HookEven
 #[derive(Debug)]
 enum HookEvent {
     HttpExchange(Box<HttpExchange>),
-    WebSocketMessage(Box<WebSocketMessage>),
+    WebSocketMessage(Arc<WebSocketMessage>),
 }
 
 impl HookEvent {
@@ -1282,6 +1288,7 @@ mod tests {
 
     fn test_websocket_message(text: &'static str) -> WebSocketMessage {
         WebSocketMessage {
+            request_sequence: None,
             captured_body: None,
             flow: FlowContext::new(
                 SocketAddr::from(([127, 0, 0, 1], 50000)),

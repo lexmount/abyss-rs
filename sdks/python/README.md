@@ -60,3 +60,26 @@ broker CA PEM through `CODEX_CA_CERTIFICATE` and `SSL_CERT_FILE`. Launch with
 per-command proxy environment. HTTP rejection returns `403 agent_request_blocked`
 with the example's reason; WebSocket rejection closes with code `1008`. Codex may
 retry WebSocket before falling back to HTTP and displaying the reason.
+
+## Inspect parsed responses
+
+Register a response-only connection to examine normalized conversation entries
+before delivery. Each context also identifies the flow, Harness, status and
+corresponding request.
+
+```python
+from abyss_sdk.plugin import BrokerPlugin, ResponseDecision
+
+
+def inspect(context):
+    for event in context.events:
+        if event.side == "response" and event.conversation:
+            if any("private output" in entry.text for entry in event.conversation.entries):
+                return ResponseDecision.block("Private output")
+    return ResponseDecision.allow()
+
+
+BrokerPlugin("output-policy", on_agent_response=inspect, agent_events=False).run()
+```
+
+Response callbacks run in worker threads. Synchronize access to mutable state shared between callbacks. The optional `stream_id` identifies a named WebSocket conversation.

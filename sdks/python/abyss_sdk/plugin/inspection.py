@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Optional, Union
 
 from ..event import (
+    AgentEvent,
     Conversation,
     EventPurpose,
     ImageAttachment,
@@ -191,3 +192,51 @@ class AgentRequestContext:
 
 
 RequestHandler = Callable[[AgentRequestContext], RequestDecision]
+
+
+@dataclass(frozen=True)
+class AgentResponseContext:
+    """Normalized exchange awaiting delivery to the Harness."""
+
+    related_request_id: Optional[str]
+    harness: str
+
+    request_id: str
+    flow_id: str
+    method: str
+    path: str
+    status: int
+    events: tuple[AgentEvent, ...]
+    stream_id: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "AgentResponseContext":
+        return cls(
+            **{**value, "events": tuple(AgentEvent.from_dict(event) for event in value["events"])}
+        )
+
+
+@dataclass(frozen=True)
+class ResponseDecision:
+    """Allow delivery or replace the response with a broker error."""
+
+    action: Literal["allow", "block"]
+    reason: Optional[str] = None
+
+    @classmethod
+    def allow(cls) -> "ResponseDecision":
+        return cls("allow")
+
+    @classmethod
+    def block(cls, reason: str) -> "ResponseDecision":
+        return cls("block", reason)
+
+    def to_dict(self) -> dict[str, Any]:
+        return (
+            {"action": "allow"}
+            if self.action == "allow"
+            else {"action": "block", "reason": self.reason}
+        )
+
+
+ResponseHandler = Callable[[AgentResponseContext], ResponseDecision]

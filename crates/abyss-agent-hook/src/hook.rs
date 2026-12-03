@@ -28,11 +28,16 @@ pub struct HarnessUsageHook<S>
 where
     S: AgentEventSink,
 {
+    parser: Arc<AgentResponseParser>,
+    delivery: EventDelivery<S>,
+    openai_websocket: OpenAiWebSocketAccumulator,
+}
+
+/// Shared HTTP/Responses parser used by observation and response inspection.
+pub struct AgentResponseParser {
     config: Arc<HarnessUsageHookConfig>,
     runtime_config: HooksRuntimeConfig,
-    delivery: EventDelivery<S>,
     claude_web_context: ClaudeWebContext,
-    openai_websocket: OpenAiWebSocketAccumulator,
 }
 
 impl<S> HarnessUsageHook<S>
@@ -46,32 +51,135 @@ where
         runtime_config: HooksRuntimeConfig,
         sink: S,
     ) -> Self {
+        Self::with_parser(
+            Arc::new(AgentResponseParser::new(config, runtime_config)),
+            sink,
+        )
+    }
+
+    /// Observes exchanges with the same parser used for pre-delivery checks.
+    pub fn with_parser(parser: Arc<AgentResponseParser>, sink: S) -> Self {
         Self {
-            config: Arc::new(config),
-            runtime_config,
+            parser,
             delivery: EventDelivery::new(sink),
-            claude_web_context: ClaudeWebContext::default(),
             openai_websocket: OpenAiWebSocketAccumulator::default(),
         }
     }
+}
 
-    fn http_events(&self, exchange: &HttpExchange) -> Vec<NormalizedUsageEvent> {
-        let policy = self.runtime_config.snapshot();
-        let Some(detection) = HarnessRegistry::detect_http(exchange, &policy.harness_usage.config)
-        else {
-            return Vec::new();
+/// Harness identity and content rules used to normalize an exchange.
+pub struct ResponseScope {
+    detection: HarnessDetection,
+    content: crate::config::HarnessUsageContentConfig,
+}
+
+impl ResponseScope {
+    /// Identity used to normalize both sides.
+    #[must_use]
+    pub fn harness(&self) -> &str {
+        self.detection.harness_id.as_str()
+    }
+}
+
+impl AgentResponseParser {
+    /// Creates an independent parser for this broker runtime.
+    #[must_use]
+    pub fn new(config: HarnessUsageHookConfig, runtime_config: HooksRuntimeConfig) -> Self {
+        Self {
+            config: Arc::new(config),
+            runtime_config,
+            claude_web_context: ClaudeWebContext::default(),
+        }
+    }
+
+    /// Select the same model routes as the event parser, including JSON-only recognition.
+    pub async fn supports(
+        flow: &FlowContext,
+        head: &http::Request<()>,
+        transport: abyss_mitm::ResponseTransport<'_>,
+    ) -> bool {
+        let route = ProtocolDetector::model_operation(flow, head);
+        let prefix;
+        let body = match transport {
+            abyss_mitm::ResponseTransport::WebSocket { .. } => return true,
+            _ if head.method() != http::Method::POST => {
+                return route.is_some();
+            }
+            _ if route.is_some() => return true,
+            abyss_mitm::ResponseTransport::Http(body) => body,
+            abyss_mitm::ResponseTransport::HttpPrefix(snapshot) => {
+                prefix = snapshot();
+                &prefix
+            }
         };
+        if head.headers().contains_key(http::header::CONTENT_ENCODING)
+            && !body.raw_bytes().is_empty()
+            && body.json().is_none()
+        {
+            return body
+                .clone()
+                .decode_request(head.headers().clone())
+                .await
+                .is_ok_and(|decoded| ProtocolDetector::detect_payload(decoded.json()).is_some());
+        }
+        ProtocolDetector::detect_payload(body.json()).is_some()
+    }
+
+    /// Prefer the actual audit identity and content policy. Only inspection can
+    /// fall back to recognizing a Harness excluded from the observation stream.
+    pub fn scope<B>(
+        &self,
+        flow: &FlowContext,
+        head: &http::Request<B>,
+        inspection: bool,
+    ) -> Option<ResponseScope> {
+        let policy = self.runtime_config.snapshot();
+        let config = &policy.harness_usage.config;
+        let audited = HarnessRegistry::recognize_request(flow, head, config, true);
+        let detection = audited.or_else(|| {
+            inspection
+                .then(|| HarnessRegistry::recognize_request(flow, head, config, false))
+                .flatten()
+        })?;
+        let content = config.content_for_harness(detection.harness_id.as_str());
+        Some(ResponseScope { detection, content })
+    }
+
+    /// Parses both sides under the current content policy before delivery.
+    ///
+    /// # Errors
+    /// Returns an error when normalized fields cannot be represented on the wire.
+    pub fn inspect_http(
+        &self,
+        exchange: &HttpExchange,
+        scope: &ResponseScope,
+    ) -> Result<
+        Box<[abyss_plugin_protocol::event::AgentEvent]>,
+        crate::event::AgentEventConversionError,
+    > {
+        let protocol = ProtocolDetector::model_operation(&exchange.flow, &exchange.request)
+            .or_else(|| ProtocolDetector::detect_payload(exchange.request.body().json()));
+        self.http_events(exchange, scope, protocol)
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect()
+    }
+
+    fn http_events(
+        &self,
+        exchange: &HttpExchange,
+        scope: &ResponseScope,
+        protocol: Option<LlmProtocol>,
+    ) -> Vec<NormalizedUsageEvent> {
+        let detection = &scope.detection;
         if self.claude_web_context.record_upload(exchange) {
             return Vec::new();
         }
-        let Some(protocol) = ProtocolDetector::detect_http(exchange) else {
+        let Some(protocol) = protocol else {
             return Vec::new();
         };
         let provider = ProviderResolver::resolve(&http_host(exchange), protocol);
-        let content = policy
-            .harness_usage
-            .config
-            .content_for_harness(detection.harness_id.as_str());
+        let content = &scope.content;
         let passthrough = || {
             ExchangePassthrough::new(
                 exchange.request.uri(),
@@ -86,11 +194,11 @@ where
             LlmProtocol::OpenAi(protocol) => {
                 parse_openai_exchange(exchange, protocol).map(|parsed| {
                     let declaration =
-                        http_declaration(&detection, exchange, parsed.client_metadata.as_ref());
+                        http_declaration(detection, exchange, parsed.client_metadata.as_ref());
                     self.normalize(
                         &parsed,
-                        &content,
-                        &detection,
+                        content,
+                        detection,
                         &provider,
                         &declaration,
                         &passthrough(),
@@ -99,11 +207,11 @@ where
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
                 parse_anthropic_messages_exchange(exchange).map(|parsed| {
-                    let declaration = http_declaration(&detection, exchange, None);
+                    let declaration = http_declaration(detection, exchange, None);
                     self.normalize(
                         &parsed,
-                        &content,
-                        &detection,
+                        content,
+                        detection,
                         &provider,
                         &declaration,
                         &passthrough(),
@@ -115,11 +223,11 @@ where
             )) => parse_claude_web_exchange(exchange).map(|mut parsed| {
                 self.claude_web_context
                     .attach_referenced_images(&mut parsed);
-                let declaration = http_declaration(&detection, exchange, None);
+                let declaration = http_declaration(detection, exchange, None);
                 self.normalize(
                     &parsed,
-                    &content,
-                    &detection,
+                    content,
+                    detection,
                     &provider,
                     &declaration,
                     &passthrough(),
@@ -152,31 +260,24 @@ where
         )
     }
 
-    fn websocket_events(&self, message: &WebSocketMessage) -> Vec<NormalizedUsageEvent> {
-        let policy = self.runtime_config.snapshot();
-        let Some(detection) =
-            HarnessRegistry::detect_websocket(message, &policy.harness_usage.config)
-        else {
-            return Vec::new();
-        };
+    fn websocket_events(
+        &self,
+        message: &WebSocketMessage,
+        scope: &ResponseScope,
+        accumulate: impl FnOnce(
+            crate::protocol::openai::responses::websocket::OpenAiWebSocketFrame,
+        )
+            -> Option<crate::protocol::openai::responses::websocket::CompletedTurn>,
+    ) -> Option<Vec<NormalizedUsageEvent>> {
+        let detection = &scope.detection;
         let Some(protocol @ LlmProtocol::OpenAi(OpenAiProtocol::Responses)) =
             ProtocolDetector::detect_websocket(message)
         else {
-            return Vec::new();
+            return None;
         };
-        let content = policy
-            .harness_usage
-            .config
-            .content_for_harness(detection.harness_id.as_str());
+        let content = &scope.content;
         let frame = parse_openai_websocket_message(message);
-        let Some(turn) = self.openai_websocket.push_at(
-            &message.flow.flow_id,
-            frame,
-            message.direction,
-            message.at,
-        ) else {
-            return Vec::new();
-        };
+        let turn = accumulate(frame)?;
         let parsed = turn.exchange;
         let provider = ProviderResolver::resolve(&websocket_host(message), protocol);
         // Frames after the upgrade carry no headers of their own; every turn
@@ -198,23 +299,56 @@ where
             turn.request_at,
             turn.response_at,
         );
-        self.normalize(
+        Some(self.normalize(
             &parsed,
-            &content,
-            &detection,
+            content,
+            detection,
             &provider,
             &declaration,
             &passthrough,
-        )
+        ))
     }
 }
 
+/// Parser state isolated to one inspected WebSocket turn.
+#[derive(Default)]
+pub struct ResponseTurn(crate::protocol::openai::responses::websocket::InspectedTurn);
+
+impl ResponseTurn {
+    /// Select the call classifier for a Responses WebSocket connection.
+    #[must_use]
+    pub fn classifier(head: &http::Request<()>) -> Option<abyss_mitm::WebSocketClassifier> {
+        ProtocolDetector::responses_socket(head)
+            .then_some(crate::protocol::openai::responses::websocket_route)
+    }
+
+    /// Advance one frame. A completed turn may contain zero normalized events.
+    ///
+    /// # Errors
+    /// Reports a normalized field that cannot be represented by the wire contract.
+    pub fn push(
+        &mut self,
+        parser: &AgentResponseParser,
+        scope: &ResponseScope,
+        message: &WebSocketMessage,
+    ) -> Result<
+        Option<Box<[abyss_plugin_protocol::event::AgentEvent]>>,
+        crate::event::AgentEventConversionError,
+    > {
+        parser
+            .websocket_events(message, scope, |frame| {
+                self.0.push(frame, message.direction, message.at)
+            })
+            .map(|events| events.into_iter().map(TryInto::try_into).collect())
+            .transpose()
+    }
+}
 impl<S> MitmHook for HarnessUsageHook<S>
 where
     S: AgentEventSink,
 {
     fn enabled(&self) -> bool {
-        self.runtime_config.snapshot().harness_usage.enabled
+        self.parser.runtime_config.snapshot().harness_usage.enabled
     }
 
     fn matches(&self, _flow: &FlowContext) -> bool {
@@ -222,7 +356,14 @@ where
     }
 
     fn on_http_exchange<'a>(&'a self, exchange: &'a HttpExchange) -> HookFuture<'a> {
-        let events = self.http_events(exchange);
+        let events = self
+            .parser
+            .scope(&exchange.flow, &exchange.request, false)
+            .map(|scope| {
+                self.parser
+                    .http_events(exchange, &scope, ProtocolDetector::detect_http(exchange))
+            })
+            .unwrap_or_default();
         Box::pin(async move {
             self.delivery
                 .deliver(events)
@@ -232,7 +373,24 @@ where
     }
 
     fn on_websocket_message<'a>(&'a self, message: &'a WebSocketMessage) -> HookFuture<'a> {
-        let events = self.websocket_events(message);
+        let Some(scope) = self
+            .parser
+            .scope(&message.flow, &message.upgrade_request, false)
+        else {
+            return Box::pin(std::future::ready(Ok(())));
+        };
+        let events = self
+            .parser
+            .websocket_events(message, &scope, |frame| {
+                self.openai_websocket.push_at(
+                    &message.flow.flow_id,
+                    message.request_sequence,
+                    frame,
+                    message.direction,
+                    message.at,
+                )
+            })
+            .unwrap_or_default();
         Box::pin(async move {
             self.delivery
                 .deliver(events)
@@ -319,6 +477,123 @@ mod tests {
             self.events.lock().unwrap().push(event);
             std::future::ready(Ok(()))
         }
+    }
+
+    #[tokio::test]
+    async fn response_inspection_selects_model_operations_within_provider_route_families() {
+        let exchange = openai_exchange("codex");
+        let body = CapturedBody::from_bytes(Vec::new().into());
+        for (method, path, expected) in [
+            ("GET", "/v1/responses-assets/archive", false),
+            ("GET", "/v1/messages/batches/test/results", false),
+            ("GET", "/v1/responses/resp_test", true),
+            ("GET", "/v1/chat/completions/chatcmpl-test", true),
+            ("POST", "/backend-api/codex/responses/compact", true),
+        ] {
+            let head = http::Request::builder()
+                .method(method)
+                .uri(path)
+                .body(())
+                .unwrap();
+            assert_eq!(
+                super::AgentResponseParser::supports(
+                    &exchange.flow,
+                    &head,
+                    abyss_mitm::ResponseTransport::Http(&body)
+                )
+                .await,
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn early_response_uses_the_observed_request_prefix_for_protocol_selection() {
+        let exchange = openai_exchange("codex");
+        let head = http::Request::post("/vendor/custom").body(()).unwrap();
+        for (prefix, expected) in [
+            (br#"{"input":"hello"}"#.as_slice(), true),
+            (b"rpc-data".as_slice(), false),
+            (&[][..], false),
+        ] {
+            let capture = || CapturedBody::from_truncated_bytes(prefix.to_vec().into());
+            assert_eq!(
+                super::AgentResponseParser::supports(
+                    &exchange.flow,
+                    &head,
+                    abyss_mitm::ResponseTransport::HttpPrefix(&capture)
+                )
+                .await,
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn observation_uses_the_finished_upload_after_inspection_of_a_prefix() {
+        let sink = Arc::new(RecordingSink::default());
+        let hook = hook(Arc::clone(&sink));
+        let exchange = openai_exchange("acme-agent");
+        let mut early = exchange.clone();
+        *early.request.body_mut() = CapturedBody::from_truncated_bytes(
+            br#"{"model":"gpt-test","input":"hel"#.to_vec().into(),
+        );
+        let scope = hook
+            .parser
+            .scope(&early.flow, &early.request, true)
+            .unwrap();
+        let early_events = hook.parser.inspect_http(&early, &scope).unwrap();
+        assert!(early_events.iter().all(|e| {
+            e.conversation
+                .as_ref()
+                .is_none_or(|c| c.entries.iter().all(|entry| entry.text != "hello"))
+        }));
+        assert!(sink.events.lock().unwrap().is_empty());
+
+        hook.on_http_exchange(&exchange).await.unwrap();
+        let events = sink.events.lock().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            events[0].conversation.as_ref().unwrap().entries[0].text,
+            "hello"
+        );
+        assert_eq!(
+            events[1].conversation.as_ref().unwrap().entries[0].text,
+            "hi"
+        );
+    }
+
+    #[test]
+    fn inspection_uses_the_audited_identity_and_projection() {
+        let config: HooksConfig = serde_json::from_value(serde_json::json!({
+            "harness_usage": {"config":{"harnesses":{
+                "codex":{"enabled":false},
+                "acme-agent":{"enabled":true,"matchers":[{"process_names":["acme-agent"]}],
+                    "content":{"conversation_text":false}}
+            }}}
+        }))
+        .unwrap();
+        let parser = super::AgentResponseParser::new(
+            HarnessUsageHookConfig::new(DeviceIdentity::new()),
+            HooksRuntimeConfig::new(config),
+        );
+        let mut exchange = openai_exchange("acme-agent");
+        exchange
+            .request
+            .headers_mut()
+            .insert("originator", "codex_cli_rs".parse().unwrap());
+        let scope = parser
+            .scope(&exchange.flow, &exchange.request, true)
+            .unwrap();
+        assert_eq!(scope.harness(), "acme-agent");
+        let events = parser.inspect_http(&exchange, &scope).unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| {
+            event.agent.name == "acme-agent"
+                && event
+                    .omitted
+                    .contains(&abyss_plugin_protocol::event::ContentCategory::ConversationText)
+        }));
     }
 
     #[tokio::test]

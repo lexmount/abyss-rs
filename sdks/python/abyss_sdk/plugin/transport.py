@@ -1,5 +1,6 @@
 """Platform-local stream connection used by the plugin runtime."""
 
+import errno
 import json
 import os
 import socket
@@ -32,7 +33,14 @@ class SocketTransport:
         self._stream.sendall(data)
 
     def close(self) -> None:
-        self._stream.close()
+        # Wake a reader when a concurrently running callback closes the session.
+        try:
+            self._stream.shutdown(socket.SHUT_RDWR)
+        except OSError as error:
+            if error.errno != errno.ENOTCONN:
+                raise
+        finally:
+            self._stream.close()
 
 
 def resolve_plugin_endpoint(explicit: Optional[str] = None) -> str:
@@ -77,49 +85,11 @@ def connect_plugin_transport(endpoint: str) -> PluginTransport:
 
 
 if os.name == "nt":
-    import ctypes
-    from ctypes import wintypes
-
-    _GENERIC_READ = 0x80000000
-    _GENERIC_WRITE = 0x40000000
-    _OPEN_EXISTING = 3
-    _ERROR_PIPE_BUSY = 231
-    _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
-    _PIPE_WAIT_MS = 10_000
-    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _kernel32.CreateFileW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    ]
-    _kernel32.CreateFileW.restype = wintypes.HANDLE
-    _kernel32.ReadFile.argtypes = [
-        wintypes.HANDLE,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-        wintypes.LPVOID,
-    ]
-    _kernel32.ReadFile.restype = wintypes.BOOL
-    _kernel32.WriteFile.argtypes = [
-        wintypes.HANDLE,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-        wintypes.LPVOID,
-    ]
-    _kernel32.WriteFile.restype = wintypes.BOOL
-    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    _kernel32.CloseHandle.restype = wintypes.BOOL
-    _kernel32.WaitNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
-    _kernel32.WaitNamedPipeW.restype = wintypes.BOOL
+    import _winapi
+    from ctypes import WinError
 
     class _WindowsNamedPipeTransport:
-        """Raw byte-stream wrapper around a broker-owned Windows Named Pipe."""
+        """A byte-mode pipe with independent read and write operations."""
 
         def __init__(self, handle: int) -> None:
             self._handle = handle
@@ -127,48 +97,42 @@ if os.name == "nt":
         @classmethod
         def connect(cls, endpoint: str) -> "_WindowsNamedPipeTransport":
             while True:
-                handle = _kernel32.CreateFileW(
-                    endpoint,
-                    _GENERIC_READ | _GENERIC_WRITE,
-                    0,
-                    None,
-                    _OPEN_EXISTING,
-                    0,
-                    None,
-                )
-                if handle != _INVALID_HANDLE_VALUE:
+                try:
+                    handle = _winapi.CreateFile(
+                        endpoint,
+                        _winapi.GENERIC_READ | _winapi.GENERIC_WRITE,
+                        0,
+                        0,
+                        _winapi.OPEN_EXISTING,
+                        _winapi.FILE_FLAG_OVERLAPPED,
+                        0,
+                    )
                     return cls(handle)
-                error = ctypes.get_last_error()
-                if error != _ERROR_PIPE_BUSY or not _kernel32.WaitNamedPipeW(
-                    endpoint, _PIPE_WAIT_MS
-                ):
-                    raise ctypes.WinError(error)
+                except OSError as error:
+                    if error.winerror != _winapi.ERROR_PIPE_BUSY:
+                        raise
+                    _winapi.WaitNamedPipe(endpoint, 10_000)
 
         def read(self, size: int) -> bytes:
-            buffer = ctypes.create_string_buffer(size)
-            read = wintypes.DWORD()
-            if not _kernel32.ReadFile(self._handle, buffer, size, ctypes.byref(read), None):
-                raise ctypes.WinError(ctypes.get_last_error())
-            return buffer.raw[: read.value]
+            operation, _ = _winapi.ReadFile(self._handle, size, overlapped=True)
+            _, error = operation.GetOverlappedResult(True)
+            if error:
+                raise WinError(error)
+            return operation.getbuffer()
 
         def write_all(self, data: bytes) -> None:
-            offset = 0
-            while offset < len(data):
-                written = wintypes.DWORD()
-                chunk = data[offset:]
-                buffer = ctypes.create_string_buffer(chunk)
-                if not _kernel32.WriteFile(
-                    self._handle, buffer, len(chunk), ctypes.byref(written), None
-                ):
-                    raise ctypes.WinError(ctypes.get_last_error())
-                if written.value == 0:
+            while data:
+                operation, _ = _winapi.WriteFile(self._handle, data, overlapped=True)
+                written, error = operation.GetOverlappedResult(True)
+                if error:
+                    raise WinError(error)
+                if not written:
                     raise OSError("Windows Named Pipe write made no progress")
-                offset += written.value
+                data = data[written:]
 
         def close(self) -> None:
-            if self._handle != _INVALID_HANDLE_VALUE:
-                _kernel32.CloseHandle(self._handle)
-                self._handle = _INVALID_HANDLE_VALUE
+            _winapi.CloseHandle(self._handle)
+
 
 else:
 

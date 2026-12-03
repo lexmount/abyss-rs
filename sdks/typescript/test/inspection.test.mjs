@@ -99,3 +99,91 @@ for (const decision of [
       await rm(root, { recursive: true, force: true });
     }
   });
+
+test(
+  "response-only callback reads the parsed exchange and sends out-of-order correlated decisions",
+  { timeout: 5000 },
+  async () => {
+    const fixture = JSON.parse(
+      await readFile(
+        new URL(
+          "../../../specs/broker-plugin-protocol/v1/fixtures/inspect-agent-response.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
+    const root = await mkdtemp(join(tmpdir(), "abyss-response-"));
+    const endpoint =
+      process.platform === "win32"
+        ? String.raw`\\.\pipe\abyss-response-${process.pid}`
+        : join(root, "plugin.sock");
+    const server = createServer();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const session = new Promise((resolve, reject) => {
+      server.once("connection", (socket) => {
+        (async () => {
+          const frames = readJsonFrames(socket)[Symbol.asyncIterator]();
+          assert.deepEqual((await frames.next()).value.capabilities, [
+            "agent_response",
+          ]);
+          await writeJsonFrame(socket, {
+            type: "broker_hello",
+            protocol_version: 1,
+          });
+          fixture.context.stream_id = "a";
+          await writeJsonFrame(socket, fixture);
+          await writeJsonFrame(socket, {
+            ...fixture,
+            context: {
+              ...fixture.context,
+              stream_id: "b",
+              request_id: "second",
+            },
+          });
+          assert.deepEqual((await frames.next()).value, {
+            type: "inspect_response",
+            request_id: "second",
+            decision: { action: "allow" },
+          });
+          release();
+          assert.deepEqual((await frames.next()).value, {
+            type: "inspect_response",
+            request_id: fixture.context.request_id,
+            decision: { action: "block", reason: "fixture response" },
+          });
+          await writeJsonFrame(socket, {
+            type: "broker_close",
+            code: 100,
+            reason: "done",
+          });
+        })()
+          .then(resolve, reject)
+          .finally(() => socket.end());
+      });
+    });
+    try {
+      await new Promise((resolve) => server.listen(endpoint, resolve));
+      const plugin = new BrokerPlugin({
+        endpoint,
+        consumerId: "response-sdk",
+        agentEvents: false,
+        async onAgentResponse(context) {
+          assert.equal(context.related_request_id, "request-123");
+          assert.equal(context.events[1].side, "response");
+          if (context.stream_id === "b") return { action: "allow" };
+          assert.equal(context.stream_id, "a");
+          await gate;
+          return { action: "block", reason: "fixture response" };
+        },
+      });
+      await Promise.all([plugin.run(), session]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

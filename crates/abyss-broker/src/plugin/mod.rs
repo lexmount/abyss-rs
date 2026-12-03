@@ -72,7 +72,12 @@ impl PluginServer {
         let (events, _receiver) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
         let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
         let inspections = Arc::new(inspection::InspectionRegistry::default());
-        let client = PluginClient::new(commands, inspections.subscribe(), observed);
+        let client = PluginClient::new(
+            commands,
+            inspections.subscribe(),
+            inspections.subscribe_responses(),
+            observed,
+        );
         tracing::info!(
             endpoint = %listener.endpoint_label(),
             event_capacity = EVENT_BROADCAST_CAPACITY,

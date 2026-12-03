@@ -41,14 +41,30 @@ impl BodyCapture {
         body
     }
 
-    pub(super) async fn relay(
-        mut self,
+    pub(super) fn prefix(&self, headers: &HeaderMap) -> CapturedBody {
+        let mut body = CapturedBody::from_truncated_bytes(Bytes::copy_from_slice(&self.bytes))
+            .with_decode_limit(self.limit);
+        ContentDecoder::prepare_body(headers, &mut body);
+        body
+    }
+
+    /// Keep one bounded upload capture accessible while its flow-controlled send is pending.
+    pub(super) async fn relay_request(
+        capture: &parking_lot::Mutex<Self>,
         mut source: RecvStream,
         mut destination: SendStream<Bytes>,
         headers: &HeaderMap,
     ) -> Result<CapturedBody, h2::Error> {
-        self.forward(&mut source, &mut destination).await?;
-        Ok(self.finish(headers))
+        Self::forward(&mut source, &mut destination, |bytes| {
+            capture.lock().append(bytes);
+        })
+        .await?;
+        let complete = {
+            let mut capture = capture.lock();
+            let limit = capture.limit;
+            std::mem::replace(&mut *capture, Self::new(limit))
+        };
+        Ok(complete.finish(headers))
     }
 
     /// A streaming client may cancel after receiving an application-level final
@@ -60,7 +76,9 @@ impl BodyCapture {
         mut destination: SendStream<Bytes>,
         headers: &HeaderMap,
     ) -> CapturedBody {
-        if let Err(error) = self.forward(&mut source, &mut destination).await {
+        if let Err(error) =
+            Self::forward(&mut source, &mut destination, |bytes| self.append(bytes)).await
+        {
             self.truncated |= !source.is_end_stream();
             tracing::debug!(%error, captured_bytes = self.bytes.len(), incomplete = self.truncated, "HTTP/2 response forwarding ended early");
             destination.send_reset(error.reason().unwrap_or(h2::Reason::CANCEL));
@@ -71,9 +89,9 @@ impl BodyCapture {
     }
 
     async fn forward(
-        &mut self,
         source: &mut RecvStream,
         destination: &mut SendStream<Bytes>,
+        mut capture: impl FnMut(&[u8]),
     ) -> Result<(), h2::Error> {
         while let Some(chunk) = poll_fn(|cx| {
             if let Poll::Ready(reset) = destination.poll_reset(cx) {
@@ -87,7 +105,7 @@ impl BodyCapture {
         {
             let chunk = chunk?;
             let length = chunk.len();
-            self.append(&chunk);
+            capture(&chunk);
             send_data(destination, chunk).await?;
             // Release receive capacity only after downstream has accepted the bytes.
             // Otherwise a slow receiver could accumulate an unbounded relay queue.
@@ -97,6 +115,93 @@ impl BodyCapture {
             destination.send_trailers(trailers)?;
         } else {
             destination.send_data(Bytes::new(), true)?;
+        }
+        Ok(())
+    }
+}
+
+/// The original HTTP/2 representation and trailers withheld until inspection succeeds.
+pub(super) struct RetainedResponse {
+    bytes: Bytes,
+    trailers: Option<HeaderMap>,
+    ended_on_headers: bool,
+}
+
+impl RetainedResponse {
+    pub(super) async fn read(
+        mut source: RecvStream,
+        respond: &mut h2::server::SendResponse<Bytes>,
+        limit: usize,
+        flow: &super::super::FlowContext,
+        headers: &HeaderMap,
+    ) -> (
+        CapturedBody,
+        Result<Self, super::super::TransparentFlowError>,
+    ) {
+        let ended_on_headers = source.is_end_stream();
+        let mut bytes = Vec::new();
+        let trailers = async {
+            while let Some(chunk) = poll_fn(|cx| {
+                if let Poll::Ready(reset) = respond.poll_reset(cx) {
+                    return Poll::Ready(Some(Err(reset
+                        .err()
+                        .unwrap_or_else(|| h2::Reason::CANCEL.into()))));
+                }
+                source.poll_data(cx)
+            })
+            .await
+            {
+                let chunk = chunk.map_err(super::error)?;
+                let available = limit.saturating_sub(bytes.len());
+                bytes.extend_from_slice(&chunk[..chunk.len().min(available)]);
+                if chunk.len() > available {
+                    return Err(super::super::LocalRejection::new(
+                        http::StatusCode::PAYLOAD_TOO_LARGE,
+                        "inspection_body_too_large",
+                        "Response exceeds inspection limit",
+                        flow.flow_id.to_string(),
+                    )
+                    .into());
+                }
+                source
+                    .flow_control()
+                    .release_capacity(chunk.len())
+                    .map_err(super::error)?;
+            }
+            source.trailers().await.map_err(super::error)
+        }
+        .await;
+        let bytes = Bytes::from(bytes);
+        let mut capture = if trailers.is_ok() {
+            CapturedBody::from_bytes(bytes.clone())
+        } else {
+            CapturedBody::from_truncated_bytes(bytes.clone())
+        }
+        .with_decode_limit(limit);
+        ContentDecoder::prepare_body(headers, &mut capture);
+        (
+            capture,
+            trailers.map(|trailers| Self {
+                bytes,
+                trailers,
+                ended_on_headers,
+            }),
+        )
+    }
+
+    pub(super) async fn deliver(
+        self,
+        respond: &mut h2::server::SendResponse<Bytes>,
+        head: http::Response<()>,
+    ) -> Result<(), h2::Error> {
+        let mut stream = respond.send_response(head, self.ended_on_headers)?;
+        if !self.ended_on_headers {
+            send_data(&mut stream, self.bytes).await?;
+            if let Some(trailers) = self.trailers {
+                stream.send_trailers(trailers)?;
+            } else {
+                stream.send_data(Bytes::new(), true)?;
+            }
         }
         Ok(())
     }

@@ -4,7 +4,7 @@
 use std::{convert::Infallible, future::Future, sync::Arc};
 
 use abyss_agent_hook::AgentEventSink;
-use abyss_plugin_protocol::{event::AgentEvent, inspection::AgentRequestContext};
+use abyss_plugin_protocol::event::AgentEvent;
 use tokio::{
     sync::{mpsc, oneshot, watch},
     time::{Instant, timeout_at},
@@ -14,7 +14,8 @@ use uuid::Uuid;
 use super::{
     inspection::DECISION_TIMEOUT,
     message::{
-        InspectionDecision, InspectionError, InspectionParticipant, InspectionPlan, PluginCommand,
+        InspectionContext, InspectionDecision, InspectionError, InspectionParticipant,
+        InspectionPlan, PluginCommand,
     },
 };
 
@@ -23,18 +24,21 @@ pub struct PluginClient {
     observed: crate::traffic::ObservedAgents,
     commands: mpsc::Sender<PluginCommand>,
     participants: watch::Receiver<Arc<[Uuid]>>,
+    responses: watch::Receiver<Arc<[Uuid]>>,
 }
 
 impl PluginClient {
     pub(super) const fn new(
         commands: mpsc::Sender<PluginCommand>,
         participants: watch::Receiver<Arc<[Uuid]>>,
+        responses: watch::Receiver<Arc<[Uuid]>>,
         observed: crate::traffic::ObservedAgents,
     ) -> Self {
         Self {
             observed,
             commands,
             participants,
+            responses,
         }
     }
 
@@ -46,15 +50,23 @@ impl PluginClient {
         })
     }
 
+    /// Selects response callbacks independently of request editors.
+    pub fn response_plan(&self) -> Option<InspectionPlan> {
+        let sessions = self.responses.borrow();
+        (!sessions.is_empty()).then(|| InspectionPlan {
+            sessions: sessions.clone(),
+        })
+    }
+
     /// Submits already parsed context to one selected participant.
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "five seconds per live local session cannot exhaust Instant's range"
     )]
-    pub async fn inspect(
+    pub(crate) async fn inspect(
         &self,
         participant: InspectionParticipant,
-        context: Arc<AgentRequestContext>,
+        context: impl Into<InspectionContext>,
     ) -> Result<InspectionDecision, InspectionError> {
         let first_deadline = Instant::now() + DECISION_TIMEOUT;
         let (reply, response) = oneshot::channel();
@@ -62,7 +74,7 @@ impl PluginClient {
             self.commands
                 .send(PluginCommand::InspectRequest {
                     participant,
-                    context,
+                    context: context.into(),
                     first_deadline,
                     reply,
                 })
@@ -97,7 +109,7 @@ mod tests {
         let (commands, mut receiver) = mpsc::channel(1);
         let (_participants, snapshot) = watch::channel(Arc::from([Uuid::new_v4()]));
         let observed = crate::traffic::ObservedAgents::default();
-        let client = PluginClient::new(commands, snapshot, observed.clone());
+        let client = PluginClient::new(commands, snapshot.clone(), snapshot, observed.clone());
         for name in ["codex", "hermes"] {
             let mut event: AgentEvent =
                 serde_json::from_str(include_str!("fixtures/agent-event.json")).unwrap();
