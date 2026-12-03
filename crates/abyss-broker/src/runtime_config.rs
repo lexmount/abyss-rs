@@ -704,7 +704,14 @@ mod tests {
         ));
         assert_eq!(tokio::fs::read(&path).await.unwrap(), before);
         let saved = super::load(&path).await.unwrap();
-        assert!(saved.hooks.harness_usage.config.harnesses.is_empty());
+        assert_eq!(saved.hooks.harness_usage.config.harnesses.len(), 1);
+        assert!(
+            !saved
+                .hooks
+                .harness_usage
+                .config
+                .enabled_for_harness("chatgpt-web")
+        );
         cleanup(&path).await;
     }
 

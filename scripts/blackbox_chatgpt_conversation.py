@@ -137,23 +137,32 @@ def send_turn(broker, request):
         assert read_all(connection).startswith(b"HTTP/1.1 200")
 
 
-def replay(directory, broker, origin, turns, inspected=False):
+def replay(
+    directory,
+    broker,
+    origin,
+    turns,
+    inspected=False,
+    *,
+    sender=send_turn,
+    harness="chatgpt",
+):
     endpoint = json.loads((directory / "startup.json").read_text())["plugin_endpoint"]
     plugin = Plugin(endpoint, inspected)
     origin.turns = list(turns)
     session = turns[1][0]["conversation_id"]
     try:
         for index, (request, _, answer, answer_id) in enumerate(turns):
-            events = plugin.observe(partial(send_turn, broker, request), 2)
+            events = plugin.observe(partial(sender, broker, request), 2)
             assert [e["side"] for e in events] == ["request", "response"]
             user = request["messages"][-1]
             expected = [
                 ("user", user["id"], "".join(user["content"]["parts"])),
                 ("assistant", answer_id, answer),
             ]
-            for event, (role, item_id, text) in zip(events, expected, strict=True):
+            for event, (role, item_id, text) in zip(events, expected):
                 assert event["session_id"] == session
-                assert event["agent"]["name"] == "chatgpt"
+                assert event["agent"]["name"] == harness
                 assert event["response_id"] == answer_id
                 assert event.get("previous_response_id") == (
                     turns[0][3] if index else None

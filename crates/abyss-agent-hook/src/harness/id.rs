@@ -12,6 +12,8 @@ pub enum BuiltInHarness {
     Codex,
     /// `ChatGPT` desktop chat mode.
     ChatGpt,
+    /// First-party `ChatGPT` browser conversations.
+    ChatGptWeb,
     /// Anthropic Claude Code traffic.
     ClaudeCode,
     /// Anthropic Claude Desktop traffic.
@@ -35,6 +37,7 @@ impl BuiltInHarness {
         match self {
             Self::Codex => "codex",
             Self::ChatGpt => "chatgpt",
+            Self::ChatGptWeb => "chatgpt-web",
             Self::ClaudeCode => "claude-code",
             Self::ClaudeDesktop => "claude-desktop",
             Self::DeepSeekHarness => "deepseek-harness",
@@ -64,6 +67,7 @@ impl HarnessId {
             self.as_str(),
             "codex"
                 | "chatgpt"
+                | "chatgpt-web"
                 | "claude-code"
                 | "claude-desktop"
                 | "deepseek-harness"

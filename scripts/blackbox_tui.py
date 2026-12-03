@@ -163,8 +163,16 @@ def legacy_settings(binary, root, env):
             with terminal(binary, {**env, "HOME": str(user_home)}) as term:
                 term.wait("Online")
                 term.key("3")
+                term.wait("▸ Agent capture")
                 term.wait("claude-code")
-                term.key("jjj ")
+                rows = term.screen.display
+                start = next(
+                    i for i, row in enumerate(rows) if "▸ Agent capture" in row
+                )
+                target = next(i for i, row in enumerate(rows) if "claude-code" in row)
+                term.key("j" * (target - start))
+                term.wait("▸ claude-code")
+                term.key(" ")
                 term.wait("405")
                 assert not (user_home / ".claude").exists(), (
                     "rejected edit changed Claude Code setup"
@@ -242,8 +250,10 @@ def verify(distribution, root):
             assert read_policy() == original_policy
 
             term.key("j ")
-            term.wait("Off")
-            config = read_policy()["config"]
+            deadline = monotonic() + 5
+            while (config := read_policy()["config"]) == original_policy["config"]:
+                term.read()
+                assert monotonic() < deadline, "Context capture did not update"
             for policy in [config["content"], config["harnesses"]["codex"]["content"]]:
                 assert not any(
                     policy[k] for k in ("conversation_text", "tool_calls", "images")

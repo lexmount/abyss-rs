@@ -9,6 +9,7 @@
     reason = "abyss-mitm's TLS and WebSocket dependency graph requires distinct transitive versions."
 )]
 
+mod chatgpt;
 mod config;
 mod delivery;
 pub(crate) mod event;
