@@ -84,6 +84,7 @@ version = "3.0.0"
 dependencies = [
  "abyss-agent-hook",
  "abyss-broker-config",
+ "abyss-connector-plugin",
  "abyss-delivery-plugin",
  "abyss-mitm",
  "abyss-sdk",
@@ -109,6 +110,30 @@ dependencies = [
  "tokio",
  "toml",
  "uuid",
+]
+
+[[package]]
+name = "abyss-connector-plugin"
+version = "3.0.0"
+dependencies = [
+ "abyss-sdk",
+ "axum",
+ "clap",
+ "futures-util",
+ "hyper",
+ "hyper-util",
+ "rcgen",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-rustls",
+ "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

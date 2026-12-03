@@ -63,6 +63,7 @@ impl CliCommand {
             None
         };
         match self.cli.command {
+            ParsedCommand::Connector { command } => command.run(&CliPaths::from_env()?),
             ParsedCommand::Version => {
                 println!("{}", env!("CARGO_PKG_VERSION"));
                 Ok(())

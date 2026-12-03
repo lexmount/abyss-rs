@@ -53,6 +53,8 @@ pub enum CliError {
     /// Delivery control request failed before a response arrived.
     #[error("delivery control request failed: {0}")]
     DeliveryRequest(#[source] reqwest::Error),
+    #[error("Connector management request failed: {0}")]
+    ConnectorRequest(#[source] reqwest::Error),
     /// Delivery worker returned a non-success status.
     #[error("delivery worker returned HTTP {status} during {operation}: {body}")]
     DeliveryStatus {

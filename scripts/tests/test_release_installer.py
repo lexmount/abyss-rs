@@ -15,7 +15,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LINUX = "x86_64-unknown-linux-musl"
 MACOS = "aarch64-apple-darwin"
-BINARIES = ("abyss", "abyss-broker", "abyss-delivery-plugin", "abyss-model-route")
+BINARIES = (
+    "abyss",
+    "abyss-broker",
+    "abyss-delivery-plugin",
+    "abyss-connector-plugin",
+    "abyss-model-route",
+)
 
 
 class ReleaseInstallerTests(unittest.TestCase):
@@ -174,6 +180,34 @@ shutil.copyfile(Path(os.environ['TEST_RELEASE']) / args[-1].rsplit('/', 1)[1],
                 for url in self.download_log.read_text().splitlines()
             )
         )
+
+    def test_explicit_legacy_version_without_connector(self) -> None:
+        import hashlib
+        import tarfile
+
+        archive = self.release / f"abyss-cli-v2.0.0-{LINUX}.tar.gz"
+        legacy = self.root / "legacy"
+        legacy.mkdir()
+        (legacy / "VERSION").write_text("2.0.0\n")
+        (legacy / "LICENSE").write_text("test fixture")
+        (legacy / "abyss-broker@.service").write_text(
+            "ExecStart=/usr/local/bin/abyss-broker"
+        )
+        for name in BINARIES:
+            if name != "abyss-connector-plugin":
+                (legacy / name).write_text(
+                    (self.binaries / name).read_text().replace(self.version, "2.0.0")
+                )
+        with tarfile.open(archive, "w:gz") as bundle:
+            for entry in legacy.iterdir():
+                bundle.add(entry, arcname=entry.name)
+        (self.release / "SHA256SUMS").write_text(
+            f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
+        )
+        result = self.run_installer("--version", "2.0.0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.stage / "usr/local/bin/abyss-broker").is_file())
+        self.assertFalse((self.stage / "usr/local/bin/abyss-connector-plugin").exists())
 
     def test_macos_picks_native_archive_without_service(self) -> None:
         result = self.run_installer(TEST_OS="Darwin", TEST_ARCH="arm64")

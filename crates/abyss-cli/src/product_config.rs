@@ -15,6 +15,7 @@ pub struct CliProductConfig {
     control_plane_url: Option<String>,
     dashboard_url: Option<String>,
     requires_terminal_login: bool,
+    pub(crate) connector_runtime_directory: Option<std::path::PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +59,7 @@ struct ControlPlaneSettings {
 
 #[derive(Deserialize)]
 struct DashboardSettings {
+    connector_runtime_directory: Option<std::path::PathBuf>,
     #[serde(default)]
     url: Option<String>,
 }
@@ -140,6 +142,10 @@ impl CliProductConfig {
                     .to_owned(),
             ));
         }
+        let connector_runtime_directory = file
+            .product
+            .dashboard
+            .and_then(|dashboard| dashboard.connector_runtime_directory);
         drop((
             file.delivery_worker,
             file.product.sso,
@@ -152,6 +158,7 @@ impl CliProductConfig {
             control_plane_url,
             dashboard_url,
             requires_terminal_login,
+            connector_runtime_directory,
         })
     }
 

@@ -114,7 +114,35 @@ impl BrokerEndpoint {
     /// Reads the current broker endpoint, returning `None` when no identity exists.
     pub fn discover(paths: &CliPaths) -> Result<Option<Self>, CliError> {
         let path = paths.broker_startup_info_file();
-        let contents = match fs::read(&path) {
+        Self::read_at(&path, &paths.broker_token_file())
+    }
+
+    /// The terminal dashboard may be pointed at a native Host's runtime directory.
+    /// Only the selected directory's known token path can supply credentials.
+    pub(crate) fn discover_for_dashboard(paths: &CliPaths) -> Result<Option<Self>, CliError> {
+        if let Some(directory) = std::env::var_os("ABYSS_CONNECTOR_RUNTIME_DIR") {
+            let directory = PathBuf::from(directory);
+            return Self::read_at(
+                &directory.join("startup-info.json"),
+                &directory.join("broker.token"),
+            );
+        }
+        let config = paths.product_config_file();
+        if config.try_exists()?
+            && let Some(directory) =
+                crate::product_config::CliProductConfig::load(&config)?.connector_runtime_directory
+            && let Some(endpoint) = Self::read_at(
+                &directory.join("startup-info.json"),
+                &directory.join("broker.token"),
+            )?
+        {
+            return Ok(Some(endpoint));
+        }
+        Self::discover(paths)
+    }
+
+    fn read_at(path: &Path, token_file: &Path) -> Result<Option<Self>, CliError> {
+        let contents = match fs::read(path) {
             Ok(contents) => contents,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(source) => {
@@ -131,7 +159,7 @@ impl BrokerEndpoint {
                 path.display()
             ))
         })?;
-        Self::validate(identity, paths).map(Some)
+        Self::validate(identity, token_file).map(Some)
     }
 
     /// Returns the concrete loopback REST address selected by the operating system.
@@ -230,14 +258,14 @@ impl BrokerEndpoint {
         Ok(())
     }
 
-    fn validate(identity: StartupInfoFile, paths: &CliPaths) -> Result<Self, CliError> {
+    fn validate(identity: StartupInfoFile, token_file: &Path) -> Result<Self, CliError> {
         if !identity.api_addr.ip().is_loopback() || identity.api_addr.port() == 0 {
             return Err(CliError::InvalidConfiguration(format!(
                 "broker startup identity contains invalid API address {}",
                 identity.api_addr
             )));
         }
-        if identity.auth_token_file != paths.broker_token_file() {
+        if identity.auth_token_file != token_file {
             return Err(CliError::InvalidConfiguration(format!(
                 "broker startup identity contains unexpected token path {}",
                 identity.auth_token_file.display()

@@ -12,6 +12,7 @@ default = ["local"]
 local = ["dep:hex", "dep:rand"]
 
 [dependencies]
+abyss-connector-plugin = { path = "../abyss-connector-plugin" }
 abyss-broker-config.workspace = true
 abyss-sdk.workspace = true
 crossterm = "0.29"
