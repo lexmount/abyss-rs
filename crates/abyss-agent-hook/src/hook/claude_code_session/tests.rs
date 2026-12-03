@@ -3,7 +3,9 @@
 use std::{convert::Infallible, future, net::SocketAddr, sync::Mutex, time::Duration};
 
 use abyss_mitm::{CapturedBody, HttpExchange, MitmHook, OriginalDestination, TransparentProtocol};
-use abyss_plugin_protocol::event::{AgentEvent, AgentEventSide, ContentCompleteness, EntryRole};
+use abyss_plugin_protocol::event::{
+    AgentEvent, AgentEventSide, ContentCompleteness, EntryRole, EventPurpose,
+};
 use http::header::CONTENT_TYPE;
 use serde_json::{Value, json};
 
@@ -139,12 +141,13 @@ async fn emits_interleaved_calls_at_message_stop_and_replays_response_ids() {
         && event.agent.name == "claude-desktop"
         && event.llm.model == "claude-test"));
     assert_eq!(events[0].side, AgentEventSide::Request);
-    let request = events[0].conversation.as_ref().unwrap();
+    assert!(events[0].conversation.as_ref().unwrap().entries.is_empty());
+    assert_eq!(events[1].response_id.as_deref(), Some("msg_right"));
+    // The input precedes both calls, so it goes to the one that started first.
+    let request = events[2].conversation.as_ref().unwrap();
     assert_eq!(request.completeness, ContentCompleteness::Complete);
     assert_eq!(request.entries[0].role, EntryRole::ToolResult);
     assert_eq!(request.entries[0].call_id.as_deref(), Some("tool_1"));
-    assert_eq!(events[1].response_id.as_deref(), Some("msg_right"));
-    assert!(events[2].conversation.as_ref().unwrap().entries.is_empty());
     assert_eq!(events[2].token_usage.input_tokens, 7);
     assert_eq!(events[2].token_usage.cache_read_tokens, 10);
     assert_eq!(events[2].token_usage.cache_write_tokens, 11);
@@ -263,7 +266,7 @@ async fn continues_each_agent_after_its_last_finished_call_within_named_turns() 
         start_by("msg_a", &json!({"user_message_uuid":"turn_1"})),
         stop("msg_a"),
         start("msg_b"),
-        start_by("msg_sub", &json!({"parent_tool_use_id":"toolu_task"})),
+        start_by("msg_sub", &json!({"agent_id":"agent_task"})),
         start("msg_overlap"),
         stop("msg_sub"),
         stop("msg_overlap"),
@@ -310,4 +313,295 @@ async fn continues_each_agent_after_its_last_finished_call_within_named_turns() 
         )
     });
     assert_eq!(requests, expected);
+}
+
+fn subagent_block(id: &str, block: &Value) -> String {
+    sse(
+        &json!({"type":"assistant","agent_id":"agent_1","parent_tool_use_id":"toolu_task",
+        "message":{"id":id,"model":"claude-sub","role":"assistant","content":[block],
+            "usage":{"input_tokens":3_i32,"output_tokens":1_i32}}}),
+    )
+}
+
+fn subagent_input(content: &Value) -> String {
+    sse(
+        &json!({"type":"user","agent_id":"agent_1","parent_tool_use_id":"toolu_task",
+        "message":{"role":"user","content":content}}),
+    )
+}
+
+fn tool_result(id: &str) -> Value {
+    json!([{"type":"tool_result","tool_use_id":id,"content":"done"}])
+}
+
+/// One call as `[id, previous, subagent, turn, model]` and its entries as
+/// `role call_id text`.
+#[derive(Debug, PartialEq)]
+struct Call(Vec<String>, Vec<String>, Vec<String>);
+
+impl Call {
+    fn new(ids: [&str; 5], request: &[&str], response: &[&str]) -> Self {
+        let strings = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
+        Self(strings(&ids), strings(request), strings(response))
+    }
+
+    fn of(pair: &[AgentEvent]) -> Self {
+        let entries = |event: &AgentEvent| {
+            event
+                .conversation
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .map(|entry| {
+                    let call_id = entry.call_id.as_deref().unwrap_or("-");
+                    format!("{:?} {call_id} {}", entry.role, entry.text)
+                })
+                .collect()
+        };
+        let event = &pair[0];
+        let ids = [
+            event.response_id.as_deref(),
+            event.previous_response_id.as_deref(),
+            event.subagent_id.as_deref(),
+            event.turn_id.as_deref(),
+            Some(event.llm.model.as_str()),
+        ];
+        Self(
+            ids.iter().map(|id| id.unwrap_or("-").to_owned()).collect(),
+            entries(event),
+            entries(&pair[1]),
+        )
+    }
+}
+
+#[tokio::test]
+async fn assembles_subagent_calls_from_their_blocks_and_keeps_their_inputs_apart() {
+    let (hook, sink, flow) = fixture();
+    let mut observer = hook
+        .observe_http_response(&flow, &request(PATH), &response())
+        .unwrap();
+    let tool_use = |id: &str| json!({"type":"tool_use","id":id,"name":"Bash","input":{}});
+    let wire = [
+        text("main asks"),
+        start_by("msg_main", &json!({"user_message_uuid":"turn_1"})),
+        subagent_input(&json!("task")),
+        stop("msg_main"),
+        subagent_block("msg_s1", &tool_use("tool_a")),
+        // A tool may finish before its call's next block arrives.
+        subagent_input(&tool_result("tool_a")),
+        subagent_block("msg_s1", &tool_use("tool_b")),
+        subagent_input(&tool_result("tool_b")),
+        subagent_block("msg_s2", &json!({"type":"text","text":"report"})),
+        sse(
+            &json!({"type":"system","subtype":"task_updated","task_id":"agent_1",
+            "patch":{"end_time":1_i32,"status":"completed"}}),
+        ),
+        sse(&json!({"type":"user","message":{"role":"user","content":tool_result("toolu_task")}})),
+        start("msg_main_2"),
+        stop("msg_main_2"),
+    ]
+    .concat();
+    observer
+        .on_http_response_chunk(SystemTime::UNIX_EPOCH, wire.as_bytes())
+        .await
+        .unwrap();
+    let (calls, parents): (Vec<_>, Vec<_>) = {
+        let events = sink.0.lock().unwrap();
+        (
+            events.chunks(2).map(Call::of).collect(),
+            events
+                .iter()
+                .filter_map(|event| event.parent_subagent_id.clone())
+                .collect(),
+        )
+    };
+    let main = ["-", "-", "turn_1", "claude-test"];
+    let sub = |id, previous| [id, previous, "agent_1", "turn_1", "claude-sub"];
+    assert_eq!(
+        calls,
+        [
+            Call::new(
+                ["msg_main", main[0], main[1], main[2], main[3]],
+                &["User - main asks"],
+                &[]
+            ),
+            Call::new(
+                sub("msg_s1", "-"),
+                &["User - task"],
+                &["ToolCall tool_a {}", "ToolCall tool_b {}"]
+            ),
+            Call::new(
+                sub("msg_s2", "msg_s1"),
+                &["ToolResult tool_a done", "ToolResult tool_b done"],
+                &["Assistant - report"]
+            ),
+            Call::new(
+                ["msg_main_2", "msg_main", main[1], main[2], main[3]],
+                &["ToolResult toolu_task done"],
+                &[]
+            ),
+        ]
+    );
+    assert!(parents.is_empty());
+}
+
+#[tokio::test]
+async fn records_a_prompt_suggestion_as_a_partial_call_named_by_its_uuid() {
+    let (hook, sink, flow) = fixture();
+    let suggestion = sse(
+        &json!({"type":"prompt_suggestion","suggestion":"try twenty",
+        "uuid":"suggestion_1","session_id":"worker_session"}),
+    );
+    for _ in 0..2_u8 {
+        let mut observer = hook
+            .observe_http_response(&flow, &request(PATH), &response())
+            .unwrap();
+        observer
+            .on_http_response_chunk(SystemTime::UNIX_EPOCH, suggestion.as_bytes())
+            .await
+            .unwrap();
+    }
+    let events = std::mem::take(&mut *sink.0.lock().unwrap());
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].event_id, events[1].event_id);
+    let event = &events[0];
+    assert_eq!(event.side, AgentEventSide::Response);
+    assert_eq!(event.response_id.as_deref(), Some("suggestion_1"));
+    assert_eq!(event.llm.model, "unknown");
+    assert_eq!(event.token_usage.total_tokens, 0);
+    let entries = &event.conversation.as_ref().unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].role, EntryRole::Assistant);
+    assert_eq!(entries[0].text, "try twenty");
+}
+
+/// One event as `(response_id, side, purpose, model, "role text" entries)`.
+type Row = (
+    String,
+    AgentEventSide,
+    Option<EventPurpose>,
+    String,
+    Vec<String>,
+);
+
+fn row(
+    id: &str,
+    side: AgentEventSide,
+    purpose: Option<EventPurpose>,
+    model: &str,
+    entries: &[&str],
+) -> Row {
+    (
+        id.to_owned(),
+        side,
+        purpose,
+        model.to_owned(),
+        entries.iter().map(|entry| (*entry).to_owned()).collect(),
+    )
+}
+
+#[tokio::test]
+async fn records_other_partially_shown_calls_with_what_the_stream_shows() {
+    let (hook, sink, flow) = fixture();
+    let mut observer = hook
+        .observe_http_response(&flow, &request(PATH), &response())
+        .unwrap();
+    let wire = [
+        start_by("msg_before", &json!({"user_message_uuid":"turn_1"})),
+        stop("msg_before"),
+        sse(&json!({"type":"system","subtype":"post_turn_summary","uuid":"summary_1",
+            "session_id":"worker","summarizes_uuid":"turn_1","status_category":"review_ready",
+            "status_detail":"done","needs_action":""})),
+        sse(&json!({"type":"system","subtype":"task_summary","uuid":"task_summary_1",
+            "session_id":"worker","detail":"searching the web"})),
+        sse(&json!({"type":"system","subtype":"task_summary","uuid":"task_summary_2",
+            "session_id":"worker","detail":null})),
+        text("/compact"),
+        sse(&json!({"type":"system","subtype":"compact_boundary","uuid":"boundary_1",
+            "compact_metadata":{"trigger":"manual","preserved_segment":{"anchor_uuid":"compacted"}}})),
+        sse(&json!({"type":"user","uuid":"compacted","isSynthetic":true,
+            "message":{"role":"user","content":"summary of the work"}})),
+        sse(&json!({"type":"control_request","request_id":"side_1",
+            "request":{"subtype":"side_question","question":"is it safe?"}})),
+        sse(&json!({"type":"control_response",
+            "response":{"request_id":"side_1","response":{"response":"yes","synthetic":false}}})),
+        start("msg_after"),
+        stop("msg_after"),
+    ]
+    .concat();
+    observer
+        .on_http_response_chunk(SystemTime::UNIX_EPOCH, wire.as_bytes())
+        .await
+        .unwrap();
+    let events = std::mem::take(&mut *sink.0.lock().unwrap());
+    let summary: Vec<Row> = events
+        .iter()
+        .map(|event| {
+            let entries = event.conversation.as_ref().unwrap().entries.iter();
+            (
+                event.response_id.clone().unwrap(),
+                event.side,
+                event.purpose,
+                event.llm.model.clone(),
+                entries
+                    .map(|entry| format!("{:?} {}", entry.role, entry.text))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    // The compaction summary is also the main agent's next input.
+    let (request, response) = (AgentEventSide::Request, AgentEventSide::Response);
+    let unknown = "unknown";
+    assert_eq!(
+        summary,
+        [
+            row("msg_before", request, None, "claude-test", &[]),
+            row("msg_before", response, None, "claude-test", &[]),
+            row(
+                "summary_1",
+                response,
+                None,
+                unknown,
+                &[
+                    r#"Assistant {"status_category":"review_ready","status_detail":"done","needs_action":""}"#
+                ]
+            ),
+            row(
+                "task_summary_1",
+                response,
+                None,
+                unknown,
+                &["Assistant searching the web"]
+            ),
+            row(
+                "boundary_1",
+                response,
+                Some(EventPurpose::Compaction),
+                unknown,
+                &["Assistant summary of the work"]
+            ),
+            row("side_1", request, None, unknown, &["User is it safe?"]),
+            row("side_1", response, None, unknown, &["Assistant yes"]),
+            row(
+                "msg_after",
+                request,
+                None,
+                "claude-test",
+                &["User /compact", "User summary of the work"]
+            ),
+            row("msg_after", response, None, "claude-test", &[]),
+        ]
+    );
+    let after = events
+        .iter()
+        .find(|event| event.response_id.as_deref() == Some("msg_after"))
+        .unwrap();
+    assert_eq!(after.previous_response_id.as_deref(), Some("msg_before"));
+    let partial = events.iter().filter(|event| event.llm.model == unknown);
+    assert!(
+        partial
+            .clone()
+            .all(|event| event.token_usage.total_tokens == 0)
+    );
 }

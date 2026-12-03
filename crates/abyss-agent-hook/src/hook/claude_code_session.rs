@@ -85,9 +85,12 @@ impl<S: AgentEventSink> HttpResponseObserver for ClaudeCodeObserver<S> {
                 if let Some(call) = self.session.push(&data, at) {
                     self.passthrough
                         .set_times(call.request_at, call.response_at);
-                    // The stream names each call's turn; the headers name none.
+                    // The stream names each call's turn, subagent and purpose;
+                    // the headers name none of them.
                     let declaration = AgentDeclaration {
                         turn_id: call.turn_id.clone(),
+                        subagent_id: call.subagent_id.clone(),
+                        purpose: call.purpose,
                         ..self.declaration.clone()
                     };
                     let events = normalize_exchange(
