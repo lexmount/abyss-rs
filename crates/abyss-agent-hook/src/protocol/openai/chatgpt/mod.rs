@@ -1,11 +1,11 @@
-//! Desktop `ChatGPT` conversation HTTP operations and their shared parser stages.
+//! First-party `ChatGPT` conversation operations and their shared parser stages.
 
 mod message;
 mod response;
 
 use abyss_mitm::{FlowContext, HttpExchange};
 use abyss_plugin_protocol::event::EntryRole;
-use http::{Method, Request};
+use http::Request;
 use serde_json::Value;
 
 use super::shared::{exchange::ParsedOpenAiExchange, http::OpenAiHttpExchange};
@@ -17,25 +17,12 @@ use crate::protocol::{
         response::{ResponseContent, ResponseInput},
     },
     parser::{ProtocolParser, parse_http_exchange},
-    shared::{
-        http::{flow_server_name, request_host},
-        json::string_field,
-    },
+    shared::json::string_field,
 };
 
 pub fn matches_request<B>(flow: &FlowContext, request: &Request<B>) -> bool {
-    let path = request.uri().path();
-    request.method() == Method::POST
-        && matches!(
-            path.trim_end_matches('/'),
-            "/backend-api/f/conversation" | "/backend-api/conversation"
-        )
-        && matches!(
-            request_host(request.headers(), request.uri())
-                .or_else(|| flow_server_name(flow))
-                .as_deref(),
-            Some("chatgpt.com" | "chat.openai.com")
-        )
+    crate::chatgpt::conversation_host(flow, request.method(), request.uri(), request.headers())
+        .is_some()
 }
 
 pub struct ChatGptParser;

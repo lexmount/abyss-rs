@@ -70,8 +70,9 @@ impl HarnessRegistry {
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
         let request = HarnessRequest::new(flow, request);
-        let detectors: [&dyn HarnessDetector; 9] = [
+        let detectors: [&dyn HarnessDetector; 10] = [
             &chatgpt::ChatGptDetector,
+            &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
             &claude_desktop::ClaudeDesktopDetector,
             &claude_code::ClaudeCodeDetector,
@@ -100,10 +101,17 @@ impl HarnessRegistry {
                 !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
             });
         }
-        detections.retain(enabled);
+        detections.retain(|detection| {
+            enabled(detection)
+                && config
+                    .harnesses
+                    .get(&detection.harness_id)
+                    .is_none_or(|entry| entry.matchers.is_empty())
+        });
 
         for (harness_id, harness) in &config.harnesses {
-            if harness_id.is_reserved() || (apply_audit_policy && !harness.enabled.unwrap_or(true))
+            if harness.matchers.is_empty()
+                || (apply_audit_policy && !harness.enabled.unwrap_or(true))
             {
                 continue;
             }
