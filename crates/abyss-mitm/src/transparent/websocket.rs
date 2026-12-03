@@ -46,7 +46,6 @@ struct DecodedWebSocketStream<S> {
 }
 
 struct ForwardedWebSocketMessage {
-    observed: Option<Arc<WebSocketMessage>>,
     direction: WebSocketDirection,
     message: Message,
     payload_bytes: u64,
@@ -55,35 +54,6 @@ struct ForwardedWebSocketMessage {
 }
 
 impl ForwardedWebSocketMessage {
-    fn observe_provider(
-        &mut self,
-        flow: &FlowContext,
-        upgrade: &WebSocketUpgrade,
-        hooks: &HookDispatcher,
-        sequence: &mut u64,
-    ) -> Result<(), TransparentFlowError> {
-        if (self.message.is_text() || self.message.is_binary()) && self.observed.is_none() {
-            self.observed = self.hook_message(flow, upgrade, sequence)?;
-            if let Some(message) = &self.observed {
-                hooks.submit_websocket_message(Arc::clone(message));
-            }
-        }
-        Ok(())
-    }
-
-    async fn deliver<C: AsyncRead + AsyncWrite + Unpin>(
-        self,
-        client: &mut DecodedWebSocketStream<C>,
-        outcome: &mut WebSocketRelayOutcome,
-    ) -> Result<bool, TransparentFlowError> {
-        client
-            .send(self.message, FlowOperation::WriteAgentWebSocket)
-            .await?;
-        outcome.upstream_to_client_bytes =
-            add_bytes(outcome.upstream_to_client_bytes, self.payload_bytes)?;
-        Ok(!self.is_close)
-    }
-
     fn request_transport(
         &self,
         sequence: &mut u64,
@@ -163,7 +133,6 @@ where
         let payload_bytes = payload_len(&message)?;
         let is_close = message.is_close();
         Ok(Some(ForwardedWebSocketMessage {
-            observed: None,
             captured_body: None,
             direction: self.direction,
             message,
@@ -373,7 +342,7 @@ where
 
     loop {
         tokio::select! {
-            client_message = client_ws.next_client_or_queued(&mut waiting, progress.pending.state()), if progress.provider.queued.is_empty() => {
+            client_message = client_ws.next_client_or_queued(&mut waiting, progress.pending.state()) => {
                 let client_message = client_ws.check_client_message(client_message, control, flow).await?;
                 let Some(input) = client_message else { break; };
                 let PlannedMessage { mut forwarded, turn } = match waiting.prepare(input, progress.pending.state(), &scope, false).await {
@@ -392,12 +361,12 @@ where
                     tokio::pin!(decision);
                     loop {
                         tokio::select! {
-                            incoming = client_ws.next_forwarded_message(FlowOperation::ReadAgentWebSocket), if progress.provider.queued.is_empty() => {
-                                if !waiting.hold_during_decision(incoming, client_ws, Some(&mut *upstream_ws), &scope, progress.pending.state(), &mut progress.outcome).await? {
+                            incoming = client_ws.next_forwarded_message(FlowOperation::ReadAgentWebSocket) => {
+                                if !waiting.hold_during_decision(incoming, client_ws, upstream_ws, &scope, progress.pending.state(), &mut progress.outcome).await? {
                                     return Ok(progress.outcome);
                                 }
                             }
-                            result = &mut decision, if progress.provider.queued.is_empty() => {
+                            result = &mut decision => {
                                 match result {
                                     Ok(result) => break result,
                                     Err(rejection) => {
@@ -406,7 +375,7 @@ where
                                     }
                                 }
                             }
-                            message = progress.provider.next(upstream_ws) => {
+                            message = upstream_ws.next_forwarded_message(FlowOperation::ReadProviderWebSocket) => {
                                 if !forward_provider_message(message?, client_ws, upstream_ws, &scope, hooks, &mut waiting, &mut progress).await? {
                                     return Ok(progress.outcome);
                                 }
@@ -446,7 +415,7 @@ where
                     break;
                 }
             }
-            upstream_message = progress.provider.next(upstream_ws) => {
+            upstream_message = upstream_ws.next_forwarded_message(FlowOperation::ReadProviderWebSocket) => {
                 if !forward_provider_message(upstream_message?, client_ws, upstream_ws, &scope, hooks, &mut waiting, &mut progress).await? {
                     break;
                 }
@@ -455,80 +424,6 @@ where
     }
 
     Ok(progress.outcome)
-}
-
-type ProviderInput = Result<Option<ForwardedWebSocketMessage>, TransparentFlowError>;
-
-/// Messages read past a held response while servicing upstream heartbeats.
-/// Defer data and the stream end in wire order until delivery is decided.
-#[derive(Default)]
-struct ProviderReadAhead {
-    queued: VecDeque<ProviderInput>,
-    bytes: usize,
-    ended: bool,
-}
-
-impl ProviderReadAhead {
-    fn pop(&mut self) -> Option<ProviderInput> {
-        let item = self.queued.pop_front()?;
-        if let Ok(Some(frame)) = &item {
-            self.bytes = self.bytes.saturating_sub(frame.message.len());
-        }
-        Some(item)
-    }
-
-    async fn next<U: AsyncRead + AsyncWrite + Unpin>(
-        &mut self,
-        upstream: &mut DecodedWebSocketStream<U>,
-    ) -> ProviderInput {
-        if let Some(item) = self.pop() {
-            return item;
-        }
-        upstream
-            .next_forwarded_message(FlowOperation::ReadProviderWebSocket)
-            .await
-    }
-
-    async fn hold<C: AsyncRead + AsyncWrite + Unpin, F: super::RequestForwardingControl>(
-        &mut self,
-        item: ProviderInput,
-        client: &mut DecodedWebSocketStream<C>,
-        scope: &WebSocketScope<'_, F>,
-        hooks: &HookDispatcher,
-        sequence: &mut u64,
-        outcome: &mut WebSocketRelayOutcome,
-    ) -> Result<(), TransparentFlowError> {
-        let item = match item {
-            Ok(Some(frame)) if frame.message.is_ping() || frame.message.is_pong() => {
-                frame.deliver(client, outcome).await?;
-                return Ok(());
-            }
-            Ok(Some(mut frame)) => {
-                frame.observe_provider(scope.flow, scope.upgrade, hooks, sequence)?;
-                self.bytes = self.bytes.saturating_add(frame.message.len());
-                if self.bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
-                    || self.queued.len() >= MAX_PENDING_MESSAGES
-                {
-                    let rejection = super::LocalRejection::new(
-                        http::StatusCode::PAYLOAD_TOO_LARGE,
-                        "inspection_body_too_large",
-                        "Queued WebSocket response data exceeds the inspection limit",
-                        scope.flow.flow_id.to_string(),
-                    );
-                    client.reject(&rejection).await?;
-                    return Err(rejection.into());
-                }
-                self.ended = frame.is_close;
-                Ok(Some(frame))
-            }
-            end => {
-                self.ended = true;
-                end
-            }
-        };
-        self.queued.push_back(item);
-        Ok(())
-    }
 }
 
 struct WebSocketScope<'a, F> {
@@ -541,7 +436,6 @@ struct WebSocketScope<'a, F> {
 struct RelayProgress {
     sequence: u64,
     pending: PendingResponse,
-    provider: ProviderReadAhead,
     outcome: WebSocketRelayOutcome,
 }
 
@@ -612,7 +506,7 @@ impl WaitingRequests {
         &mut self,
         incoming: Result<Option<ForwardedWebSocketMessage>, TransparentFlowError>,
         client: &mut DecodedWebSocketStream<C>,
-        upstream: Option<&mut DecodedWebSocketStream<U>>,
+        upstream: &mut DecodedWebSocketStream<U>,
         scope: &WebSocketScope<'_, F>,
         active: TurnState,
         outcome: &mut WebSocketRelayOutcome,
@@ -632,10 +526,11 @@ impl WaitingRequests {
             .await
         {
             Ok(None) => Ok(true),
-            Ok(Some(control)) => match upstream {
-                Some(stream) => stream.send_client_message(control.forwarded, outcome).await,
-                None => Ok(!control.forwarded.is_close),
-            },
+            Ok(Some(control)) => {
+                upstream
+                    .send_client_message(control.forwarded, outcome)
+                    .await
+            }
             Err(rejection) => {
                 client.reject(&rejection).await?;
                 Err(rejection.into())
@@ -747,7 +642,6 @@ where
         sequence,
         outcome,
         pending,
-        provider,
     } = progress;
     let active = pending.state();
     let (flow, upgrade) = (scope.flow, scope.upgrade);
@@ -757,66 +651,68 @@ where
     if pending.streaming_turns > 0 && pending.state().is_boundary(&forwarded) {
         pending.streaming_turns = pending.streaming_turns.saturating_sub(1);
     }
-    forwarded.observe_provider(flow, upgrade, hooks, sequence)?;
-    if let Some(message) = forwarded.observed.take()
-        && let Some(inspector) = &mut pending.inspector
-    {
-        pending.bytes = pending.bytes.saturating_add(forwarded.message.len());
-        if pending.bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
-            || pending.messages.len() >= MAX_PENDING_MESSAGES
-        {
-            let rejection = super::LocalRejection::new(
-                http::StatusCode::PAYLOAD_TOO_LARGE,
-                "inspection_body_too_large",
-                "WebSocket response exceeds inspection limit",
-                flow.flow_id.to_string(),
-            );
-            client.reject(&rejection).await?;
-            return Err(rejection.into());
-        }
-        pending.messages.push(forwarded.message);
-        let release = {
-            let decision = inspector.websocket(&message);
-            tokio::pin!(decision);
-            loop {
-                tokio::select! {
-                    biased;
-                    incoming = client.next_forwarded_message(FlowOperation::ReadAgentWebSocket) => {
-                        if !waiting.hold_during_decision(incoming, client, (!provider.ended).then_some(&mut *upstream), scope, active, outcome).await? {
-                            return Ok(false);
-                        }
-                    }
-                    result = &mut decision => break result,
-                    incoming = upstream.next_forwarded_message(FlowOperation::ReadProviderWebSocket), if !provider.ended => {
-                        provider.hold(incoming, client, scope, hooks, sequence, outcome).await?;
-                    }
-                }
-            }
-        };
-        match release {
-            Ok(false) => return Ok(true),
-            Err(rejection) => {
+    if let Some(message) = forwarded.hook_message(flow, upgrade, sequence)? {
+        hooks.submit_websocket_message(Arc::clone(&message));
+        if let Some(inspector) = &mut pending.inspector {
+            pending.bytes = pending.bytes.saturating_add(forwarded.message.len());
+            if pending.bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
+                || pending.messages.len() >= MAX_PENDING_MESSAGES
+            {
+                let rejection = super::LocalRejection::new(
+                    http::StatusCode::PAYLOAD_TOO_LARGE,
+                    "inspection_body_too_large",
+                    "WebSocket response exceeds inspection limit",
+                    flow.flow_id.to_string(),
+                );
                 client.reject(&rejection).await?;
                 return Err(rejection.into());
             }
-            Ok(true) => {
-                for message in pending.messages.drain(..) {
-                    client
-                        .send(message, FlowOperation::WriteAgentWebSocket)
-                        .await?;
+            pending.messages.push(forwarded.message);
+            let release = {
+                let decision = inspector.websocket(&message);
+                tokio::pin!(decision);
+                loop {
+                    tokio::select! {
+                        biased;
+                        incoming = client.next_forwarded_message(FlowOperation::ReadAgentWebSocket) => {
+                            if !waiting.hold_during_decision(incoming, client, upstream, scope, active, outcome).await? {
+                                return Ok(false);
+                            }
+                        }
+                        result = &mut decision => break result,
+                    }
                 }
-                outcome.upstream_to_client_bytes = add_bytes(
-                    outcome.upstream_to_client_bytes,
-                    u64::try_from(pending.bytes)
-                        .map_err(|_| TransparentFlowError::ByteCountOverflow)?,
-                )?;
-                pending.inspector = None;
-                pending.bytes = 0;
-                return Ok(true);
+            };
+            match release {
+                Ok(false) => return Ok(true),
+                Err(rejection) => {
+                    client.reject(&rejection).await?;
+                    return Err(rejection.into());
+                }
+                Ok(true) => {
+                    for message in pending.messages.drain(..) {
+                        client
+                            .send(message, FlowOperation::WriteAgentWebSocket)
+                            .await?;
+                    }
+                    outcome.upstream_to_client_bytes = add_bytes(
+                        outcome.upstream_to_client_bytes,
+                        u64::try_from(pending.bytes)
+                            .map_err(|_| TransparentFlowError::ByteCountOverflow)?,
+                    )?;
+                    pending.inspector = None;
+                    pending.bytes = 0;
+                    return Ok(true);
+                }
             }
         }
     }
-    forwarded.deliver(client, outcome).await
+    client
+        .send(forwarded.message, FlowOperation::WriteAgentWebSocket)
+        .await?;
+    outcome.upstream_to_client_bytes =
+        add_bytes(outcome.upstream_to_client_bytes, forwarded.payload_bytes)?;
+    Ok(!forwarded.is_close)
 }
 
 fn hook_message_from_websocket(

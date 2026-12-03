@@ -103,8 +103,6 @@ class Origin(socketserver.BaseRequestHandler):
             while True:
                 opcode, payload = websocket_read(self.request)
                 if opcode in (9, 10):
-                    if opcode == 10 and payload == b"beat":
-                        self.server.heartbeat_pong.set()
                     continue
                 if opcode != 1:
                     if closing_trial and opcode == 8:
@@ -159,10 +157,6 @@ class Origin(socketserver.BaseRequestHandler):
                 self.request.sendall(
                     frame({"type": terminal, "response": document(text)})
                 )
-                if envelope.get("input", "").startswith("heartbeat-"):
-                    # Data after the terminal frame must stay behind the held reply.
-                    assert self.server.heartbeat_started.wait(3)
-                    self.request.sendall(frame({"type": "session.updated"}) + b"\x89\x04beat")
         elif head.split(b" ", 2)[1] in (
             b"/download",
             b"/v1/responses-assets/archive",
@@ -254,32 +248,6 @@ def close_while_plugin_decides(broker, origin, endpoint):
     print(
         "PASS client close cancels queued inference while a plugin decides", flush=True
     )
-
-
-def provider_heartbeat(broker, origin):
-    for case in ("case-a", "case-b"):
-        for event in (origin.heartbeat_started, origin.heartbeat_release, origin.heartbeat_pong):
-            event.clear()
-        with broker.connect("plain.invalid:80") as client:
-            open_responses(client)
-            websocket_send(client, json.dumps({"type": "response.create", "input": "heartbeat-" + case}).encode())
-            try:
-                assert websocket_read(client) == (9, b"beat"), "response data preceded the decision"
-                websocket_send(client, b"beat", opcode=10)
-                assert origin.heartbeat_pong.wait(2), "provider heartbeat stalled during decision"
-            finally:
-                origin.heartbeat_release.set()
-            if case == "case-b":
-                opcode, data = websocket_read(client)
-                assert opcode == 8 and REASON.encode() in data
-            else:
-                for kind in ("response.output_text.delta", "response.completed", "session.updated"):
-                    opcode, data = websocket_read(client)
-                    assert opcode == 1 and json.loads(data)["type"] == kind
-                websocket_send(client, b'{"type":"response.create","input":"again"}')
-                assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
-                assert json.loads(websocket_read(client)[1])["type"] == "response.completed"
-    print("PASS provider heartbeat during inspection preserves ordered delivery and connection reuse", flush=True)
 
 
 def compatible_completion(broker):
@@ -401,9 +369,6 @@ def exercise(broker, endpoint, origin):
             if event.conversation
         }
         seen.append((context, entries))
-        if any(text.startswith("heartbeat-") for text in entries.get("request", [])):
-            origin.heartbeat_started.set()
-            assert origin.heartbeat_release.wait(4)
         if "close-during-allow" in entries.get("request", []):
             origin.decision_started.set()
             assert origin.finish_decision.wait(5)
@@ -553,7 +518,6 @@ def exercise(broker, endpoint, origin):
                 ["done-case-a"],
                 ["done-case-b"],
             ]
-            provider_heartbeat(broker, origin)
             close_while_plugin_decides(broker, origin, endpoint)
             # A cancelled agent connection does not retire the plugin's IPC stream.
             assert request(broker, b'{"input":"case-b"}').startswith(b"HTTP/1.1 403")
@@ -565,9 +529,6 @@ def exercise(broker, endpoint, origin):
 
 def main():
     origin, proxy = LocalServer(Origin), LocalServer(NextHop)
-    origin.heartbeat_started = threading.Event()
-    origin.heartbeat_release = threading.Event()
-    origin.heartbeat_pong = threading.Event()
     origin.detail_pending = threading.Event()
     origin.early_close = threading.Event()
     origin.queued_before_disconnect = threading.Event()
