@@ -451,6 +451,10 @@ where
         self.run_session(Some(handler), || ()).await
     }
 
+    #[expect(
+        clippy::integer_division_remainder_used,
+        reason = "tokio::select! uses remainder internally"
+    )]
     async fn run_session<A, G, D, R: FnOnce()>(
         mut self,
         mut events: Option<A>,
@@ -465,23 +469,43 @@ where
         if events.is_some() {
             capabilities.push(PluginCapability::AgentEvents);
         }
-        let mut stream = self.plugin.connect_transport(capabilities).await?;
+        let stream = self.plugin.connect_transport(capabilities).await?;
+        let (mut reader, mut writer) = tokio::io::split(stream);
+        let mut decisions = futures_util::stream::FuturesUnordered::new();
         ready();
         loop {
-            match read_stream_message(stream.as_mut().get_mut()).await? {
+            // Keep one framed read alive while completed callbacks write their replies.
+            let incoming = read_stream_message(&mut reader);
+            tokio::pin!(incoming);
+            let message = loop {
+                tokio::select! {
+                    result = &mut incoming => break result?,
+                    Some(reply) = decisions.next(), if !decisions.is_empty() => {
+                        let reply: PluginMessage = reply?;
+                        codec::write_json(&mut writer, &reply).await?;
+                    }
+                }
+            };
+            match message {
                 message @ (BrokerMessage::InspectRequest { .. }
                 | BrokerMessage::InspectAgentResponse { .. }) => {
                     let (request_id, context) = (self.context)(message).ok_or_else(|| {
                         BrokerPluginError::Frame("unexpected inspection capability".to_owned())
                     })?;
-                    let decision = (self.handler)(context)
-                        .await
-                        .map_err(|error| BrokerPluginError::Handler(error.to_string()))?;
-                    codec::write_json(
-                        stream.as_mut().get_mut(),
-                        &PluginMessage::InspectResponse(decision.into().into_response(request_id)),
-                    )
-                    .await?;
+                    let handler = (self.handler)(context);
+                    let reply = async move {
+                        let decision = handler
+                            .await
+                            .map_err(|error| BrokerPluginError::Handler(error.to_string()))?;
+                        Ok::<_, BrokerPluginError>(PluginMessage::InspectResponse(
+                            decision.into().into_response(request_id),
+                        ))
+                    };
+                    if self.capability == PluginCapability::AgentResponse {
+                        decisions.push(reply);
+                    } else {
+                        codec::write_json(&mut writer, &reply.await?).await?;
+                    }
                 }
                 BrokerMessage::AgentEvent { event } => {
                     if let Some(handler) = events.as_mut() {
@@ -603,6 +627,8 @@ mod tests {
         let endpoint =
             std::env::temp_dir().join(format!("abyss-sdk-response-{}.sock", std::process::id()));
         let listener = tokio::net::UnixListener::bind(&endpoint).unwrap();
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        let unblock = gate.clone();
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let hello: serde_json::Value =
@@ -611,8 +637,19 @@ mod tests {
             write_json(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()))
                 .await
                 .unwrap();
-            let context: BrokerMessage = serde_json::from_str(include_str!("../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-agent-response.json")).unwrap();
+            let mut context: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-agent-response.json")).unwrap();
+            context["context"]["stream_id"] = "a".into();
             write_json(&mut stream, &context).await.unwrap();
+            context["context"]["stream_id"] = "b".into();
+            context["context"]["request_id"] = "second".into();
+            write_json(&mut stream, &context).await.unwrap();
+            let reply: serde_json::Value =
+                serde_json::from_slice(&read_payload(&mut stream).await.unwrap().unwrap()).unwrap();
+            assert_eq!(
+                reply,
+                serde_json::json!({"type":"inspect_response","request_id":"second","decision":{"action":"allow"}})
+            );
+            unblock.notify_one();
             let reply: serde_json::Value =
                 serde_json::from_slice(&read_payload(&mut stream).await.unwrap().unwrap()).unwrap();
             assert_eq!(
@@ -631,12 +668,28 @@ mod tests {
         });
         BrokerPlugin::new("response-sdk")
             .with_endpoint(endpoint.to_string_lossy())
-            .on_agent_response(|context| async move {
-                assert_eq!(context.harness, "codex");
-                assert_eq!(context.events.len(), 2);
-                Ok::<_, std::convert::Infallible>(super::ResponseDecision::Block {
-                    reason: "fixture response".to_owned(),
-                })
+            .on_agent_response(move |context| {
+                let gate = gate.clone();
+                async move {
+                    assert_eq!(context.harness, "codex");
+                    assert_eq!(context.events.len(), 2);
+                    let decision = match context.stream_id.as_deref().unwrap() {
+                        "a" => {
+                            tokio::time::timeout(
+                                std::time::Duration::from_secs(5),
+                                gate.notified(),
+                            )
+                            .await
+                            .expect("other response must be decided independently");
+                            super::ResponseDecision::Block {
+                                reason: "fixture response".to_owned(),
+                            }
+                        }
+                        "b" => super::ResponseDecision::Allow,
+                        stream => panic!("unexpected stream {stream}"),
+                    };
+                    Ok::<_, std::convert::Infallible>(decision)
+                }
             })
             .run()
             .await

@@ -134,3 +134,5 @@ await new BrokerPlugin({
   },
 }).run();
 ```
+
+Async response handlers can run concurrently. The optional `stream_id` identifies a named WebSocket conversation.

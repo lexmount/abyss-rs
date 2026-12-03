@@ -48,22 +48,37 @@ pub enum ResponseTransport<'a> {
     /// Capture it only if an interested subscriber needs the request JSON.
     HttpPrefix(&'a (dyn Fn() -> super::CapturedBody + Sync)),
     /// A turn on an upgraded connection.
-    WebSocket,
+    WebSocket {
+        /// Provider stream selected by the create, if named.
+        stream_id: Option<&'a str>,
+        /// Request inspection annotations for this create, if any.
+        body: Option<&'a super::CapturedBody>,
+    },
 }
 
-/// Classifies the start or end of a logical model response by frame direction.
-pub type WebSocketBoundary = fn(super::WebSocketDirection, &[u8]) -> bool;
+/// Identifies the protocol stream and whether this frame starts or ends its current call.
+#[derive(Default)]
+pub struct WebSocketRoute {
+    /// Omitted on the default Responses stream.
+    pub stream_id: Option<String>,
+    /// A client create or a terminal provider frame, according to direction.
+    pub boundary: bool,
+}
+
+/// Reads routing metadata without interpreting model output.
+pub type WebSocketClassifier = fn(super::WebSocketDirection, &[u8]) -> WebSocketRoute;
 
 /// A selected plugin pipeline, retained for one HTTP exchange or WebSocket turn.
 pub trait ResponseInspection: Send {
     /// Inspect a complete, content-decoded exchange before committing downstream headers.
     fn http<'a>(&'a mut self, exchange: &'a super::HttpExchange) -> InspectionFuture<'a, ()>;
 
-    /// Consume one complete message. The completed turn releases all held provider messages.
+    /// Parse one frame. A terminal frame runs the response plugins before delivery.
     fn websocket<'a>(
         &'a mut self,
         message: &'a super::WebSocketMessage,
-    ) -> InspectionFuture<'a, bool>;
+        terminal: bool,
+    ) -> InspectionFuture<'a, ()>;
 }
 
 /// Async decision on the optional response path.
@@ -84,7 +99,7 @@ pub trait RequestForwardingControl: Send + Sync {
         &self,
         _flow: &FlowContext,
         _head: &Request<()>,
-    ) -> Option<WebSocketBoundary> {
+    ) -> Option<WebSocketClassifier> {
         None
     }
 

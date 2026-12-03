@@ -25,6 +25,9 @@ pub enum PluginCapability {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentResponseContext {
+    /// Named Responses WebSocket stream. HTTP and the default stream omit this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_id: Option<String>,
     /// Correlation identity for the decision.
     pub request_id: String,
     /// Earlier request callback for this exchange, when one ran.

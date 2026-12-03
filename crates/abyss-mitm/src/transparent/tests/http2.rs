@@ -454,7 +454,8 @@ impl crate::ResponseInspection for InspectOutput {
     fn websocket<'a>(
         &'a mut self,
         _: &'a crate::WebSocketMessage,
-    ) -> crate::InspectionFuture<'a, bool> {
+        _: bool,
+    ) -> crate::InspectionFuture<'a, ()> {
         unreachable!("HTTP/2 does not upgrade to WebSocket")
     }
 }

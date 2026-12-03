@@ -495,7 +495,10 @@ identity are selected together. Each inspected WebSocket create receives its
 own callback. Auxiliary traffic such as ordinary downloads stays on the
 normal streaming path. The optional
 `related_request_id` links a preceding request inspection. Reply using the
-response callback's own `request_id` in an `inspect_response` frame.
+response callback's own `request_id` in an `inspect_response` frame. A named
+Responses WebSocket conversation includes its provider `stream_id`. Several
+callbacks may be outstanding on one socket, and plugins may reply in any order.
+The broker preserves delivery order within each stream, including the default stream.
 
 Respond with `allow` or `block` and a reason. Response modification is invalid.
 The broker consults the selected connections in registration order and stops

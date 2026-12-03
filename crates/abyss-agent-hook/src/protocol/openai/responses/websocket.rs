@@ -59,8 +59,8 @@ pub struct CompletedTurn {
 /// Collects request and streaming response messages until a terminal response arrives.
 #[derive(Debug, Default)]
 pub struct OpenAiWebSocketAccumulator {
-    /// Unfinished turns keyed by WebSocket flow.
-    pending: Mutex<HashMap<FlowId, PendingTurn>>,
+    /// Unfinished turns keyed by connection and originating create message.
+    pending: Mutex<HashMap<(FlowId, Option<u64>), PendingTurn>>,
 }
 
 #[derive(Debug)]
@@ -90,6 +90,7 @@ impl OpenAiWebSocketAccumulator {
     pub fn push_at(
         &self,
         flow_id: &FlowId,
+        request_sequence: Option<u64>,
         frame: OpenAiWebSocketFrame,
         direction: WebSocketDirection,
         at: SystemTime,
@@ -102,8 +103,9 @@ impl OpenAiWebSocketAccumulator {
         let mut pending = self.pending.lock();
         let now = Instant::now();
         pending.retain(|_, turn| now.duration_since(turn.updated_at) <= PENDING_TURN_TTL);
+        let key = (flow_id.clone(), request_sequence);
         let mut turn = pending
-            .remove(flow_id)
+            .remove(&key)
             .unwrap_or_else(|| PendingTurn::new(now));
         if turn.push_frame(frame, direction, at) {
             return turn.complete(at);
@@ -117,7 +119,7 @@ impl OpenAiWebSocketAccumulator {
         {
             pending.remove(&oldest);
         }
-        pending.insert(flow_id.clone(), turn);
+        pending.insert(key, turn);
         None
     }
 }
@@ -137,7 +139,7 @@ impl OpenAiWebSocketAccumulator {
             }
             _ => WebSocketDirection::ClientToServer,
         };
-        self.push_at(flow_id, frame, direction, SystemTime::now())
+        self.push_at(flow_id, None, frame, direction, SystemTime::now())
             .map(|turn| turn.exchange)
     }
 }

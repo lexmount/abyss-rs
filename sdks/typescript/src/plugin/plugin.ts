@@ -86,17 +86,27 @@ export class PluginConnection implements AsyncIterable<AgentEvent> {
           | { type: "inspect_request"; context: AgentRequestContext }
           | { type: "inspect_agent_response"; context: AgentResponseContext };
         if (frame.type === "agent_event") return decodeAgentEvent(frame.event);
-        let decision;
-        if (frame.type === "inspect_request" && this.#inspect) {
-          decision = await this.#inspect(frame.context);
-        } else if (frame.type === "inspect_agent_response" && this.#response) {
-          decision = await this.#response({
+        if (frame.type === "inspect_agent_response" && this.#response) {
+          const id = frame.context.request_id;
+          const result = this.#response({
             ...frame.context,
             events: frame.context.events.map(decodeAgentEvent),
           });
-        } else {
+          void Promise.resolve(result)
+            .then((decision) =>
+              writeJsonFrame(this.#socket, {
+                type: "inspect_response",
+                request_id: id,
+                decision,
+              }),
+            )
+            .catch((error: Error) => this.#socket.destroy(error));
+          continue;
+        }
+        if (frame.type !== "inspect_request" || !this.#inspect) {
           throw new BrokerPluginError("unexpected broker session message");
         }
+        const decision = await this.#inspect(frame.context);
         await writeJsonFrame(this.#socket, {
           type: "inspect_response",
           request_id: frame.context.request_id,

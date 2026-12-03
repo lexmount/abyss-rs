@@ -404,6 +404,7 @@
             "request_id": {
               "type": "string"
             },
+            "stream_id": { "type": "string" },
             "related_request_id": {
               "type": [
                 "string",

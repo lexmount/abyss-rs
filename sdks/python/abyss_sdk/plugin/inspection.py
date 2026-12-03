@@ -207,6 +207,7 @@ class AgentResponseContext:
     path: str
     status: int
     events: tuple[AgentEvent, ...]
+    stream_id: Optional[str] = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AgentResponseContext":

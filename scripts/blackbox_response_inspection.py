@@ -98,53 +98,57 @@ class Origin(socketserver.BaseRequestHandler):
                 + accept
                 + b"\r\n\r\n"
             )
-            closing_trial = False
-            waiting_for_detail = False
             while True:
                 opcode, payload = websocket_read(self.request)
                 if opcode in (9, 10):
                     continue
                 if opcode != 1:
-                    if closing_trial and opcode == 8:
-                        self.server.early_close.set()
                     return
-                assert not closing_trial, (
-                    "the queued request reached upstream before close"
-                )
                 envelope = json.loads(payload)
-                if envelope.get("input") == "wait-for-registration":
-                    self.request.sendall(
-                        frame({"type": "response.output_text.delta", "delta": ALLOWED})
-                    )
-                    # The proxy forwards this ping only after it has read the second create.
-                    assert websocket_read(self.request)[0] == 9
-                    self.server.queued_before_disconnect.set()
-                    assert self.server.resume_after_disconnect.wait(10)
-                    self.request.sendall(
-                        frame(
-                            {
-                                "type": "response.completed",
-                                "response": document(ALLOWED),
-                            }
+                if envelope.get("input") == "fifo-a":
+                    opcode, raw = websocket_read(self.request)
+                    assert opcode == 1 and json.loads(raw)["input"] == "fifo-b"
+                    for lane in ("a", "b"):
+                        self.request.sendall(
+                            frame(
+                                {
+                                    "type": "response.completed",
+                                    "response": document("fifo-" + lane),
+                                }
+                            )
                         )
-                    )
-                    continue
-                if envelope.get("input") == "wait-for-detail":
-                    waiting_for_detail = True
-                    self.server.detail_pending.set()
-                    continue
-                if waiting_for_detail:
-                    assert envelope["type"] == "trial.detail"
-                    waiting_for_detail = False
-                if envelope.get("input") == "hold-until-close":
-                    closing_trial = True
+                    self.request.sendall(b"\x88\x02\x03\xe8")
+                    return
+                if envelope.get("input") == "parallel-a":
+                    opcode, raw = websocket_read(self.request)
+                    second = json.loads(raw)
+                    assert opcode == 1 and second["input"] == "parallel-b"
+                    for lane, text in (("a", "output-a"), ("b", "output-b")):
+                        self.request.sendall(
+                            frame(
+                                {
+                                    "stream_id": lane,
+                                    "type": "response.output_text.delta",
+                                    "delta": text,
+                                }
+                            )
+                        )
+                    for lane in ("a", "b"):
+                        self.request.sendall(
+                            frame(
+                                {
+                                    "stream_id": lane,
+                                    "type": "response.completed",
+                                    "response": document("output-" + lane),
+                                }
+                            )
+                        )
                     continue
                 if envelope.get("type") == "session.update":
                     self.request.sendall(frame({"type": "session.updated"}))
                     continue
-                if envelope.get("input") in ("one", "close-during-allow"):
+                if envelope.get("input") == "one":
                     assert self.server.release_sse.wait(4)
-                    closing_trial = envelope.get("input") == "close-during-allow"
                 text = DENIED if b"case-b" in payload else ALLOWED
                 self.request.sendall(
                     frame({"type": "response.output_text.delta", "delta": text})
@@ -178,76 +182,14 @@ class Origin(socketserver.BaseRequestHandler):
                 self.request.sendall(
                     b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                     b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-                    + f"{size:x}\r\n".encode() + payload + end
+                    + f"{size:x}\r\n".encode()
+                    + payload
+                    + end
                 )
                 return
             self.request.sendall(
                 response_wire(DENIED if b"case-b" in body else ALLOWED)
             )
-
-
-def queued_plugin_disconnect(broker, endpoint, origin):
-    with broker.connect("plain.invalid:80") as client:
-        open_responses(client)
-        websocket_send(
-            client, b'{"type":"response.create","input":"wait-for-registration"}'
-        )
-        assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
-        plugin = BrokerPlugin(
-            "temporary-inspector",
-            endpoint,
-            on_agent_response=lambda _: ResponseDecision.allow(),
-            agent_events=False,
-        ).connect()
-        try:
-            websocket_send(client, b'{"type":"response.create","input":"second"}')
-            websocket_send(client, b"queued", opcode=9)
-            assert origin.queued_before_disconnect.wait(3)
-        finally:
-            plugin.close_stream()
-        # An independently completed model call proves that the next plan is empty.
-        for _ in range(3):
-            if request(broker, b'{"input":"probe"}') == response_wire(ALLOWED):
-                break
-        else:
-            raise AssertionError("temporary plugin still participates in new calls")
-        origin.resume_after_disconnect.set()
-        opcode, data = websocket_read(client)
-        while opcode == 10:
-            opcode, data = websocket_read(client)
-        assert opcode == 1 and json.loads(data)["type"] == "response.completed"
-        opcode, data = websocket_read(client)
-        assert opcode == 8 and b"inspection_unavailable" in data
-    print("PASS queued create keeps its selected plugin through disconnect", flush=True)
-
-
-def close_while_plugin_decides(broker, origin, endpoint):
-    origin.early_close.clear()
-    observer = Plugin(endpoint, capabilities=["agent_events"])
-    try:
-        with broker.connect("plain.invalid:80") as client:
-            open_responses(client)
-            websocket_send(
-                client, b'{"type":"response.create","input":"close-during-allow"}'
-            )
-            websocket_send(client, b'{"type":"response.create","input":"queued"}')
-            websocket_send(client, b"ready", opcode=9)
-            assert websocket_read(client)[0] == 10
-            origin.release_sse.set()
-            assert origin.decision_started.wait(3)
-            websocket_send(client, b"", opcode=8)
-            assert origin.early_close.wait(3)
-            records = [read_frame(observer.stream)["event"] for _ in range(2)]
-            assert [e["side"] for e in records] == ["request", "response"]
-            assert records[0]["conversation"]["entries"][0]["text"] == "close-during-allow"
-            assert records[1]["conversation"]["entries"][0]["text"] == ALLOWED
-    finally:
-        origin.finish_decision.set()
-        observer.close()
-        origin.release_sse.clear()
-    print(
-        "PASS client close cancels queued inference while a plugin decides", flush=True
-    )
 
 
 def compatible_completion(broker):
@@ -261,27 +203,6 @@ def compatible_completion(broker):
         assert opcode == 8 and REASON.encode() in data and DENIED.encode() not in data
     print(
         "PASS response.done completes both allowed and blocked turns on an open socket",
-        flush=True,
-    )
-
-
-def queued_auxiliary_message(broker, origin):
-    with broker.connect("plain.invalid:80") as client:
-        open_responses(client)
-        websocket_send(client, b'{"type":"response.create","input":"one"}')
-        websocket_send(client, b'{"type":"response.create","input":"wait-for-detail"}')
-        websocket_send(client, b'{"type":"trial.detail"}')
-        # The first origin reply is gated, so the pong proves both data frames
-        # reached the relay before either create can complete.
-        websocket_send(client, b"ready", opcode=9)
-        assert websocket_read(client)[0] == 10
-        origin.release_sse.set()
-        for _ in range(2):
-            assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
-            assert json.loads(websocket_read(client)[1])["type"] == "response.completed"
-        origin.release_sse.clear()
-    print(
-        "PASS queued auxiliary data reaches its turn before the response terminates",
         flush=True,
     )
 
@@ -334,32 +255,136 @@ def observe_completed_exchanges(broker, endpoint):
         assert events[1]["conversation"]["entries"][0]["text"] == ALLOWED
     finally:
         plugin.close()
-    print("PASS one audit event per side after both allowed and blocked decisions", flush=True)
+    print(
+        "PASS one audit event per side after both allowed and blocked decisions",
+        flush=True,
+    )
 
 
-def late_request_inspector(broker, endpoint, origin, seen):
-    origin.detail_pending.clear()
-    with broker.connect("plain.invalid:80") as client:
-        open_responses(client)
-        websocket_send(client, b'{"type":"response.create","input":"wait-for-detail"}')
-        assert origin.detail_pending.wait(3)
-        plugin = Plugin(endpoint, handler=lambda _: True)
+def parallel_responses(broker, endpoint):
+    first_waiting, release = threading.Event(), threading.Event()
+    observer = Plugin(endpoint, capabilities=["agent_events"])
+
+    def inspect(ctx):
+        lane = ctx.stream_id
+        entries = {
+            e.side: [v.text for v in e.conversation.entries]
+            for e in ctx.events
+            if e.conversation
+        }
+        assert entries == {
+            "request": ["parallel-" + lane],
+            "response": ["output-" + lane],
+        }, entries
+        if lane == "a":
+            first_waiting.set()
+            assert release.wait(4)
+            return ResponseDecision.block(REASON)
+        assert first_waiting.wait(3)
+        return ResponseDecision.allow()
+
+    inspector = BrokerPlugin(
+        "parallel-trial", endpoint, on_agent_response=inspect, agent_events=False
+    ).connect()
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        reader = pool.submit(next, inspector, None)
         try:
-            websocket_send(client, b'{"type":"trial.detail"}')
-            assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
-            assert json.loads(websocket_read(client)[1])["type"] == "response.completed"
-            assert len(plugin.contexts) == 1
-            context, entries = seen[-1]
-            assert entries["request"] == ["wait-for-detail"]
-            assert context.related_request_id is None
+            with broker.connect("plain.invalid:80") as client:
+                open_responses(client)
+                for lane in ("a", "b"):
+                    websocket_send(
+                        client,
+                        json.dumps(
+                            {
+                                "type": "response.create",
+                                "stream_id": lane,
+                                "input": "parallel-" + lane,
+                            }
+                        ).encode(),
+                    )
+                for kind in ("response.output_text.delta", "response.completed"):
+                    opcode, payload = websocket_read(client)
+                    msg = json.loads(payload)
+                    assert opcode == 1 and (msg["stream_id"], msg["type"]) == (
+                        "b",
+                        kind,
+                    )
+                # Ordinary observation of both complete turns is independent of the held decision.
+                events = [read_frame(observer.stream)["event"] for _ in range(4)]
+                assert [
+                    (e["side"], e["conversation"]["entries"][0]["text"]) for e in events
+                ] == [
+                    ("request", "parallel-a"),
+                    ("response", "output-a"),
+                    ("request", "parallel-b"),
+                    ("response", "output-b"),
+                ]
+                release.set()
+                opcode, data = websocket_read(client)
+                assert (
+                    opcode == 8 and REASON.encode() in data and b"output-a" not in data
+                )
         finally:
-            plugin.close()
-    print("PASS a later auxiliary request ID does not replace a missing create ID", flush=True)
+            release.set()
+            inspector.close_stream()
+            observer.close()
+            reader.result(timeout=5)
+    print(
+        "PASS independent named streams deliver the allowed response while the other decision waits",
+        flush=True,
+    )
+
+
+def same_stream_order(broker, endpoint):
+    plugin = Plugin(endpoint, capabilities=["agent_response"])
+    try:
+        with broker.connect("plain.invalid:80") as client:
+            open_responses(client)
+            for lane in ("a", "b"):
+                websocket_send(
+                    client,
+                    json.dumps(
+                        {"type": "response.create", "input": "fifo-" + lane}
+                    ).encode(),
+                )
+            turns = {}
+            for _ in range(2):
+                ctx = read_frame(plugin.stream)["context"]
+                turns[ctx["events"][0]["conversation"]["entries"][0]["text"]] = ctx[
+                    "request_id"
+                ]
+            for lane, decision in (
+                ("b", {"action": "block", "reason": REASON}),
+                ("a", {"action": "allow"}),
+            ):
+                write_frame(
+                    plugin.stream,
+                    {
+                        "type": "inspect_response",
+                        "request_id": turns["fifo-" + lane],
+                        "decision": decision,
+                    },
+                )
+            opcode, data = websocket_read(client)
+            assert opcode == 1 and json.loads(data)["response"] == document("fifo-a")
+            opcode, data = websocket_read(client)
+            assert (
+                opcode == 8
+                and int.from_bytes(data[:2], "big") == 1008
+                and REASON.encode() in data
+            )
+    finally:
+        plugin.close()
+    print(
+        "PASS reverse decisions on the default stream preserve delivery order before provider close",
+        flush=True,
+    )
 
 
 def exercise(broker, endpoint, origin):
     observe_completed_exchanges(broker, endpoint)
-    queued_plugin_disconnect(broker, endpoint, origin)
+    parallel_responses(broker, endpoint)
+    same_stream_order(broker, endpoint)
     seen = []
 
     def inspect(context):
@@ -369,9 +394,6 @@ def exercise(broker, endpoint, origin):
             if event.conversation
         }
         seen.append((context, entries))
-        if "close-during-allow" in entries.get("request", []):
-            origin.decision_started.set()
-            assert origin.finish_decision.wait(5)
         return (
             ResponseDecision.block(REASON)
             if DENIED in entries.get("response", [])
@@ -462,24 +484,12 @@ def exercise(broker, endpoint, origin):
                     and DENIED.encode() not in data
                 )
                 origin.release_sse.clear()
-                assert [entries["request"] for _, entries in seen[4:]] == [
-                    ["one"],
+                assert sorted(entries["request"] for _, entries in seen[4:]) == [
                     ["case-b"],
+                    ["one"],
                 ]
             print(
                 "PASS consecutive WebSocket turns have independent callbacks",
-                flush=True,
-            )
-            with broker.connect("plain.invalid:80") as client:
-                open_responses(client)
-                websocket_send(
-                    client, b'{"type":"response.create","input":"hold-until-close"}'
-                )
-                websocket_send(client, b'{"type":"response.create","input":"queued"}')
-                websocket_send(client, b"", opcode=8)
-                assert origin.early_close.wait(3)
-            print(
-                "PASS client close reaches upstream while the next turn is queued",
                 flush=True,
             )
             payload = b'{"model":"fixture","input":"case-a"}'
@@ -507,21 +517,11 @@ def exercise(broker, endpoint, origin):
                 "PASS ordinary download streams immediately and JSON-only model route is inspected",
                 flush=True,
             )
-            queued_auxiliary_message(broker, origin)
-            assert [entries["request"] for _, entries in seen[-2:]] == [
-                ["one"],
-                ["wait-for-detail"],
-            ]
-            late_request_inspector(broker, endpoint, origin, seen)
             compatible_completion(broker)
             assert [entries["request"] for _, entries in seen[-2:]] == [
                 ["done-case-a"],
                 ["done-case-b"],
             ]
-            close_while_plugin_decides(broker, origin, endpoint)
-            # A cancelled agent connection does not retire the plugin's IPC stream.
-            assert request(broker, b'{"input":"case-b"}').startswith(b"HTTP/1.1 403")
-            assert seen[-1][1]["request"] == ["case-b"]
         finally:
             broker.close()
             reader.result(timeout=5)
@@ -529,12 +529,6 @@ def exercise(broker, endpoint, origin):
 
 def main():
     origin, proxy = LocalServer(Origin), LocalServer(NextHop)
-    origin.detail_pending = threading.Event()
-    origin.early_close = threading.Event()
-    origin.queued_before_disconnect = threading.Event()
-    origin.resume_after_disconnect = threading.Event()
-    origin.decision_started = threading.Event()
-    origin.finish_decision = threading.Event()
     tls_origin = LocalServer(Origin)
     proxy.tls_origin = tls_origin
     proxy.origin = origin

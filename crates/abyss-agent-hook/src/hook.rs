@@ -101,9 +101,7 @@ impl AgentResponseParser {
         let route = ProtocolDetector::model_operation(flow, head);
         let prefix;
         let body = match transport {
-            abyss_mitm::ResponseTransport::WebSocket => {
-                return ProtocolDetector::responses_socket(head);
-            }
+            abyss_mitm::ResponseTransport::WebSocket { .. } => return true,
             _ if head.method() != http::Method::POST => {
                 return route.is_some();
             }
@@ -323,21 +321,31 @@ impl ResponseTurn {
         ProtocolDetector::responses_socket(head)
     }
 
-    /// Classify client creates and provider terminal events on a Responses socket.
+    /// Read the provider's stream identifier and the top-level event type.
     #[must_use]
-    pub fn boundary(direction: abyss_mitm::WebSocketDirection, payload: &[u8]) -> bool {
+    pub fn route(
+        direction: abyss_mitm::WebSocketDirection,
+        payload: &[u8],
+    ) -> abyss_mitm::WebSocketRoute {
         #[derive(serde::Deserialize)]
         struct Envelope<'a> {
             #[serde(borrow, rename = "type")]
             kind: std::borrow::Cow<'a, str>,
+            stream_id: Option<String>,
         }
-        serde_json::from_slice::<Envelope<'_>>(payload).is_ok_and(|frame| match direction {
-            abyss_mitm::WebSocketDirection::ClientToServer => frame.kind == "response.create",
-            abyss_mitm::WebSocketDirection::ServerToClient => {
-                crate::protocol::openai::responses::websocket::is_terminal_event(&frame.kind)
-            }
-            _ => false,
-        })
+        let Ok(frame) = serde_json::from_slice::<Envelope<'_>>(payload) else {
+            return abyss_mitm::WebSocketRoute::default();
+        };
+        abyss_mitm::WebSocketRoute {
+            stream_id: frame.stream_id,
+            boundary: match direction {
+                abyss_mitm::WebSocketDirection::ClientToServer => frame.kind == "response.create",
+                abyss_mitm::WebSocketDirection::ServerToClient => {
+                    crate::protocol::openai::responses::websocket::is_terminal_event(&frame.kind)
+                }
+                _ => false,
+            },
+        }
     }
 
     /// Advance one frame. A completed turn may contain zero normalized events.
@@ -402,6 +410,7 @@ where
             .websocket_events(message, &scope, |frame| {
                 self.openai_websocket.push_at(
                     &message.flow.flow_id,
+                    message.request_sequence,
                     frame,
                     message.direction,
                     message.at,

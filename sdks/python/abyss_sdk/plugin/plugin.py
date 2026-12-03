@@ -2,7 +2,9 @@
 
 import re
 from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any, Callable, Optional
 
 from ..event import AgentEvent
@@ -32,6 +34,9 @@ class AgentEventStream(Iterator[AgentEvent]):
         response: Optional[ResponseHandler] = None,
     ) -> None:
         self._response = response
+        self._workers = ThreadPoolExecutor() if response else None
+        self._write_lock = Lock()
+        self._callback_error: Optional[Exception] = None
         self._inspect = inspect
         self._transport = transport
         self.close: Optional[BrokerClose] = None
@@ -42,11 +47,17 @@ class AgentEventStream(Iterator[AgentEvent]):
 
     def __next__(self) -> AgentEvent:
         if self._finished:
+            if self._callback_error is not None:
+                raise self._callback_error
             raise StopIteration
         try:
             while True:
                 frame = read_json_frame(self._transport)
                 if frame is None:
+                    if self._callback_error is not None:
+                        raise self._callback_error
+                    if self._finished:
+                        raise StopIteration
                     raise UnexpectedBrokerEofError
                 close = _broker_close(frame, "broker_close")
                 if close is not None:
@@ -59,25 +70,40 @@ class AgentEventStream(Iterator[AgentEvent]):
                     return AgentEvent.from_dict(frame["event"])
                 if frame.get("type") == "inspect_request" and self._inspect:
                     context = AgentRequestContext.from_dict(frame["context"])
-                    decision = self._inspect(context)
-                elif frame.get("type") == "inspect_agent_response" and self._response:
-                    context = AgentResponseContext.from_dict(frame["context"])
-                    decision = self._response(context)
+                    self._reply(context.request_id, self._inspect(context))
+                elif frame.get("type") == "inspect_agent_response" and self._workers:
+                    self._workers.submit(
+                        self._decide_response, AgentResponseContext.from_dict(frame["context"])
+                    )
                 else:
                     raise BrokerPluginError("unexpected broker session message")
-                write_json_frame(
-                    self._transport,
-                    {
-                        "type": "inspect_response",
-                        "request_id": context.request_id,
-                        "decision": decision.to_dict(),
-                    },
-                )
         except StopIteration:
             raise
-        except Exception:
+        except Exception as error:
+            if self._callback_error is not None:
+                raise self._callback_error
+            if self._finished and isinstance(error, OSError):
+                raise StopIteration from None
             self.close_stream()
             raise
+
+    def _reply(self, request_id, decision):
+        with self._write_lock:
+            write_json_frame(
+                self._transport,
+                {
+                    "type": "inspect_response",
+                    "request_id": request_id,
+                    "decision": decision.to_dict(),
+                },
+            )
+
+    def _decide_response(self, context):
+        try:
+            self._reply(context.request_id, self._response(context))
+        except Exception as error:
+            self._callback_error = error
+            self.close_stream()
 
     def close_stream(self) -> None:
         """Close the local transport without waiting for another broker frame."""
@@ -85,6 +111,8 @@ class AgentEventStream(Iterator[AgentEvent]):
         if not self._finished:
             self._finished = True
             self._transport.close()
+            if self._workers:
+                self._workers.shutdown(wait=False, cancel_futures=True)
 
 
 class BrokerPlugin:

@@ -59,3 +59,5 @@ Broker and SDKs share the updated v1 contract. A selected
 plugin that fails or does not respond within five seconds fails that request.
 Disconnecting the last inspection plugin restores normal streaming for future
 requests. Network policy Block and opaque TLS Passthrough never invoke this callback.
+
+Response handler futures are polled concurrently. The optional `stream_id` identifies a named WebSocket conversation.

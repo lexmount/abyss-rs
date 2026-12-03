@@ -81,3 +81,5 @@ def inspect(context):
 
 BrokerPlugin("output-policy", on_agent_response=inspect, agent_events=False).run()
 ```
+
+Response callbacks run in worker threads. Synchronize access to mutable state shared between callbacks. The optional `stream_id` identifies a named WebSocket conversation.

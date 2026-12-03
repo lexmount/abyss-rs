@@ -1,5 +1,6 @@
 """Platform-local stream connection used by the plugin runtime."""
 
+import errno
 import json
 import os
 import socket
@@ -32,7 +33,14 @@ class SocketTransport:
         self._stream.sendall(data)
 
     def close(self) -> None:
-        self._stream.close()
+        # Wake a reader when a concurrently running callback closes the session.
+        try:
+            self._stream.shutdown(socket.SHUT_RDWR)
+        except OSError as error:
+            if error.errno != errno.ENOTCONN:
+                raise
+        finally:
+            self._stream.close()
 
 
 def resolve_plugin_endpoint(explicit: Optional[str] = None) -> str:

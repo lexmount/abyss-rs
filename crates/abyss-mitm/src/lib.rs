@@ -45,6 +45,6 @@ pub use transparent::{
     TlsDecryptionRule, TlsErrorSide, TrafficDirection, TrafficObserver, TransparentFlowError,
     TransparentFlowOutcome, TransparentFlowSource, TransparentPassthroughOutcome,
     TransparentPassthroughProtocol, TransparentProtocol, UncontrolledForwarding,
-    ValidatedTlsDecryptionPolicy, WebSocketBoundary, WebSocketDirection, WebSocketMessage,
-    is_sensitive_header,
+    ValidatedTlsDecryptionPolicy, WebSocketClassifier, WebSocketDirection, WebSocketMessage,
+    WebSocketRoute, is_sensitive_header,
 };

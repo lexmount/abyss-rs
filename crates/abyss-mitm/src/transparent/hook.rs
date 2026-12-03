@@ -352,6 +352,8 @@ pub enum WebSocketDirection {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct WebSocketMessage {
+    /// Sequence of the client create to which this message belongs, if known.
+    pub request_sequence: Option<u64>,
     /// Complete message body already prepared by forwarding control, when present.
     /// Includes consumer annotations; independent of the HTTP upgrade capture.
     pub captured_body: Option<CapturedBody>,
@@ -391,6 +393,7 @@ impl WebSocketMessage {
         binary: Option<Bytes>,
     ) -> Self {
         Self {
+            request_sequence: None,
             captured_body: None,
             flow,
             upgrade_request,
@@ -1285,6 +1288,7 @@ mod tests {
 
     fn test_websocket_message(text: &'static str) -> WebSocketMessage {
         WebSocketMessage {
+            request_sequence: None,
             captured_body: None,
             flow: FlowContext::new(
                 SocketAddr::from(([127, 0, 0, 1], 50000)),

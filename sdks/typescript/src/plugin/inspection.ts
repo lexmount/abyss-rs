@@ -98,6 +98,7 @@ export interface AgentRequestContext {
 
 /** Policy-retained observations for one response awaiting delivery. */
 export interface AgentResponseContext {
+  readonly stream_id?: string;
   readonly related_request_id: string | null;
   readonly harness: string;
   readonly request_id: string;

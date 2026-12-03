@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use abyss_agent_hook::{AgentResponseParser, ResponseTurn};
+use abyss_agent_hook::{AgentResponseParser, ResponseScope, ResponseTurn};
 use abyss_mitm::{
     FlowContext, HttpExchange, InspectionFuture, LocalRejection, ResponseInspection,
     WebSocketMessage,
@@ -19,9 +19,11 @@ pub(super) struct ResponseControl {
     plugins: PluginClient,
     plan: InspectionPlan,
     parser: Arc<AgentResponseParser>,
+    scope: ResponseScope,
     turn: ResponseTurn,
     request_id: String,
     related_request_id: Option<String>,
+    stream_id: Option<String>,
     flow_id: String,
     method: String,
     path: String,
@@ -32,14 +34,26 @@ impl ResponseControl {
         plugins: PluginClient,
         plan: InspectionPlan,
         parser: Arc<AgentResponseParser>,
+        scope: ResponseScope,
+        transport: abyss_mitm::ResponseTransport<'_>,
         flow: &FlowContext,
         head: &Request<()>,
     ) -> Self {
+        let (stream_id, related_request_id) = match transport {
+            abyss_mitm::ResponseTransport::WebSocket { stream_id, body } => (
+                stream_id.map(str::to_owned),
+                body.and_then(|b| b.extensions().get::<RequestId>())
+                    .map(|id| id.0.clone()),
+            ),
+            _ => (None, None),
+        };
         Self {
-            related_request_id: None,
+            stream_id,
+            related_request_id,
             plugins,
             plan,
             parser,
+            scope,
             turn: ResponseTurn::default(),
             request_id: uuid::Uuid::new_v4().to_string(),
             flow_id: flow.flow_id.to_string(),
@@ -65,7 +79,6 @@ impl ResponseControl {
         &self,
         status: StatusCode,
         events: Box<[AgentEvent]>,
-        scope: &abyss_agent_hook::ResponseScope,
     ) -> Result<(), LocalRejection> {
         let context = Arc::new(AgentResponseContext {
             request_id: self.request_id.clone(),
@@ -75,7 +88,8 @@ impl ResponseControl {
             status: status.as_u16(),
             events: events.into_vec().into_iter().map(Arc::new).collect(),
             related_request_id: self.related_request_id.clone(),
-            harness: scope.harness().to_owned(),
+            stream_id: self.stream_id.clone(),
+            harness: self.scope.harness().to_owned(),
         });
         for participant in self.plan.participants() {
             match self.plugins.inspect(participant, context.clone()).await {
@@ -112,18 +126,17 @@ impl ResponseControl {
         }
         Ok(())
     }
-
-    fn correlate(&mut self, body: &abyss_mitm::CapturedBody) {
-        if let Some(id) = body.extensions().get::<RequestId>() {
-            self.related_request_id.get_or_insert_with(|| id.0.clone());
-        }
-    }
 }
 
 impl ResponseInspection for ResponseControl {
     fn http<'a>(&'a mut self, exchange: &'a HttpExchange) -> InspectionFuture<'a, ()> {
         Box::pin(async move {
-            self.correlate(exchange.request.body());
+            self.related_request_id = exchange
+                .request
+                .body()
+                .extensions()
+                .get::<RequestId>()
+                .map(|id| id.0.clone());
             if exchange.response.body().decoding_status()
                 != abyss_mitm::BodyDecodingStatus::Complete
             {
@@ -133,58 +146,44 @@ impl ResponseInspection for ResponseControl {
                     "Response could not be decoded completely",
                 ));
             }
-            let scope = self
+            let events = self
                 .parser
-                .scope(&exchange.flow, &exchange.request, true)
-                .ok_or_else(|| {
+                .inspect_http(exchange, &self.scope)
+                .map_err(|e| {
                     self.reject(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "inspection_unavailable",
-                        "Harness scope changed during response inspection",
+                        StatusCode::BAD_GATEWAY,
+                        "invalid_response_event",
+                        e.to_string(),
                     )
                 })?;
-            let events = self.parser.inspect_http(exchange, &scope).map_err(|e| {
-                self.reject(
-                    StatusCode::BAD_GATEWAY,
-                    "invalid_response_event",
-                    e.to_string(),
-                )
-            })?;
-            self.decide(exchange.response.status(), events, &scope)
-                .await
+            self.decide(exchange.response.status(), events).await
         })
     }
 
-    fn websocket<'a>(&'a mut self, message: &'a WebSocketMessage) -> InspectionFuture<'a, bool> {
+    fn websocket<'a>(
+        &'a mut self,
+        message: &'a WebSocketMessage,
+        terminal: bool,
+    ) -> InspectionFuture<'a, ()> {
         Box::pin(async move {
-            if let Some(body) = &message.captured_body
-                && body.json().and_then(|frame| frame["type"].as_str()) == Some("response.create")
-            {
-                self.correlate(body);
-            }
-            let scope = self
-                .parser
-                .scope(&message.flow, &message.upgrade_request, true)
-                .ok_or_else(|| {
+            let events = self
+                .turn
+                .push(&self.parser, &self.scope, message)
+                .map_err(|e| {
                     self.reject(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "inspection_unavailable",
-                        "Harness scope changed during response inspection",
+                        StatusCode::BAD_GATEWAY,
+                        "invalid_response_event",
+                        e.to_string(),
                     )
                 })?;
-            let Some(events) = self.turn.push(&self.parser, &scope, message).map_err(|e| {
-                self.reject(
-                    StatusCode::BAD_GATEWAY,
-                    "invalid_response_event",
-                    e.to_string(),
+            if terminal {
+                self.decide(
+                    message.upgrade_response.status(),
+                    events.unwrap_or_default(),
                 )
-            })?
-            else {
-                return Ok(false);
-            };
-            self.decide(message.upgrade_response.status(), events, &scope)
                 .await?;
-            Ok(true)
+            }
+            Ok(())
         })
     }
 }

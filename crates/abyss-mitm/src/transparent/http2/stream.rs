@@ -10,8 +10,8 @@ use h2::{RecvStream, client::SendRequest, server::SendResponse};
 use http::{Request, Response};
 
 use super::super::{
-    HttpExchange, LocalRejection, RequestForwardingControl, TransparentFlowError,
-    redirect::ExchangeRoute,
+    CapturedBody, HttpExchange, LocalRejection, RequestForwardingControl, ResponseTransport,
+    TransparentFlowError, redirect::ExchangeRoute,
 };
 use super::{
     Http2Relay, UpstreamDriver,
@@ -60,39 +60,16 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         }
     }
 
-    async fn download(
+    async fn stream_response(
         &self,
         respond: &mut SendResponse<Bytes>,
         response: Response<RecvStream>,
-        inspected: bool,
-    ) -> Result<
-        (
-            Response<super::super::CapturedBody>,
-            SystemTime,
-            Result<Option<super::body::RetainedResponse>, TransparentFlowError>,
-        ),
-        TransparentFlowError,
-    > {
+    ) -> Result<Response<CapturedBody>, TransparentFlowError> {
         let (parts, body) = response.into_parts();
         // Same framing rule as requests: a trailing empty DATA frame turns a
         // HEADERS-only response, such as a 304 with Content-Length, malformed.
         let end_of_stream = body.is_end_stream();
         let response_head = Response::from_parts(parts, ());
-        if inspected {
-            let (capture, retained) = super::body::RetainedResponse::read(
-                body,
-                respond,
-                self.engine.max_http1_body_bytes,
-                &self.context,
-                response_head.headers(),
-            )
-            .await;
-            return Ok((
-                response_head.map(|()| capture),
-                SystemTime::now(),
-                retained.map(Some),
-            ));
-        }
         let downstream = respond
             .send_response(response_head.clone(), end_of_stream)
             .map_err(error)?;
@@ -103,12 +80,7 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
                 .relay_response(body, downstream, response_head.headers())
                 .await
         };
-        let response_ended_at = SystemTime::now();
-        Ok::<_, TransparentFlowError>((
-            response_head.map(|()| capture),
-            response_ended_at,
-            Ok(None),
-        ))
+        Ok(response_head.map(|()| capture))
     }
 
     async fn request_connection(
@@ -246,85 +218,86 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         response: h2::client::ResponseFuture,
         respond: &mut SendResponse<Bytes>,
     ) -> Result<HttpExchange, TransparentFlowError> {
-        let request_started_at = SystemTime::now();
-        let mut upload = std::pin::pin!(upload);
-        let headers = receive_response(respond, response, self.engine.timeouts.http1_response_head);
-        let (uploaded, response) = receive_while_uploading(upload.as_mut(), headers).await;
-        let response = response?;
-        let available = uploaded
-            .as_ref()
-            .and_then(|result| result.as_ref().ok())
-            .map_or(
-                super::super::ResponseTransport::HttpPrefix(&snapshot),
-                |(capture, _)| super::super::ResponseTransport::Http(capture),
-            );
-        let inspection = self
-            .control
-            .response_inspection(&self.context, head, available)
-            .await;
-        let download = self.download(respond, response, inspection.is_some());
-        let partial = || (snapshot(), request_started_at);
-        let mut upload_pending = false;
-        let ((capture, request_sent_at), (response, response_ended_at, retained)) = match uploaded {
-            Some(request) if inspection.is_none() => (request?, download.await?),
-            Some(request) => (request.unwrap_or_else(|_| partial()), download.await?),
-            None if inspection.is_some() => {
-                let (request, response) = receive_while_uploading(upload.as_mut(), download).await;
-                upload_pending = request.is_none();
-                (
-                    request.and_then(Result::ok).unwrap_or_else(partial),
-                    response?,
-                )
+        let started = SystemTime::now();
+        let completed = std::sync::OnceLock::new();
+        let upload = async {
+            let request = upload.await?;
+            completed.get_or_init(|| request);
+            Ok::<_, TransparentFlowError>(())
+        };
+        let exchange = |response, response_ended_at| {
+            let (capture, request_sent_at) = completed
+                .get()
+                .cloned()
+                .unwrap_or_else(|| (snapshot(), started));
+            HttpExchange {
+                flow: self.context.clone(),
+                request: head.clone().map(|()| capture),
+                response,
+                request_sent_at,
+                response_ended_at,
             }
-            None => tokio::try_join!(&mut upload, download)?,
         };
-        let mut exchange = HttpExchange {
-            flow: self.context.clone(),
-            request: head.clone().map(|()| capture),
-            response,
-            request_sent_at,
-            response_ended_at,
-        };
-        let delivery = Self::deliver_response(&exchange, inspection, retained, respond);
-        let delivered = if upload_pending {
-            // An early final response and the remaining upload can complete independently.
-            let (request, delivered) = receive_while_uploading(upload.as_mut(), delivery).await;
-            let (capture, sent_at) = match request {
-                Some(result) => result.unwrap_or_else(|_| partial()),
-                None if delivered.is_ok() => upload.await.unwrap_or_else(|_| partial()),
-                None => partial(),
-            };
-            *exchange.request.body_mut() = capture;
-            exchange.request_sent_at = sent_at;
-            delivered
-        } else {
-            delivery.await
-        };
-        tracing::debug!(
-            request_bytes = exchange.request.body().raw_bytes().len(),
-            response_bytes = exchange.response.body().raw_bytes().len(),
-            status = %exchange.response.status(),
-            "HTTP/2 exchange captured"
-        );
-        self.engine.hooks.submit(exchange.clone());
-        delivered?;
-        Ok(exchange)
-    }
 
-    async fn deliver_response(
-        exchange: &HttpExchange,
-        inspection: Option<Box<dyn super::super::ResponseInspection>>,
-        retained: Result<Option<super::body::RetainedResponse>, TransparentFlowError>,
-        respond: &mut SendResponse<Bytes>,
-    ) -> Result<(), TransparentFlowError> {
-        if let (Some(mut inspection), Some(retained)) = (inspection, retained?) {
-            super::super::forwarding::inspect_http(inspection.as_mut(), exchange.clone()).await?;
-            retained
-                .deliver(respond, exchange.response.clone().map(|_| ()))
+        let download = async {
+            let response =
+                receive_response(respond, response, self.engine.timeouts.http1_response_head)
+                    .await?;
+            let available = completed
+                .get()
+                .map_or(ResponseTransport::HttpPrefix(&snapshot), |(body, _)| {
+                    ResponseTransport::Http(body)
+                });
+            let Some(mut inspection) = self
+                .control
+                .response_inspection(&self.context, head, available)
                 .await
-                .map_err(error)?;
+            else {
+                let response = self.stream_response(respond, response).await?;
+                return Ok::<_, TransparentFlowError>((response, SystemTime::now(), Ok(()), false));
+            };
+            let (parts, body) = response.into_parts();
+            let head = Response::from_parts(parts, ());
+            let (capture, retained) = super::body::RetainedResponse::read(
+                body,
+                respond,
+                self.engine.max_http1_body_bytes,
+                &self.context,
+                head.headers(),
+            )
+            .await;
+            let ended = SystemTime::now();
+            let response = head.clone().map(|()| capture);
+            let delivered = async {
+                let retained = retained?;
+                super::super::forwarding::inspect_http(
+                    inspection.as_mut(),
+                    exchange(response.clone(), ended),
+                )
+                .await?;
+                retained.deliver(respond, head).await.map_err(error)
+            }
+            .await;
+            Ok((response, ended, delivered, true))
+        };
+
+        // Receiving, inspecting and delivering a response can all overlap the upload.
+        let mut upload = std::pin::pin!(upload);
+        let (uploaded, downloaded) = receive_while_uploading(upload.as_mut(), download).await;
+        let (response, ended, delivery, inspected) = downloaded?;
+        if delivery.is_ok() {
+            let result = match uploaded {
+                Some(result) => result,
+                None => upload.await,
+            };
+            if !inspected {
+                result?;
+            }
         }
-        Ok(())
+        let exchange = exchange(response, ended);
+        self.engine.hooks.submit(exchange.clone());
+        delivery?;
+        Ok(exchange)
     }
 }
 
