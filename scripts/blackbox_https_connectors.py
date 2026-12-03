@@ -7,7 +7,7 @@ import ssl
 import subprocess
 import sys
 from contextlib import ExitStack, closing
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from queue import Empty, Queue
@@ -41,7 +41,8 @@ class Receiver(BaseHTTPRequestHandler):
 
 def control(plugin, body=None, *, expected=200, credential=None):
     token = credential or json.loads(plugin.ready.read_text())["token"]
-    conn = HTTPConnection(plugin.api, timeout=30)
+    context = ssl.create_default_context(cadata=json.loads(plugin.ready.read_text())["certificate_pem"])
+    conn = HTTPSConnection(plugin.api, context=context, timeout=30)
     try:
         conn.request(
             "GET" if body is None else "POST",

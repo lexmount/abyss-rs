@@ -6,6 +6,7 @@ mod contract;
 mod control;
 mod permissions;
 mod server;
+mod tls;
 pub use contract::*;
 pub use server::serve;
 

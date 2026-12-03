@@ -11,6 +11,7 @@ pub struct ConnectionInfo {
     pub broker_pid: u32,
     pub worker_pid: u32,
     pub control_endpoint: String,
+    pub certificate_pem: String,
     pub token: String,
 }
 

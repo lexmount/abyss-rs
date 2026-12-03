@@ -120,6 +120,9 @@ dependencies = [
  "axum",
  "clap",
  "futures-util",
+ "hyper",
+ "hyper-util",
+ "rcgen",
  "reqwest",
  "rustix",
  "serde",
@@ -128,6 +131,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-rustls",
  "uuid",
  "windows-sys 0.61.2",
 ]

@@ -164,6 +164,10 @@ jobs:
       - name: Verify HTTPS event connectors
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/blackbox_https_connectors.py
 
+      - name: Verify personal connector startup and authenticated management
+        if: runner.os != 'Windows'
+        run: python3 scripts/blackbox_connector_cli.py
+
       - name: Run broker config API black-box
         if: runner.os == 'macOS'
         run: make test-blackbox-broker-config-api

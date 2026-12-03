@@ -66,22 +66,28 @@ pub async fn serve(startup: &Path) -> io::Result<()> {
     let registry = Connectors::open(state.join("registry.json"), Some(broker.plugin_endpoint))
         .map_err(io::Error::other)?;
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+    let (certificate_pem, tls) = super::tls::identity()?;
     let info = ConnectionInfo {
+        certificate_pem,
         broker_pid: broker.pid,
         worker_pid: std::process::id(),
-        control_endpoint: format!("http://{}", listener.local_addr()?),
+        control_endpoint: format!("https://{}", listener.local_addr()?),
         token: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
     };
     let router = api::router(Arc::from(info.token.as_str()), registry);
     control::publish(&directory, &info)?;
-    let result = axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
-            let closed = async { while let Some(Ok(_)) = lifetime.next().await {} };
-            let _cause =
-                futures_util::future::select(Box::pin(closed), Box::pin(tokio::signal::ctrl_c()))
-                    .await;
-        })
-        .await;
+    let closed = async { while let Some(Ok(_)) = lifetime.next().await {} };
+    let shutdown =
+        futures_util::future::select(Box::pin(closed), Box::pin(tokio::signal::ctrl_c()));
+    let result = match futures_util::future::select(
+        Box::pin(super::tls::serve(listener, tls, router)),
+        Box::pin(shutdown),
+    )
+    .await
+    {
+        futures_util::future::Either::Left((result, _)) => result,
+        futures_util::future::Either::Right(_) => Ok(()),
+    };
     fs::remove_file(ready)?;
     result
 }

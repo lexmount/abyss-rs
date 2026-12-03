@@ -41,17 +41,22 @@ impl Client {
                 )),
             }
         };
-        let http = reqwest::blocking::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(CliError::ConnectorRequest)?;
         let own = runtime.join("startup-info.json") == paths.broker_startup_info_file();
         let connect = |info: ConnectionInfo| -> Result<Self, CliError> {
+            let http = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .tls_built_in_root_certs(false)
+                .add_root_certificate(
+                    reqwest::Certificate::from_pem(info.certificate_pem.as_bytes())
+                        .map_err(CliError::ConnectorRequest)?,
+                )
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(30))
+                .build()
+                .map_err(CliError::ConnectorRequest)?;
             let url = reqwest::Url::parse(&info.control_endpoint)
                 .map_err(|_| io::Error::other("Invalid connector endpoint"))?;
-            if url.scheme() != "http"
+            if url.scheme() != "https"
                 || url.host_str() != Some("127.0.0.1")
                 || url.port().unwrap_or(0) == 0
                 || url.path() != "/"
@@ -64,7 +69,7 @@ impl Client {
                 return Err(io::Error::other("Invalid connector readiness").into());
             }
             Ok(Self {
-                http: http.clone(),
+                http,
                 url: url.join("/v1/connectors").map_err(io::Error::other)?,
                 token: info.token,
             })
