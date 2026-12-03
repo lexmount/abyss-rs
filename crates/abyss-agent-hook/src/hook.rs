@@ -33,10 +33,6 @@ where
     openai_websocket: OpenAiWebSocketAccumulator,
 }
 
-/// Marks an observation whose normalized events were already handled by the decision pipeline.
-#[derive(Clone)]
-pub struct ParsedDuringInspection;
-
 /// Shared HTTP/Responses parser used by observation and response inspection.
 pub struct AgentResponseParser {
     config: Arc<HarnessUsageHookConfig>,
@@ -71,11 +67,10 @@ where
     }
 }
 
-/// One policy snapshot binds the selected Harness, its content rules and publication.
+/// Harness identity and content rules used to normalize an exchange.
 pub struct ResponseScope {
     detection: HarnessDetection,
     content: crate::config::HarnessUsageContentConfig,
-    publish: bool,
 }
 
 impl ResponseScope {
@@ -83,11 +78,6 @@ impl ResponseScope {
     #[must_use]
     pub fn harness(&self) -> &str {
         self.detection.harness_id.as_str()
-    }
-    /// Whether the normalized events belong on the observation stream.
-    #[must_use]
-    pub const fn publish(&self) -> bool {
-        self.publish
     }
 }
 
@@ -148,18 +138,13 @@ impl AgentResponseParser {
         let policy = self.runtime_config.snapshot();
         let config = &policy.harness_usage.config;
         let audited = HarnessRegistry::recognize_request(flow, head, config, true);
-        let publish = policy.harness_usage.enabled && audited.is_some();
         let detection = audited.or_else(|| {
             inspection
                 .then(|| HarnessRegistry::recognize_request(flow, head, config, false))
                 .flatten()
         })?;
         let content = config.content_for_harness(detection.harness_id.as_str());
-        Some(ResponseScope {
-            detection,
-            content,
-            publish,
-        })
+        Some(ResponseScope { detection, content })
     }
 
     /// Parses both sides under the current content policy before delivery.
@@ -389,14 +374,6 @@ where
     }
 
     fn on_http_exchange<'a>(&'a self, exchange: &'a HttpExchange) -> HookFuture<'a> {
-        if exchange
-            .response
-            .extensions()
-            .get::<ParsedDuringInspection>()
-            .is_some()
-        {
-            return Box::pin(std::future::ready(Ok(())));
-        }
         let events = self
             .parser
             .scope(&exchange.flow, &exchange.request, false)
@@ -414,14 +391,6 @@ where
     }
 
     fn on_websocket_message<'a>(&'a self, message: &'a WebSocketMessage) -> HookFuture<'a> {
-        if message
-            .upgrade_response
-            .extensions()
-            .get::<ParsedDuringInspection>()
-            .is_some()
-        {
-            return Box::pin(std::future::ready(Ok(())));
-        }
         let Some(scope) = self
             .parser
             .scope(&message.flow, &message.upgrade_request, false)
@@ -577,8 +546,42 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn observation_uses_the_finished_upload_after_inspection_of_a_prefix() {
+        let sink = Arc::new(RecordingSink::default());
+        let hook = hook(Arc::clone(&sink));
+        let exchange = openai_exchange("acme-agent");
+        let mut early = exchange.clone();
+        *early.request.body_mut() = CapturedBody::from_truncated_bytes(
+            br#"{"model":"gpt-test","input":"hel"#.to_vec().into(),
+        );
+        let scope = hook
+            .parser
+            .scope(&early.flow, &early.request, true)
+            .unwrap();
+        let early_events = hook.parser.inspect_http(&early, &scope).unwrap();
+        assert!(early_events.iter().all(|e| {
+            e.conversation
+                .as_ref()
+                .is_none_or(|c| c.entries.iter().all(|entry| entry.text != "hello"))
+        }));
+        assert!(sink.events.lock().unwrap().is_empty());
+
+        hook.on_http_exchange(&exchange).await.unwrap();
+        let events = sink.events.lock().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            events[0].conversation.as_ref().unwrap().entries[0].text,
+            "hello"
+        );
+        assert_eq!(
+            events[1].conversation.as_ref().unwrap().entries[0].text,
+            "hi"
+        );
+    }
+
     #[test]
-    fn inspection_publishes_only_the_audited_identity_and_projection() {
+    fn inspection_uses_the_audited_identity_and_projection() {
         let config: HooksConfig = serde_json::from_value(serde_json::json!({
             "harness_usage": {"config":{"harnesses":{
                 "codex":{"enabled":false},
@@ -599,7 +602,6 @@ mod tests {
         let scope = parser
             .scope(&exchange.flow, &exchange.request, true)
             .unwrap();
-        assert!(scope.publish());
         assert_eq!(scope.harness(), "acme-agent");
         let events = parser.inspect_http(&exchange, &scope).unwrap();
         assert_eq!(events.len(), 2);

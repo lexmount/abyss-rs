@@ -233,10 +233,6 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
             .await
     }
 
-    #[expect(
-        clippy::integer_division_remainder_used,
-        reason = "tokio::select! uses remainder internally"
-    )]
     async fn finish_exchange(
         &self,
         head: &Request<()>,
@@ -250,7 +246,8 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         let request_started_at = SystemTime::now();
         let mut upload = std::pin::pin!(upload);
         let headers = receive_response(respond, response, self.engine.timeouts.http1_response_head);
-        let (uploaded, response) = receive_while_uploading(upload.as_mut(), headers).await?;
+        let (uploaded, response) = receive_while_uploading(upload.as_mut(), headers).await;
+        let response = response?;
         let available = uploaded
             .as_ref()
             .and_then(|result| result.as_ref().ok())
@@ -269,15 +266,12 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
             Some(request) if inspection.is_none() => (request?, download.await?),
             Some(request) => (request.unwrap_or_else(|_| partial()), download.await?),
             None if inspection.is_some() => {
-                tokio::pin!(download);
-                tokio::select! {
-                    biased;
-                    request = &mut upload => (request.unwrap_or_else(|_| partial()), download.await?),
-                    response = &mut download => {
-                        upload_pending = true;
-                        (partial(), response?)
-                    },
-                }
+                let (request, response) = receive_while_uploading(upload.as_mut(), download).await;
+                upload_pending = request.is_none();
+                (
+                    request.and_then(Result::ok).unwrap_or_else(partial),
+                    response?,
+                )
             }
             None => tokio::try_join!(&mut upload, download)?,
         };
@@ -288,20 +282,21 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
             request_sent_at,
             response_ended_at,
         };
-        let delivery = Self::deliver_response(&mut exchange, inspection, retained, respond);
-        if upload_pending {
-            // The two HTTP/2 half-streams are independent. The early response can
-            // be inspected and delivered while the remaining request still flows.
-            // An upstream reset of the upload does not invalidate a complete reply.
-            let ((), request) = tokio::try_join!(delivery, async {
-                Ok::<_, TransparentFlowError>(upload.await.unwrap_or_else(|_| partial()))
-            })?;
-            let (capture, sent_at) = request;
+        let delivery = Self::deliver_response(&exchange, inspection, retained, respond);
+        let delivered = if upload_pending {
+            // An early final response and the remaining upload can complete independently.
+            let (request, delivered) = receive_while_uploading(upload.as_mut(), delivery).await;
+            let (capture, sent_at) = match request {
+                Some(result) => result.unwrap_or_else(|_| partial()),
+                None if delivered.is_ok() => upload.await.unwrap_or_else(|_| partial()),
+                None => partial(),
+            };
             *exchange.request.body_mut() = capture;
             exchange.request_sent_at = sent_at;
+            delivered
         } else {
-            delivery.await?;
-        }
+            delivery.await
+        };
         tracing::debug!(
             request_bytes = exchange.request.body().raw_bytes().len(),
             response_bytes = exchange.response.body().raw_bytes().len(),
@@ -309,20 +304,18 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
             "HTTP/2 exchange captured"
         );
         self.engine.hooks.submit(exchange.clone());
+        delivered?;
         Ok(exchange)
     }
 
     async fn deliver_response(
-        exchange: &mut HttpExchange,
+        exchange: &HttpExchange,
         inspection: Option<Box<dyn super::super::ResponseInspection>>,
         retained: Option<super::body::RetainedResponse>,
         respond: &mut SendResponse<Bytes>,
     ) -> Result<(), TransparentFlowError> {
         if let (Some(mut inspection), Some(retained)) = (inspection, retained) {
-            let annotations =
-                super::super::forwarding::inspect_http(inspection.as_mut(), exchange.clone())
-                    .await?;
-            exchange.response.extensions_mut().extend(annotations);
+            super::super::forwarding::inspect_http(inspection.as_mut(), exchange.clone()).await?;
             retained
                 .deliver(respond, exchange.response.clone().map(|_| ()))
                 .await
@@ -332,21 +325,21 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
     }
 }
 
-/// Select against final headers, since the response can signal the client to
-/// stop sending. Keep the upload future available if the response wins.
+/// Drive the upload while receiving or delivering the response. Leave a pending
+/// upload available to the caller when the response finishes first.
 #[expect(
     clippy::integer_division_remainder_used,
     reason = "tokio::select! uses remainder internally"
 )]
 async fn receive_while_uploading<U: std::future::Future, R>(
     mut upload: std::pin::Pin<&mut U>,
-    headers: impl std::future::Future<Output = Result<R, TransparentFlowError>>,
-) -> Result<(Option<U::Output>, R), TransparentFlowError> {
-    tokio::pin!(headers);
+    receive: impl std::future::Future<Output = R>,
+) -> (Option<U::Output>, R) {
+    tokio::pin!(receive);
     tokio::select! {
         biased;
-        request = &mut upload => Ok((Some(request), headers.await?)),
-        response = &mut headers => Ok((None, response?)),
+        request = &mut upload => (Some(request), receive.await),
+        response = &mut receive => (None, response),
     }
 }
 

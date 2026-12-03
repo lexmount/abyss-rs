@@ -57,15 +57,12 @@ pub type WebSocketBoundary = fn(super::WebSocketDirection, &[u8]) -> bool;
 /// A selected plugin pipeline, retained for one HTTP exchange or WebSocket turn.
 pub trait ResponseInspection: Send {
     /// Inspect a complete, content-decoded exchange before committing downstream headers.
-    fn http<'a>(
-        &'a mut self,
-        exchange: &'a super::HttpExchange,
-    ) -> InspectionFuture<'a, http::Extensions>;
+    fn http<'a>(&'a mut self, exchange: &'a super::HttpExchange) -> InspectionFuture<'a, ()>;
 
     /// Consume one complete message. The completed turn releases all held provider messages.
     fn websocket<'a>(
         &'a mut self,
-        message: &'a mut super::WebSocketMessage,
+        message: &'a super::WebSocketMessage,
     ) -> InspectionFuture<'a, bool>;
 }
 
@@ -114,7 +111,7 @@ pub trait RequestForwardingControl: Send + Sync {
 pub(super) async fn inspect_http(
     inspection: &mut dyn ResponseInspection,
     exchange: super::HttpExchange,
-) -> Result<http::Extensions, LocalRejection> {
+) -> Result<(), LocalRejection> {
     let id = exchange.flow.flow_id.to_string();
     let exchange = tokio::task::spawn_blocking(move || {
         super::content_encoding::ContentDecoder::decode_exchange(exchange)

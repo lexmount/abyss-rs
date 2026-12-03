@@ -400,12 +400,12 @@ where
                     body.extensions_mut().extend(result.annotations);
                     forwarded.captured_body = Some(body);
                 }
-                if let Some(mut message) = forwarded.hook_message(flow, upgrade, &mut progress.sequence)? {
+                if let Some(message) = forwarded.hook_message(flow, upgrade, &mut progress.sequence)? {
                     if let Some(turn) = turn {
                         progress.pending.start(turn.inspector);
                     }
                     if let Some(inspector) = &mut progress.pending.inspector
-                        && let Err(rejection) = inspector.websocket(&mut message).await {
+                        && let Err(rejection) = inspector.websocket(&message).await {
                         client_ws.reject(&rejection).await?;
                         return Err(rejection.into());
                     }
@@ -651,7 +651,7 @@ where
     if pending.streaming_turns > 0 && pending.state().is_boundary(&forwarded) {
         pending.streaming_turns = pending.streaming_turns.saturating_sub(1);
     }
-    if let Some(mut message) = forwarded.hook_message(flow, upgrade, sequence)? {
+    if let Some(message) = forwarded.hook_message(flow, upgrade, sequence)? {
         if let Some(inspector) = &mut pending.inspector {
             pending.bytes = pending.bytes.saturating_add(forwarded.message.len());
             if pending.bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
@@ -668,7 +668,7 @@ where
             }
             pending.messages.push(forwarded.message);
             let release = {
-                let decision = inspector.websocket(&mut message);
+                let decision = inspector.websocket(&message);
                 tokio::pin!(decision);
                 loop {
                     tokio::select! {

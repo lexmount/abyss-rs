@@ -279,7 +279,7 @@ where
         // receive a 101 Switching Protocols response.
         let DecodedUpstreamResponse {
             mut stream,
-            mut head,
+            head,
             head_buffer,
         } = response;
         let mut response_capture = if let Some(mut inspection) = control
@@ -332,20 +332,20 @@ where
                 request_sent_at: request_capture.at,
                 response_ended_at: capture.at,
             };
-            match super::forwarding::inspect_http(inspection.as_mut(), exchange).await {
-                Ok(annotations) => head.extensions_mut().extend(annotations),
-                Err(rejection) => {
-                    rejection.response_error(&mut self.stream).await?;
-                    return Err(rejection.into());
-                }
+            if let Err(rejection) =
+                super::forwarding::inspect_http(inspection.as_mut(), exchange.clone()).await
+            {
+                hooks.submit(exchange);
+                rejection.response_error(&mut self.stream).await?;
+                return Err(rejection.into());
             }
-            self.stream
-                .write_all(&retained.bytes)
-                .await
-                .map_err(|source| TransparentFlowError::Io {
+            if let Err(source) = self.stream.write_all(&retained.bytes).await {
+                hooks.submit(exchange);
+                return Err(TransparentFlowError::Io {
                     operation: FlowOperation::WriteAgentResponseBody,
                     source,
-                })?;
+                });
+            }
             capture
         } else {
             Box::pin(forward_response(

@@ -16,11 +16,14 @@ from blackbox_request_blocking import (
     Broker,
     LocalServer,
     NextHop,
+    Plugin,
     exact,
+    read_frame,
     read_head,
     request,
     websocket_read,
     websocket_send,
+    write_frame,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks/python"))
@@ -128,6 +131,7 @@ class Origin(socketserver.BaseRequestHandler):
                     continue
                 if envelope.get("input") == "wait-for-detail":
                     waiting_for_detail = True
+                    self.server.detail_pending.set()
                     continue
                 if waiting_for_detail:
                     assert envelope["type"] == "trial.detail"
@@ -264,7 +268,73 @@ def queued_auxiliary_message(broker, origin):
     )
 
 
+def observe_completed_exchanges(broker, endpoint):
+    config = broker.request("GET", "/v1/hooks/config")
+    config["harness_usage"]["enabled"] = True
+    broker.request("PUT", "/v1/hooks/config", config)
+    plugin = Plugin(endpoint, capabilities=["agent_response", "agent_events"])
+    try:
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            for decision in ["allow", "block"]:
+                client = pool.submit(
+                    request, broker, b'{"model":"fixture","input":"audit-test"}'
+                )
+                frames = []
+                for _ in range(3):
+                    frame = read_frame(plugin.stream)
+                    frames.append(frame)
+                    if frame["type"] == "inspect_agent_response":
+                        reply = {"action": decision}
+                        if decision == "block":
+                            reply["reason"] = REASON
+                        write_frame(
+                            plugin.stream,
+                            {
+                                "type": "inspect_response",
+                                "request_id": frame["context"]["request_id"],
+                                "decision": reply,
+                            },
+                        )
+                assert client.result(timeout=5).startswith(
+                    b"HTTP/1.1 200" if decision == "allow" else b"HTTP/1.1 403"
+                )
+                assert [f["type"] for f in frames] == [
+                    "inspect_agent_response",
+                    "agent_event",
+                    "agent_event",
+                ]
+                events = [f["event"] for f in frames[1:]]
+                assert [e["side"] for e in events] == ["request", "response"]
+                assert [e["event_id"] for e in events] == [
+                    e["event_id"] for e in frames[0]["context"]["events"]
+                ]
+    finally:
+        plugin.close()
+    print("PASS one audit event per side after both allowed and blocked decisions", flush=True)
+
+
+def late_request_inspector(broker, endpoint, origin, seen):
+    origin.detail_pending.clear()
+    with broker.connect("plain.invalid:80") as client:
+        open_responses(client)
+        websocket_send(client, b'{"type":"response.create","input":"wait-for-detail"}')
+        assert origin.detail_pending.wait(3)
+        plugin = Plugin(endpoint, handler=lambda _: True)
+        try:
+            websocket_send(client, b'{"type":"trial.detail"}')
+            assert json.loads(websocket_read(client)[1])["delta"] == ALLOWED
+            assert json.loads(websocket_read(client)[1])["type"] == "response.completed"
+            assert len(plugin.contexts) == 1
+            context, entries = seen[-1]
+            assert entries["request"] == ["wait-for-detail"]
+            assert context.related_request_id is None
+        finally:
+            plugin.close()
+    print("PASS a later auxiliary request ID does not replace a missing create ID", flush=True)
+
+
 def exercise(broker, endpoint, origin):
+    observe_completed_exchanges(broker, endpoint)
     queued_plugin_disconnect(broker, endpoint, origin)
     seen = []
 
@@ -418,6 +488,7 @@ def exercise(broker, endpoint, origin):
                 ["one"],
                 ["wait-for-detail"],
             ]
+            late_request_inspector(broker, endpoint, origin, seen)
             compatible_completion(broker)
             assert [entries["request"] for _, entries in seen[-2:]] == [
                 ["done-case-a"],
@@ -434,6 +505,7 @@ def exercise(broker, endpoint, origin):
 
 def main():
     origin, proxy = LocalServer(Origin), LocalServer(NextHop)
+    origin.detail_pending = threading.Event()
     origin.early_close = threading.Event()
     origin.queued_before_disconnect = threading.Event()
     origin.resume_after_disconnect = threading.Event()

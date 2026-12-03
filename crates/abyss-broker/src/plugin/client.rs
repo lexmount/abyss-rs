@@ -85,18 +85,17 @@ impl PluginClient {
         .await
         .map_err(|_| InspectionError::Unavailable)?
     }
-    pub fn publish_event(&self, event: Arc<AgentEvent>) {
-        self.observed.observe(&event.agent.name);
-        // Live audit publication never waits for plugin service or socket capacity.
-        let _sent = self.commands.try_send(PluginCommand::PublishEvent(event));
-    }
 }
 
 impl AgentEventSink for PluginClient {
     type Error = Infallible;
 
     fn publish(&self, event: AgentEvent) -> impl Future<Output = Result<(), Self::Error>> + Send {
-        self.publish_event(Arc::new(event));
+        self.observed.observe(&event.agent.name);
+        // Live audit publication never waits for plugin service or socket capacity.
+        let _sent = self
+            .commands
+            .try_send(PluginCommand::PublishEvent(Arc::new(event)));
         std::future::ready(Ok(()))
     }
 }

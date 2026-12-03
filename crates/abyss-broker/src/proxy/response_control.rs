@@ -77,11 +77,6 @@ impl ResponseControl {
             related_request_id: self.related_request_id.clone(),
             harness: scope.harness().to_owned(),
         });
-        if scope.publish() {
-            for event in &context.events {
-                self.plugins.publish_event(event.clone());
-            }
-        }
         for participant in self.plan.participants() {
             match self.plugins.inspect(participant, context.clone()).await {
                 Ok(InspectionDecision::Allow) => {}
@@ -126,10 +121,7 @@ impl ResponseControl {
 }
 
 impl ResponseInspection for ResponseControl {
-    fn http<'a>(
-        &'a mut self,
-        exchange: &'a HttpExchange,
-    ) -> InspectionFuture<'a, axum::http::Extensions> {
+    fn http<'a>(&'a mut self, exchange: &'a HttpExchange) -> InspectionFuture<'a, ()> {
         Box::pin(async move {
             self.correlate(exchange.request.body());
             if exchange.response.body().decoding_status()
@@ -159,23 +151,15 @@ impl ResponseInspection for ResponseControl {
                 )
             })?;
             self.decide(exchange.response.status(), events, &scope)
-                .await?;
-            let mut annotations = axum::http::Extensions::new();
-            annotations.insert(abyss_agent_hook::ParsedDuringInspection);
-            Ok(annotations)
+                .await
         })
     }
 
-    fn websocket<'a>(
-        &'a mut self,
-        message: &'a mut WebSocketMessage,
-    ) -> InspectionFuture<'a, bool> {
+    fn websocket<'a>(&'a mut self, message: &'a WebSocketMessage) -> InspectionFuture<'a, bool> {
         Box::pin(async move {
-            message
-                .upgrade_response
-                .extensions_mut()
-                .insert(abyss_agent_hook::ParsedDuringInspection);
-            if let Some(body) = &message.captured_body {
+            if let Some(body) = &message.captured_body
+                && body.json().and_then(|frame| frame["type"].as_str()) == Some("response.create")
+            {
                 self.correlate(body);
             }
             let scope = self

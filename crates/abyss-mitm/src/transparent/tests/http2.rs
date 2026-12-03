@@ -433,10 +433,7 @@ impl RequestForwardingControl for InspectOutput {
 }
 
 impl crate::ResponseInspection for InspectOutput {
-    fn http<'a>(
-        &'a mut self,
-        exchange: &'a HttpExchange,
-    ) -> crate::InspectionFuture<'a, http::Extensions> {
+    fn http<'a>(&'a mut self, exchange: &'a HttpExchange) -> crate::InspectionFuture<'a, ()> {
         Box::pin(async move {
             if exchange.request.uri().path() == "/duplex" {
                 assert_eq!(exchange.request.body().json().unwrap()["input"], "test");
@@ -450,13 +447,13 @@ impl crate::ResponseInspection for InspectOutput {
                     exchange.flow.flow_id.to_string(),
                 ))
             } else {
-                Ok(http::Extensions::new())
+                Ok(())
             }
         })
     }
     fn websocket<'a>(
         &'a mut self,
-        _: &'a mut crate::WebSocketMessage,
+        _: &'a crate::WebSocketMessage,
     ) -> crate::InspectionFuture<'a, bool> {
         unreachable!("HTTP/2 does not upgrade to WebSocket")
     }
@@ -516,6 +513,7 @@ async fn allowed_early_response_preserves_subsequent_upload_data_and_trailers() 
     assert_eq!(response.status(), StatusCode::ACCEPTED);
     let mut response = response.into_body();
     assert_eq!(response.data().await.unwrap().unwrap(), b"accepted"[..]);
+    assert!(fixture.capture.0.lock().is_empty());
     upload
         .send_data(Bytes::from_static(b"last"), false)
         .unwrap();
@@ -523,6 +521,7 @@ async fn allowed_early_response_preserves_subsequent_upload_data_and_trailers() 
     trailers.insert("x-upload", "complete".parse().unwrap());
     upload.send_trailers(trailers).unwrap();
     let captures = fixture.captured(1).await;
+    assert_eq!(captures.len(), 1);
     assert_eq!(captures[0].request.body().bytes(), b"firstlast");
     drop(sender);
     fixture.close().await;
