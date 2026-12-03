@@ -875,6 +875,32 @@ async fn cancellation_of_an_idle_response_releases_the_origin_stream() {
 }
 
 #[tokio::test]
+async fn inspected_reset_records_the_complete_request_and_incomplete_response_once() {
+    let fixture = Fixture::start(InspectOutput, 2 * 1024 * 1024).await;
+    let mut sender = fixture.sender.clone().ready().await.unwrap();
+    let request = Request::post(format!("https://{}/reset-inspected", fixture.authority))
+        .body(())
+        .unwrap();
+    let (response, mut upload) = sender.send_request(request, false).unwrap();
+    upload
+        .send_data(Bytes::from_static(b"complete request"), true)
+        .unwrap();
+    assert!(
+        response.await.is_err(),
+        "partial provider output must stay withheld"
+    );
+    let captured = fixture.captured(1).await;
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0].request.body().raw_bytes(), b"complete request");
+    let body = captured[0].response.body();
+    assert!(body.raw_truncated());
+    assert!(!body.raw_bytes().is_empty());
+    assert!(body.raw_bytes().iter().all(|&byte| byte == b'x'));
+    drop(sender);
+    fixture.close().await;
+}
+
+#[tokio::test]
 async fn cancellation_retains_observed_response_bytes_as_incomplete() {
     let fixture = Fixture::start(crate::transparent::UncontrolledForwarding, 1024).await;
     let mut sender = fixture.sender.clone().ready().await.unwrap();
@@ -1082,40 +1108,54 @@ async fn serve_origin(
                     )
                     .unwrap();
             }
-            let response = Response::builder()
-                .version(Version::HTTP_2)
-                .header("content-type", "application/octet-stream")
-                .body(())
-                .unwrap();
-            let mut stream = respond.send_response(response, false).unwrap();
-            if path == "/idle" {
-                let reason = std::future::poll_fn(|cx| stream.poll_reset(cx))
-                    .await
-                    .unwrap();
-                assert_eq!(reason, h2::Reason::CANCEL);
-                return;
-            }
-            crate::transparent::http2::body::send_data(&mut stream, Bytes::from(bytes))
-                .await
-                .unwrap();
-            if matches!(
-                path.as_str(),
-                "/cancel-after-data" | "/disconnect-after-data"
-            ) {
-                let reason = std::future::poll_fn(|cx| stream.poll_reset(cx)).await;
-                if path == "/cancel-after-data" {
-                    assert_eq!(reason.unwrap(), h2::Reason::CANCEL);
-                }
-                return;
-            }
-            let mut trailers = HeaderMap::new();
-            trailers.insert("x-response-trailer", "complete".parse().unwrap());
-            stream.send_trailers(trailers).unwrap();
+            write_origin_response(&path, bytes, respond).await;
         });
     }
     while let Some(result) = workers.join_next().await {
         result.unwrap();
     }
+}
+
+async fn write_origin_response(
+    path: &str,
+    bytes: Vec<u8>,
+    mut respond: h2::server::SendResponse<Bytes>,
+) {
+    let response = Response::builder()
+        .version(Version::HTTP_2)
+        .header("content-type", "application/octet-stream")
+        .body(())
+        .unwrap();
+    let mut stream = respond.send_response(response, false).unwrap();
+    if path == "/reset-inspected" {
+        // Exceed the initial stream window, so credit must return from the reader
+        // before the origin can reset. No timing delay is needed.
+        crate::transparent::http2::body::send_data(&mut stream, vec![b'x'; 1024 * 1024].into())
+            .await
+            .unwrap();
+        stream.send_reset(h2::Reason::CANCEL);
+        return;
+    }
+    if path == "/idle" {
+        let reason = std::future::poll_fn(|cx| stream.poll_reset(cx))
+            .await
+            .unwrap();
+        assert_eq!(reason, h2::Reason::CANCEL);
+        return;
+    }
+    crate::transparent::http2::body::send_data(&mut stream, Bytes::from(bytes))
+        .await
+        .unwrap();
+    if matches!(path, "/cancel-after-data" | "/disconnect-after-data") {
+        let reason = std::future::poll_fn(|cx| stream.poll_reset(cx)).await;
+        if path == "/cancel-after-data" {
+            assert_eq!(reason.unwrap(), h2::Reason::CANCEL);
+        }
+        return;
+    }
+    let mut trailers = HeaderMap::new();
+    trailers.insert("x-response-trailer", "complete".parse().unwrap());
+    stream.send_trailers(trailers).unwrap();
 }
 
 #[tokio::test]

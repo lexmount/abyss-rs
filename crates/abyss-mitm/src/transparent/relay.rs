@@ -292,7 +292,17 @@ where
         {
             let mut retained =
                 RetainedBody::new(max_body_bytes.saturating_add(head_buffer.head_bytes().len()));
-            let capture = Box::pin(forward_response(
+            let observed = |capture: &MessageCapture| HttpExchange {
+                flow: self.context.clone(),
+                request: request_with_body(
+                    self.first_request.clone(),
+                    request_capture.body.clone(),
+                ),
+                response: response_with_body(head.clone(), capture.body.clone()),
+                request_sent_at: request_capture.at,
+                response_ended_at: capture.at,
+            };
+            let capture = match Box::pin(forward_response(
                 &mut stream,
                 &mut retained,
                 &self.first_request,
@@ -302,12 +312,13 @@ where
             ))
             .await
             .and_then(|mut capture| {
-                capture
-                    .agent_write_error
-                    .take()
-                    .map_or_else(|| Ok(capture), Err)
-            });
-            let capture = match capture {
+                if let Some(error) = capture.agent_write_error.take() {
+                    hooks.submit(observed(&capture));
+                    Err(error)
+                } else {
+                    Ok(capture)
+                }
+            }) {
                 Err(TransparentFlowError::Io { source, .. })
                     if source.kind() == std::io::ErrorKind::FileTooLarge =>
                 {
@@ -322,16 +333,7 @@ where
                 }
                 other => other?,
             };
-            let exchange = HttpExchange {
-                flow: self.context.clone(),
-                request: request_with_body(
-                    self.first_request.clone(),
-                    request_capture.body.clone(),
-                ),
-                response: response_with_body(head.clone(), capture.body.clone()),
-                request_sent_at: request_capture.at,
-                response_ended_at: capture.at,
-            };
+            let exchange = observed(&capture);
             if let Err(rejection) =
                 super::forwarding::inspect_http(inspection.as_mut(), exchange.clone()).await
             {

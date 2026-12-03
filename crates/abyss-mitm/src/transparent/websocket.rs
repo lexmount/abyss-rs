@@ -3,9 +3,9 @@
 //! Once a request receives `101 Switching Protocols`, HTTP body framing no
 //! longer applies. This module switches the two plaintext streams into
 //! WebSocket message streams, applies optional request decisions, and submits
-//! observation events only for messages allowed to proceed.
+//! observation events independently of response decisions.
 
-use std::{collections::VecDeque, io::ErrorKind, time::SystemTime};
+use std::{collections::VecDeque, io::ErrorKind, sync::Arc, time::SystemTime};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use http::{Request, Response};
@@ -74,7 +74,7 @@ impl ForwardedWebSocketMessage {
         flow: &FlowContext,
         upgrade: &WebSocketUpgrade,
         sequence: &mut u64,
-    ) -> Result<Option<WebSocketMessage>, TransparentFlowError> {
+    ) -> Result<Option<Arc<WebSocketMessage>>, TransparentFlowError> {
         let Some(mut hook_message) = hook_message_from_websocket(
             flow,
             upgrade,
@@ -85,7 +85,7 @@ impl ForwardedWebSocketMessage {
             return Ok(None);
         };
         hook_message.captured_body = self.captured_body.take();
-        Ok(Some(hook_message))
+        Ok(Some(Arc::new(hook_message)))
     }
 }
 
@@ -401,6 +401,7 @@ where
                     forwarded.captured_body = Some(body);
                 }
                 if let Some(message) = forwarded.hook_message(flow, upgrade, &mut progress.sequence)? {
+                    hooks.submit_websocket_message(Arc::clone(&message));
                     if let Some(turn) = turn {
                         progress.pending.start(turn.inspector);
                     }
@@ -409,7 +410,6 @@ where
                         client_ws.reject(&rejection).await?;
                         return Err(rejection.into());
                     }
-                    hooks.submit_websocket_message(message);
                 }
                 if !upstream_ws.send_client_message(forwarded, &mut progress.outcome).await? {
                     break;
@@ -652,6 +652,7 @@ where
         pending.streaming_turns = pending.streaming_turns.saturating_sub(1);
     }
     if let Some(message) = forwarded.hook_message(flow, upgrade, sequence)? {
+        hooks.submit_websocket_message(Arc::clone(&message));
         if let Some(inspector) = &mut pending.inspector {
             pending.bytes = pending.bytes.saturating_add(forwarded.message.len());
             if pending.bytes > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES
@@ -682,7 +683,6 @@ where
                     }
                 }
             };
-            hooks.submit_websocket_message(message);
             match release {
                 Ok(false) => return Ok(true),
                 Err(rejection) => {
@@ -706,7 +706,6 @@ where
                 }
             }
         }
-        hooks.submit_websocket_message(message);
     }
     client
         .send(forwarded.message, FlowOperation::WriteAgentWebSocket)

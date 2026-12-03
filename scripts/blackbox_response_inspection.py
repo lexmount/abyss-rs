@@ -169,6 +169,18 @@ class Origin(socketserver.BaseRequestHandler):
                 self.request.sendall(b"def")
         else:
             body = exact(self.request, int(headers[b"content-length"]))
+            if b"wire-limit" in body:
+                # Only the final framing byte exceeds the broker's 16 MiB retention limit.
+                limit = 16 * 1024 * 1024
+                end = b"\r\n0\r\n\r\n"
+                size = limit + 1 - len(f"{limit - 1:x}\r\n".encode()) - len(end)
+                payload = json.dumps(document(ALLOWED)).encode().ljust(size)
+                self.request.sendall(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                    b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                    + f"{size:x}\r\n".encode() + payload + end
+                )
+                return
             self.request.sendall(
                 response_wire(DENIED if b"case-b" in body else ALLOWED)
             )
@@ -209,8 +221,9 @@ def queued_plugin_disconnect(broker, endpoint, origin):
     print("PASS queued create keeps its selected plugin through disconnect", flush=True)
 
 
-def close_while_plugin_decides(broker, origin):
+def close_while_plugin_decides(broker, origin, endpoint):
     origin.early_close.clear()
+    observer = Plugin(endpoint, capabilities=["agent_events"])
     try:
         with broker.connect("plain.invalid:80") as client:
             open_responses(client)
@@ -224,8 +237,13 @@ def close_while_plugin_decides(broker, origin):
             assert origin.decision_started.wait(3)
             websocket_send(client, b"", opcode=8)
             assert origin.early_close.wait(3)
+            records = [read_frame(observer.stream)["event"] for _ in range(2)]
+            assert [e["side"] for e in records] == ["request", "response"]
+            assert records[0]["conversation"]["entries"][0]["text"] == "close-during-allow"
+            assert records[1]["conversation"]["entries"][0]["text"] == ALLOWED
     finally:
         origin.finish_decision.set()
+        observer.close()
         origin.release_sse.clear()
     print(
         "PASS client close cancels queued inference while a plugin decides", flush=True
@@ -308,6 +326,12 @@ def observe_completed_exchanges(broker, endpoint):
                 assert [e["event_id"] for e in events] == [
                     e["event_id"] for e in frames[0]["context"]["events"]
                 ]
+        response = request(broker, b'{"model":"fixture","input":"wire-limit"}')
+        assert response.startswith(b"HTTP/1.1 413") and ALLOWED.encode() not in response
+        events = [read_frame(plugin.stream)["event"] for _ in range(2)]
+        assert [e["side"] for e in events] == ["request", "response"]
+        assert events[0]["conversation"]["entries"][0]["text"] == "wire-limit"
+        assert events[1]["conversation"]["entries"][0]["text"] == ALLOWED
     finally:
         plugin.close()
     print("PASS one audit event per side after both allowed and blocked decisions", flush=True)
@@ -494,7 +518,7 @@ def exercise(broker, endpoint, origin):
                 ["done-case-a"],
                 ["done-case-b"],
             ]
-            close_while_plugin_decides(broker, origin)
+            close_while_plugin_decides(broker, origin, endpoint)
             # A cancelled agent connection does not retire the plugin's IPC stream.
             assert request(broker, b'{"input":"case-b"}').startswith(b"HTTP/1.1 403")
             assert seen[-1][1]["request"] == ["case-b"]

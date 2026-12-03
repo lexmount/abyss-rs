@@ -69,7 +69,7 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         (
             Response<super::super::CapturedBody>,
             SystemTime,
-            Option<super::body::RetainedResponse>,
+            Result<Option<super::body::RetainedResponse>, TransparentFlowError>,
         ),
         TransparentFlowError,
     > {
@@ -79,19 +79,18 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         let end_of_stream = body.is_end_stream();
         let response_head = Response::from_parts(parts, ());
         if inspected {
-            let retained = super::body::RetainedResponse::read(
+            let (capture, retained) = super::body::RetainedResponse::read(
                 body,
                 respond,
                 self.engine.max_http1_body_bytes,
                 &self.context,
+                response_head.headers(),
             )
-            .await?;
-            let capture =
-                retained.capture(self.engine.max_http1_body_bytes, response_head.headers());
+            .await;
             return Ok((
                 response_head.map(|()| capture),
                 SystemTime::now(),
-                Some(retained),
+                retained.map(Some),
             ));
         }
         let downstream = respond
@@ -105,7 +104,11 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
                 .await
         };
         let response_ended_at = SystemTime::now();
-        Ok::<_, TransparentFlowError>((response_head.map(|()| capture), response_ended_at, None))
+        Ok::<_, TransparentFlowError>((
+            response_head.map(|()| capture),
+            response_ended_at,
+            Ok(None),
+        ))
     }
 
     async fn request_connection(
@@ -311,10 +314,10 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
     async fn deliver_response(
         exchange: &HttpExchange,
         inspection: Option<Box<dyn super::super::ResponseInspection>>,
-        retained: Option<super::body::RetainedResponse>,
+        retained: Result<Option<super::body::RetainedResponse>, TransparentFlowError>,
         respond: &mut SendResponse<Bytes>,
     ) -> Result<(), TransparentFlowError> {
-        if let (Some(mut inspection), Some(retained)) = (inspection, retained) {
+        if let (Some(mut inspection), Some(retained)) = (inspection, retained?) {
             super::super::forwarding::inspect_http(inspection.as_mut(), exchange.clone()).await?;
             retained
                 .deliver(respond, exchange.response.clone().map(|_| ()))

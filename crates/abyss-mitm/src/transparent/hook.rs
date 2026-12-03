@@ -490,8 +490,11 @@ impl HookDispatcher {
 
     /// Submits one WebSocket message without waiting for hook execution.
     #[tracing::instrument(level = "trace", skip_all)]
-    pub(super) fn submit_websocket_message(&self, message: WebSocketMessage) -> HookDispatchStatus {
-        self.submit_event(HookEvent::WebSocketMessage(Box::new(message)))
+    pub(super) fn submit_websocket_message(
+        &self,
+        message: Arc<WebSocketMessage>,
+    ) -> HookDispatchStatus {
+        self.submit_event(HookEvent::WebSocketMessage(message))
     }
 
     #[tracing::instrument(level = "trace", skip_all)]
@@ -575,7 +578,7 @@ async fn run_hook_worker(chain: HookChain, mut receiver: mpsc::Receiver<HookEven
 #[derive(Debug)]
 enum HookEvent {
     HttpExchange(Box<HttpExchange>),
-    WebSocketMessage(Box<WebSocketMessage>),
+    WebSocketMessage(Arc<WebSocketMessage>),
 }
 
 impl HookEvent {

@@ -133,47 +133,60 @@ impl RetainedResponse {
         respond: &mut h2::server::SendResponse<Bytes>,
         limit: usize,
         flow: &super::super::FlowContext,
-    ) -> Result<Self, super::super::TransparentFlowError> {
+        headers: &HeaderMap,
+    ) -> (
+        CapturedBody,
+        Result<Self, super::super::TransparentFlowError>,
+    ) {
         let ended_on_headers = source.is_end_stream();
         let mut bytes = Vec::new();
-        while let Some(chunk) = poll_fn(|cx| {
-            if let Poll::Ready(reset) = respond.poll_reset(cx) {
-                return Poll::Ready(Some(Err(reset
-                    .err()
-                    .unwrap_or_else(|| h2::Reason::CANCEL.into()))));
+        let trailers = async {
+            while let Some(chunk) = poll_fn(|cx| {
+                if let Poll::Ready(reset) = respond.poll_reset(cx) {
+                    return Poll::Ready(Some(Err(reset
+                        .err()
+                        .unwrap_or_else(|| h2::Reason::CANCEL.into()))));
+                }
+                source.poll_data(cx)
+            })
+            .await
+            {
+                let chunk = chunk.map_err(super::error)?;
+                let available = limit.saturating_sub(bytes.len());
+                bytes.extend_from_slice(&chunk[..chunk.len().min(available)]);
+                if chunk.len() > available {
+                    return Err(super::super::LocalRejection::new(
+                        http::StatusCode::PAYLOAD_TOO_LARGE,
+                        "inspection_body_too_large",
+                        "Response exceeds inspection limit",
+                        flow.flow_id.to_string(),
+                    )
+                    .into());
+                }
+                source
+                    .flow_control()
+                    .release_capacity(chunk.len())
+                    .map_err(super::error)?;
             }
-            source.poll_data(cx)
-        })
-        .await
-        {
-            let chunk = chunk.map_err(super::error)?;
-            if chunk.len() > limit.saturating_sub(bytes.len()) {
-                return Err(super::super::LocalRejection::new(
-                    http::StatusCode::PAYLOAD_TOO_LARGE,
-                    "inspection_body_too_large",
-                    "Response exceeds inspection limit",
-                    flow.flow_id.to_string(),
-                )
-                .into());
-            }
-            bytes.extend_from_slice(&chunk);
-            source
-                .flow_control()
-                .release_capacity(chunk.len())
-                .map_err(super::error)?;
+            source.trailers().await.map_err(super::error)
         }
-        let trailers = source.trailers().await.map_err(super::error)?;
-        Ok(Self {
-            bytes: bytes.into(),
-            trailers,
-            ended_on_headers,
-        })
-    }
-
-    pub(super) fn capture(&self, limit: usize, headers: &HeaderMap) -> CapturedBody {
-        let mut body = CapturedBody::from_bytes(self.bytes.clone()).with_decode_limit(limit);
-        ContentDecoder::prepare_body(headers, &mut body);
-        body
+        .await;
+        let bytes = Bytes::from(bytes);
+        let mut capture = if trailers.is_ok() {
+            CapturedBody::from_bytes(bytes.clone())
+        } else {
+            CapturedBody::from_truncated_bytes(bytes.clone())
+        }
+        .with_decode_limit(limit);
+        ContentDecoder::prepare_body(headers, &mut capture);
+        (
+            capture,
+            trailers.map(|trailers| Self {
+                bytes,
+                trailers,
+                ended_on_headers,
+            }),
+        )
     }
 
     pub(super) async fn deliver(
