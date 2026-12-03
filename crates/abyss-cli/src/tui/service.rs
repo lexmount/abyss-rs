@@ -54,13 +54,13 @@ impl Sample {
 
 pub(super) enum Action {
     Routes(ModelRouteCommand),
-    Connectors(Option<abyss_broker_config::connectors::ConnectorChange>),
+    Connectors(Option<abyss_delivery_plugin::connectors::ConnectorChange>),
     Settings,
     Set(Setting, bool),
 }
 
 pub(super) enum Reply {
-    Connectors(u32, Box<[abyss_broker_config::connectors::ConnectorInfo]>),
+    Connectors(u32, Box<[abyss_delivery_plugin::connectors::ConnectorInfo]>),
     Routes(Routes),
     Models(Box<[Model]>),
     Settings {
@@ -117,7 +117,8 @@ impl Action {
             }
             Self::Connectors(change) => Ok(Reply::Connectors(
                 endpoint.pid(),
-                endpoint.connector_client()?.connectors(change.as_ref())?,
+                crate::delivery::DeliveryConnection::for_connectors(&endpoint)?
+                    .connectors(change.as_ref())?,
             )),
             Self::Settings => {
                 let broker = endpoint.owned_explicit_client()?;

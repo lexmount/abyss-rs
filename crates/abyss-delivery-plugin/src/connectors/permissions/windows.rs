@@ -1,4 +1,4 @@
-//! Access rules for the Windows broker registry and operator token.
+//! Access rules for the Windows plugin registry and operator token.
 
 use std::{io, os::windows::fs::MetadataExt as _, path::Path};
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;

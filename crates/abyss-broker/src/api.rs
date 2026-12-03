@@ -32,7 +32,6 @@ use crate::{
 
 #[derive(Clone)]
 struct AppState {
-    connectors: Option<(Arc<crate::connectors::Connectors>, AuthState)>,
     proxy: ProxyService,
     runtime_config: RuntimeConfigService,
     diagnostics: BrokerDiagnosticsService,
@@ -130,11 +129,7 @@ pub async fn serve(
     let shutdown_handle = ShutdownHandle {
         sender: Arc::new(Mutex::new(Some(shutdown_tx))),
     };
-    let connectors = connector_services(&runtime_policy_path, &auth_token_file, &plugin_endpoint)
-        .inspect_err(|error| tracing::error!(%error, "HTTPS connectors unavailable; check the registry and operator directory before restarting"))
-        .ok();
     let state = AppState {
-        connectors,
         proxy: proxy.clone(),
         runtime_config: RuntimeConfigService::new(mitm, hooks, network, runtime_policy_path),
         diagnostics,
@@ -222,18 +217,6 @@ where
     }
 }
 
-fn connector_services(
-    policy: &std::path::Path,
-    token: &std::path::Path,
-    endpoint: &str,
-) -> Result<(Arc<crate::connectors::Connectors>, AuthState), BrokerError> {
-    let path = policy.with_file_name("connectors").join("registry.json");
-    let bearer_token = crate::connectors::control::issue(token)
-        .map_err(|source| BrokerError::io("issue connector management credential", source))?;
-    let registry = crate::connectors::Connectors::open(path, endpoint.into())?;
-    Ok((Arc::new(registry), AuthState { bearer_token }))
-}
-
 fn router(state: AppState) -> Router {
     let auth = state.auth.clone();
     let protected_routes = Router::new()
@@ -255,54 +238,11 @@ fn router(state: AppState) -> Router {
         .route("/v1/broker/shutdown", post(shutdown_broker))
         .route_layer(middleware::from_fn_with_state(auth, authorize_request));
 
-    let connector_routes = if let Some((_, auth)) = &state.connectors {
-        Router::new()
-            .route(
-                "/v1/connectors",
-                get(list_connectors).post(change_connector),
-            )
-            .route_layer(middleware::from_fn_with_state(
-                auth.clone(),
-                authorize_request,
-            ))
-    } else {
-        let unavailable = || async { axum::http::StatusCode::SERVICE_UNAVAILABLE };
-        Router::new().route("/v1/connectors", get(unavailable).post(unavailable))
-    };
-
     Router::new()
-        .merge(connector_routes)
         .route("/healthz", get(health))
         .route("/v1/proxy/status", get(proxy_status))
         .merge(protected_routes)
         .with_state(state)
-}
-
-async fn list_connectors(
-    State(state): State<AppState>,
-) -> Result<Json<Box<[abyss_broker_config::connectors::ConnectorInfo]>>, BrokerError> {
-    state
-        .connectors
-        .as_ref()
-        .expect("registered connector route")
-        .0
-        .list()
-        .await
-        .map(Json)
-}
-
-async fn change_connector(
-    State(state): State<AppState>,
-    Json(change): Json<abyss_broker_config::connectors::ConnectorChange>,
-) -> Result<Json<Box<[abyss_broker_config::connectors::ConnectorInfo]>>, BrokerError> {
-    state
-        .connectors
-        .as_ref()
-        .expect("registered connector route")
-        .0
-        .change(change)
-        .await
-        .map(Json)
 }
 
 async fn health() -> Json<HealthResponse> {

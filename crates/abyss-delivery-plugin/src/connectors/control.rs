@@ -10,7 +10,7 @@ use std::{
 /// group-readable directory for their administrators; ordinary broker readers
 /// do not automatically receive authority to register an export destination.
 pub fn issue(token_file: &Path) -> io::Result<Arc<str>> {
-    let directory = abyss_broker_config::connectors::control_directory(token_file);
+    let directory = super::control_directory(token_file);
     #[cfg(unix)]
     {
         use std::fs;
@@ -32,7 +32,7 @@ pub fn issue(token_file: &Path) -> io::Result<Arc<str>> {
     #[cfg(windows)]
     super::permissions::operator_directory(&directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
-    let token = crate::auth::generate_token();
+    let token = crate::DeliveryControlServer::generate_token();
     temporary.write_all(token.as_bytes())?;
     #[cfg(unix)]
     {

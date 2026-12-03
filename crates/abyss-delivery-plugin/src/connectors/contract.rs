@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Private control directory scoped to the broker's configured token file.
+/// Private control directory scoped to the delivery plugin's control token file.
 #[must_use]
 pub fn control_directory(token_file: &std::path::Path) -> std::path::PathBuf {
     token_file.with_added_extension("connectors")
@@ -35,7 +35,7 @@ pub enum Authentication {
     Bearer { token: String },
 }
 
-/// One operation against a broker-owned registry.
+/// One operation against a plugin-owned registry.
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]

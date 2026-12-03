@@ -141,18 +141,6 @@ impl BrokerEndpoint {
         Self::discover(paths)
     }
 
-    pub(crate) fn connector_client(&self) -> Result<BrokerClient, CliError> {
-        let status = self.public_client()?.proxy_status()?;
-        if status.process_id != self.pid {
-            return Err(self.identity_error("broker process changed"));
-        }
-        BrokerClient::from_addr_and_token(
-            self.api_addr,
-            &abyss_broker_config::connectors::control_directory(&self.auth_token_file)
-                .join("management.token"),
-        )
-    }
-
     fn read_at(path: &Path, token_file: &Path) -> Result<Option<Self>, CliError> {
         let contents = match fs::read(path) {
             Ok(contents) => contents,

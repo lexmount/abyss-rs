@@ -7,9 +7,12 @@
 
 mod authentication;
 mod config;
+pub mod connectors;
 mod control;
 mod error;
 mod startup_info;
+#[cfg(windows)]
+mod sys;
 mod uploader;
 
 pub use authentication::{

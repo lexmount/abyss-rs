@@ -1,20 +1,31 @@
 //! Durable connector registry and lifecycle of its SDK event subscriptions.
 
 mod adapter;
+mod api;
+mod contract;
+mod control;
 mod permissions;
-mod worker;
-pub use worker::run_worker;
-pub mod control;
+pub(crate) use api::router;
+pub use contract::*;
 
-use abyss_broker_config::connectors::{Authentication, Callback, ConnectorChange, ConnectorInfo};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, fs, io, path::PathBuf};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use self::adapter::Subscription;
-use crate::error::BrokerError;
+#[derive(Debug, thiserror::Error)]
+enum RegistryError {
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("{0}")]
+    Unavailable(&'static str),
+    #[error("{0}: {1}")]
+    Io(&'static str, io::Error),
+    #[error("Connector registry busy")]
+    Busy,
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Record {
@@ -26,7 +37,7 @@ struct Record {
 }
 
 impl Record {
-    fn validate(&self) -> Result<(), BrokerError> {
+    fn validate(&self) -> Result<(), RegistryError> {
         let url = Url::parse(&self.url).ok().filter(|url| {
             url.scheme() == "https"
                 && url.has_host()
@@ -35,17 +46,17 @@ impl Record {
                 && url.fragment().is_none()
         });
         if url.is_none() {
-            return Err(BrokerError::invalid_arguments(
+            return Err(RegistryError::Invalid(
                 "Expected an absolute HTTPS URL without user information or a fragment",
             ));
         }
         if let Authentication::Bearer { token } = &self.auth
             && (token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()))
         {
-            return Err(BrokerError::invalid_arguments("Invalid bearer token"));
+            return Err(RegistryError::Invalid("Invalid bearer token"));
         }
         if self.callbacks.as_ref() != [Callback::AgentEvent] {
-            return Err(BrokerError::invalid_arguments(
+            return Err(RegistryError::Invalid(
                 "Expected one agent_event subscription",
             ));
         }
@@ -68,31 +79,31 @@ struct State {
     subscriptions: BTreeMap<String, Subscription>,
 }
 
-pub struct Connectors {
+struct Connectors {
     path: PathBuf,
-    endpoint: Arc<str>,
+    endpoint: Option<String>,
     state: Mutex<State>,
 }
 
 impl Connectors {
-    pub(crate) fn open(path: PathBuf, endpoint: Arc<str>) -> Result<Self, BrokerError> {
+    fn open(path: PathBuf, endpoint: Option<String>) -> Result<Self, RegistryError> {
         let directory = path.parent().expect("registry has a parent");
         permissions::private_directory(directory)
-            .map_err(|source| BrokerError::io("open private connector directory", source))?;
+            .map_err(|source| RegistryError::Io("open private connector directory", source))?;
         let records: Vec<Record> = match path.symlink_metadata() {
             Ok(metadata) if !metadata.is_file() => {
-                return Err(BrokerError::invalid_config(
+                return Err(RegistryError::Unavailable(
                     "Expected a regular connector registry file",
                 ));
             }
             Ok(_) => {
                 let bytes = fs::read(&path)
-                    .map_err(|source| BrokerError::io("read connector registry", source))?;
+                    .map_err(|source| RegistryError::Io("read connector registry", source))?;
                 serde_json::from_slice(&bytes)
-                    .map_err(|_| BrokerError::invalid_config("Invalid connector registry"))?
+                    .map_err(|_| RegistryError::Unavailable("Invalid connector registry"))?
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(BrokerError::io("read connector registry", error)),
+            Err(error) => return Err(RegistryError::Io("read connector registry", error)),
         };
         let mut subscriptions = BTreeMap::new();
         for record in &records {
@@ -116,13 +127,13 @@ impl Connectors {
 
     // Bound time in the queue separately from a worker handshake. Refuse busy
     // changes before touching persistent state or starting a worker.
-    async fn lock(&self) -> Result<tokio::sync::MutexGuard<'_, State>, BrokerError> {
+    async fn lock(&self) -> Result<tokio::sync::MutexGuard<'_, State>, RegistryError> {
         tokio::time::timeout(std::time::Duration::from_secs(10), self.state.lock())
             .await
-            .map_err(|_| BrokerError::ConnectorBusy)
+            .map_err(|_| RegistryError::Busy)
     }
 
-    pub(crate) async fn list(&self) -> Result<Box<[ConnectorInfo]>, BrokerError> {
+    async fn list(&self) -> Result<Box<[ConnectorInfo]>, RegistryError> {
         Ok(self
             .lock()
             .await?
@@ -132,10 +143,7 @@ impl Connectors {
             .collect())
     }
 
-    pub(crate) async fn change(
-        &self,
-        change: ConnectorChange,
-    ) -> Result<Box<[ConnectorInfo]>, BrokerError> {
+    async fn change(&self, change: ConnectorChange) -> Result<Box<[ConnectorInfo]>, RegistryError> {
         let mut state = self.lock().await?;
         let mut records = state.records.clone();
         let (id, start) = match change {
@@ -160,17 +168,17 @@ impl Connectors {
                 let record = records
                     .iter_mut()
                     .find(|record| record.id == id)
-                    .ok_or_else(|| BrokerError::invalid_arguments("Unknown connector ID"))?;
+                    .ok_or(RegistryError::Invalid("Unknown connector ID"))?;
                 if record.enabled == enabled {
                     return Ok(records.iter().map(Record::info).collect());
                 }
                 record.enabled = enabled;
                 let start = if enabled {
                     // Complete the actual IPC handshake before acknowledging enable.
-                    let stream = Subscription::connect(&self.endpoint, record)
+                    let stream = Subscription::connect(self.endpoint.as_deref(), record)
                         .await
                         .map_err(|_| {
-                            BrokerError::invalid_config("Connector broker handshake failed")
+                            RegistryError::Unavailable("Connector broker handshake failed")
                         })?;
                     Some((record.clone(), stream))
                 } else {
@@ -182,14 +190,9 @@ impl Connectors {
                 let index = records
                     .iter()
                     .position(|record| record.id == id)
-                    .ok_or_else(|| BrokerError::invalid_arguments("Unknown connector ID"))?;
+                    .ok_or(RegistryError::Invalid("Unknown connector ID"))?;
                 records.remove(index);
                 (id, None)
-            }
-            _ => {
-                return Err(BrokerError::invalid_arguments(
-                    "Unsupported connector operation",
-                ));
             }
         };
         self.save(&records)?;
@@ -206,7 +209,7 @@ impl Connectors {
         Ok(state.records.iter().map(Record::info).collect())
     }
 
-    fn save(&self, records: &[Record]) -> Result<(), BrokerError> {
+    fn save(&self, records: &[Record]) -> Result<(), RegistryError> {
         let directory = self.path.parent().expect("registry has a parent");
         let write = || -> io::Result<()> {
             #[cfg(unix)]
@@ -220,11 +223,11 @@ impl Connectors {
             // The rename commits the visible state even if syncing its metadata fails.
             #[cfg(unix)]
             if let Err(error) = parent.sync_all() {
-                tracing::error!(%error, "connector registry installed but rename durability is uncertain");
+                eprintln!("Connector registry installed but directory sync failed: {error}");
             }
             Ok(())
         };
-        write().map_err(|source| BrokerError::io("save connector registry", source))
+        write().map_err(|source| RegistryError::Io("save connector registry", source))
     }
 }
 
@@ -236,16 +239,16 @@ mod tests {
     async fn busy_registry_rejects_an_operation_before_mutation() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("connectors/registry.json");
-        let registry = Connectors::open(path.clone(), Arc::from("unused")).unwrap();
+        let registry = Connectors::open(path.clone(), Some("unused".into())).unwrap();
         let held = registry.state.lock().await;
         let add = ConnectorChange::Add {
             url: "https://receiver.test/events".into(),
             auth: Authentication::None,
-            callbacks: abyss_broker_config::connectors::event_subscription(),
+            callbacks: event_subscription(),
         };
         assert!(matches!(
             registry.change(add).await,
-            Err(BrokerError::ConnectorBusy)
+            Err(RegistryError::Busy)
         ));
         drop(held);
         assert!(registry.list().await.unwrap().is_empty());
@@ -256,11 +259,11 @@ mod tests {
     async fn settings_survive_reopen_without_disclosing_the_bearer() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("connectors/registry.json");
-        let open = || Connectors::open(path.clone(), "unused".into()).unwrap();
+        let open = || Connectors::open(path.clone(), Some("unused".into())).unwrap();
         let registry = open();
         let add = |url: &str| ConnectorChange::Add {
             url: url.to_owned(),
-            callbacks: abyss_broker_config::connectors::event_subscription(),
+            callbacks: event_subscription(),
             auth: Authentication::Bearer {
                 token: "test-secret".into(),
             },

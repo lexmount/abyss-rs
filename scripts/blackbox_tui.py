@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 import pyte
 
+from connector_plugin_fixture import dashboard_plugin
 from blackbox_model_route_cli import prepare, running_broker
 
 
@@ -201,7 +202,7 @@ def verify(distribution, root):
         term.wait("Capture settings")
         term.key("1")
         term.wait("Observed agents")
-        with running_broker(binaries, root, env):
+        with running_broker(binaries, root, env), dashboard_plugin(binaries, root, env):
             term.wait("Online")
             term.wait("No Agent activity")
             nav = next(i for i, row in enumerate(term.screen.display) if "Home" in row)

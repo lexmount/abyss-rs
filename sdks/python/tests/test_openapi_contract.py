@@ -8,7 +8,6 @@ import yaml
 
 SPEC_PATH = Path(__file__).resolve().parents[3] / "specs" / "broker-rest-api" / "openapi.yaml"
 EXPECTED_OPERATIONS = {
-    "/v1/connectors": {"get": "listConnectors", "post": "changeConnector"},
     "/healthz": {"get": "getHealth"},
     "/v1/proxy/status": {"get": "getProxyStatus"},
     "/v1/network/config": {"get": "getNetworkConfig", "put": "updateNetworkConfig"},
@@ -46,10 +45,6 @@ class BrokerRestOpenApiTests(unittest.TestCase):
         self.assertEqual(self.document["security"], [{"localBearer": []}])
         self.assertEqual(self.document["paths"]["/healthz"]["get"]["security"], [])
         self.assertEqual(self.document["paths"]["/v1/proxy/status"]["get"]["security"], [])
-
-    def test_connector_operations_require_the_operator_bearer(self) -> None:
-        for operation in self.document["paths"]["/v1/connectors"].values():
-            self.assertEqual(operation["security"], [{"connectorBearer": []}])
 
     def test_every_local_reference_resolves(self) -> None:
         for reference in _references(self.document):

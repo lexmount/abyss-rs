@@ -5,7 +5,6 @@
     reason = "The native TLS and hook policy types depend on the existing MITM TLS dependency graph."
 )]
 
-pub mod connectors;
 pub mod ingress;
 pub mod runtime;
 pub mod startup;

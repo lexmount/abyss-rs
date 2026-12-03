@@ -56,6 +56,7 @@ async fn run(arguments: Arguments) -> Result<(), DeliveryPluginError> {
         arguments.group_readable_control_files,
         authentication,
         Arc::clone(&uploader),
+        config.broker_endpoint.clone(),
     )
     .await?;
     let worker_result = run_worker(arguments, config, uploader, &control).await;

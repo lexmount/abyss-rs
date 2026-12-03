@@ -21,7 +21,7 @@ use signal_hook::{
 use crate::{
     broker::ProxyLifecycle, error::CliError, model_route::ModelRouteCommand, paths::CliPaths,
 };
-use abyss_broker_config::connectors::{
+use abyss_delivery_plugin::connectors::{
     Authentication, ConnectorChange, ConnectorInfo, event_subscription,
 };
 use routes::{Picker, RouteMenu};

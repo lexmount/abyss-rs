@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Check real broker event delivery, permission boundaries and receiver authentication."""
 
-from contextlib import ExitStack, closing
-from http.client import HTTPConnection
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
-from queue import Empty, Queue
 import ssl
 import subprocess
 import sys
+from contextlib import ExitStack, closing
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from queue import Empty, Queue
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
@@ -18,7 +18,7 @@ from unittest.mock import patch
 from blackbox_abyss_broker_upstream import Broker, LocalServer, NextHop
 from blackbox_agent_parsing import Provider
 from blackbox_request_blocking import request
-
+from connector_plugin_fixture import DeliveryPlugin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks/python"))
 from abyss_sdk.plugin.framing import read_json_frame, write_json_frame
@@ -39,12 +39,14 @@ class Receiver(BaseHTTPRequestHandler):
         pass
 
 
-def control(broker, body=None, *, expected=200, credential=None):
+def control(plugin, body=None, *, expected=200, credential=None):
     token = (
         credential
-        or (broker.directory / "token.connectors/management.token").read_text()
+        or (
+            plugin.directory / "delivery-control.token.connectors/management.token"
+        ).read_text()
     )
-    conn = HTTPConnection(broker.api, timeout=5)
+    conn = HTTPConnection(plugin.api, timeout=30)
     try:
         conn.request(
             "GET" if body is None else "POST",
@@ -86,20 +88,19 @@ def deliveries(receiver, expected, reference):
             assert not any(h.get("value") == "Bearer private" for h in event["headers"])
 
 
-def windows_operator_rotation(broker, saved):
+def windows_operator_rotation(plugin, saved):
     # Exercise the documented SYSTEM-to-operator provisioning and a subsequent
     # rotation using only disposable files and unassigned fixture account SIDs.
-    directory = broker.directory / "token.connectors"
+    directory = plugin.directory / "delivery-control.token.connectors"
     previous_sid = None
     for rid in (1001, 1002):
         sid = f"S-1-5-21-123456789-123456789-123456789-{rid}"
         old_token = (directory / "management.token").read_text()
-        broker.close()
-        directory.rename(broker.directory / f"retired-{rid}")
-        with patch.dict(os.environ, {"ABYSS_CONNECTOR_OPERATOR_SID": sid}):
-            broker.restart()
-        control(broker, credential=old_token, expected=401)
-        assert control(broker) == [saved]
+        plugin.close()
+        directory.rename(plugin.directory / f"retired-{rid}")
+        plugin.restart(ABYSS_CONNECTOR_OPERATOR_SID=sid)
+        control(plugin, credential=old_token, expected=401)
+        assert control(plugin) == [saved]
         command = (
             "$ErrorActionPreference='Stop';"
             "$acl=[System.IO.File]::GetAccessControl($env:TEST_TOKEN_PATH);"
@@ -117,31 +118,42 @@ def windows_operator_rotation(broker, saved):
         previous_sid = sid
 
 
-def check(broker, receiver):
+def check(broker, plugin, receiver):
+    for method in ("GET", "POST"):
+        with closing(HTTPConnection(broker.api, timeout=5)) as connection:
+            connection.request(
+                method,
+                "/v1/connectors",
+                headers={"Authorization": "Bearer " + broker.token},
+            )
+            assert connection.getresponse().status == 404, (
+                "connector route unexpectedly exists on broker"
+            )
+    control(plugin, credential=plugin.token_file.read_text().strip(), expected=401)
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
     broker.request("PUT", "/v1/hooks/config", policy)
     base = f"https://localhost:{receiver.server_port}"
-    control(broker, credential=broker.token, expected=401)
-    control(broker, {"op": "add", "url": "http://localhost"}, expected=400)
+    control(plugin, credential=broker.token, expected=401)
+    control(plugin, {"op": "add", "url": "http://localhost"}, expected=400)
     control(
-        broker,
+        plugin,
         {"op": "add", "url": base, "callbacks": ["inspect_request"]},
         expected=422,
     )
-    public = control(broker, {"op": "add", "url": base + "/public"})[-1]
+    public = control(plugin, {"op": "add", "url": base + "/public"})[-1]
     assert public["callbacks"] == ["agent_event"] and not public["enabled"]
     for token in ("connector-fixture", "invalid"):
         control(
-            broker,
+            plugin,
             {
                 "op": "add",
                 "url": base + "/protected",
                 "auth": {"kind": "bearer", "token": token},
             },
         )
-    for row in control(broker):
-        control(broker, {"op": "set_enabled", "id": row["id"], "enabled": True})
+    for row in control(plugin):
+        control(plugin, {"op": "set_enabled", "id": row["id"], "enabled": True})
     anonymous = ("/public", None, 204)
     valid = ("/protected", "Bearer connector-fixture", 204)
     invalid = ("/protected", "Bearer invalid", 401)
@@ -167,16 +179,16 @@ def check(broker, receiver):
             frames = [read_json_frame(local), read_json_frame(local)]
             assert (marker in json.dumps(frames)) == capture
             deliveries(receiver, [anonymous, valid, invalid], frames)
-        control(broker, {"op": "set_enabled", "id": public["id"], "enabled": False})
+        control(plugin, {"op": "set_enabled", "id": public["id"], "enabled": False})
         emit(broker, "anonymous disabled")
         deliveries(
             receiver, [valid, invalid], [read_json_frame(local), read_json_frame(local)]
         )
-    for row in control(broker):
+    for row in control(plugin):
         if row["id"] != public["id"]:
-            control(broker, {"op": "delete", "id": row["id"]})
-    broker.restart()
-    assert control(broker) == [public]
+            control(plugin, {"op": "delete", "id": row["id"]})
+    plugin.restart()
+    assert control(plugin) == [public]
     emit(broker, "disabled or deleted after restart")
     try:
         receiver.received.get(timeout=0.4)
@@ -185,22 +197,28 @@ def check(broker, receiver):
     else:
         raise AssertionError("disabled or deleted connector received an event")
     if os.name == "nt":
-        windows_operator_rotation(broker, public)
-    control(broker, {"op": "delete", "id": public["id"]})
-    assert control(broker) == []
+        windows_operator_rotation(plugin, public)
+    control(plugin, {"op": "delete", "id": public["id"]})
+    assert control(plugin) == []
     (broker.home / "connectors/registry.json").write_text("invalid json")
-    broker.restart()
+    plugin.restart()
     assert broker.request("GET", "/v1/proxy/status")["lifecycle"] == "running"
-    control(broker, credential=broker.token, expected=503)
+    control(plugin, credential=broker.token, expected=503)
     emit(broker, "proxy still available")
 
 
 def main():
     with ExitStack() as cleanup:
         directory = Path(cleanup.enter_context(TemporaryDirectory()))
+        live = "--codex" in sys.argv[1:]
+        handler = Provider
+        if live:
+            from connector_codex_fixture import ResponsesFixture, real_codex
+
+            handler = ResponsesFixture
         origin, tls_origin, proxy = (
-            LocalServer(Provider),
-            LocalServer(Provider),
+            LocalServer(handler),
+            LocalServer(handler),
             LocalServer(NextHop),
         )
         for server in (origin, tls_origin, proxy):
@@ -222,7 +240,19 @@ def main():
         receiver.received = Queue()
         Thread(target=receiver.serve_forever, daemon=True).start()
         cleanup.callback(receiver.shutdown)
-        check(broker, receiver)
+        name = (
+            "abyss-delivery-plugin.exe" if os.name == "nt" else "abyss-delivery-plugin"
+        )
+        exe = Path(__file__).resolve().parents[1] / "target/debug" / name
+        with DeliveryPlugin(
+            exe,
+            directory / "startup.json",
+            dict(os.environ, ABYSS_HOME=str(broker.home)),
+        ) as plugin:
+            if live:
+                real_codex(broker, plugin, receiver, control)
+                return
+            check(broker, plugin, receiver)
     print(
         "PASS: HTTPS event envelopes, capture boundary, auth, fan-out, disable and delete"
     )

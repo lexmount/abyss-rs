@@ -1,59 +1,29 @@
-# HTTPS connectors for broker events
+# HTTPS connectors in the delivery plugin
 
-A connector subscribes to the existing broker event stream and posts the v1
-agent_event envelope to one administrator-configured HTTPS URL. The payload
-retains the broker's capture-policy decisions. Conversation text, tool content,
-images and application metadata can still contain private information.
+The official `abyss-delivery-plugin` manages HTTPS destinations and delivers events. It works with the existing broker plugin protocol. There is no connector route, configuration, worker mode, or connector credential in the broker. Distributors that already start the official plugin can update it independently of the broker.
 
-Each enabled connector runs a dedicated SDK plugin process. The broker starts its own installed executable in worker mode, passing configuration and the endpoint over a private pipe.
-It performs the usual platform IPC handshake. Separate sessions isolate slow
-destinations, keep events ordered per destination and inherit the bounded,
-best-effort broker event stream. An unsuccessful HTTP status or a timeout ends
-that delivery attempt. HTTP redirects are disabled. The connector sends its own
-optional bearer credential only to its configured destination.
+## Event delivery
 
-The operator-authenticated local GET and POST /v1/connectors endpoints list and mutate
-the broker's single registry. Commands operate on stable IDs. Responses omit
-bearer secrets. A replacement file commits a change before the worker begins sending. A private activation byte releases the worker after the SDK handshake. Closing the control pipe terminates the worker even if its parent exits unexpectedly. New subscriptions and reconnects use the broker's actual IPC endpoint.
+Each enabled destination has its own SDK connection and asynchronous task inside the delivery plugin. The adapter uses the plugin's configured broker endpoint or normal SDK discovery and negotiates the existing agent event capability. After a successful enable handshake and registry write, it posts each typed `BrokerMessage::AgentEvent` to the destination. The envelope, fields and capture policy match a local subscriber's. Slow destinations have separate streams. Delivery is ordered per destination and best effort. A failed HTTP attempt is dropped. Redirects and proxies are disabled. A bearer, when configured, is sent only to its destination.
 
-The callback kind is explicit in the stored configuration and HTTP envelope.
-Only agent_event is supported in this revision. A future decision callback
-requires a distinct SDK subscription, typed reply and deadline at the adapter
-boundary. An event recipient's HTTP body cannot affect broker forwarding.
+An enabled destination reconnects when its stream closes. Disabling or deleting a destination cancels its task and waits for it to finish. Stopping the delivery plugin stops all HTTPS delivery. Restarting the plugin reloads enabled subscriptions from its private registry.
 
-Validation covers persistence, HTTPS-only destinations, authentication, actual
-broker event delivery, capture policy and disabling or removing subscriptions.
+The configuration explicitly lists callback kinds. This revision supports only `agent_event`. The plugin requests no inspection capability. Future callback types belong in the adapter with the corresponding SDK capability, envelope and reply contract. Responses to an event POST never influence broker forwarding.
 
-## Operation
+## Local administration
 
-Use `abyss connector add https://receiver.example/events`, followed by
-`abyss connector enable <id>`. For bearer authentication, pass `--bearer-stdin`
-and supply the secret on standard input. Use `list`, `disable` and `delete`
-with the same broker. Page 4 in the TUI operates on that registry. A distributor
-can configure `product.dashboard.connector_runtime_directory` to select the
-desktop broker. `ABYSS_CONNECTOR_RUNTIME_DIR` explicitly selects a test runtime.
+CLI, TUI and native Hosts discover the plugin through `delivery-worker-startup.json` for the selected runtime. The plugin serves GET and POST `/v1/connectors` on its own loopback control origin. List responses omit destination secrets. New records are disabled. The plugin allows ten seconds for registry admission and ten seconds for a new SDK handshake. Management clients allow thirty seconds per request.
 
-The operator token is rotated on startup in `<broker-token-file>.connectors/management.token`.
-Configuring a receiver requires read access to this capability. A Unix installer
-can provision the directory setgid and group-readable for a trusted operator
-group. The durable registry lives in a broker-owned private directory alongside
-the runtime policy. On Windows a protected DACL grants the owner, Administrators
-and SYSTEM access. A managed Windows service can set `ABYSS_CONNECTOR_OPERATOR_SID` to the authorized account SID to grant read access to the separate operator token. New records start disabled. The callback subscription is
-explicit even when the administrator accepts its default.
+The registry is `$ABYSS_HOME/connectors/registry.json` (or the connectors directory beside the control token when ABYSS_HOME is unset). The plugin atomically replaces the file inside a private directory. Its separate operator token rotates on every plugin start in `<delivery-control-token>.connectors/management.token`. Ordinary broker and delivery-status credentials cannot administer exports. A damaged registry or unsafe operator directory makes connector administration unavailable; the broker and ordinary delivery control still work. Repair the path and restart the plugin.
 
-The adapter serializes the protocol crate's own `BrokerMessage::AgentEvent`.
-The event can include the verbatim request path and query, device and session
-identifiers and policy-allowed content. Deployments must trust the selected
-receiver with all of those fields. Known credential headers have already been
-redacted by the normalizer.
+On Unix an installer can provision a setgid operator directory readable by a trusted group. On Windows the plugin protects the registry with a DACL and can grant read access to the separate management capability to one provisioned `ABYSS_CONNECTOR_OPERATOR_SID`.
 
-The [management contract](../specs/broker-rest-api/openapi.yaml),
-[HTTPS black-box](../scripts/blackbox_https_connectors.py) and
-[terminal black-box](../scripts/blackbox_tui.py) cover both administration
-and delivery. Desktop clients require a broker release containing this change.
+## Use and verification
 
-A damaged registry or unsafe operator directory makes only the connector routes return HTTP 503. Repair the private path and restart the broker to reload it. A failed plugin handshake or TLS initialization affects its destination only.
+Use `abyss connector add https://receiver.example/events` followed by `abyss connector enable <id>`. Use `--bearer-stdin` to supply a secret. The CLI also supports list, disable and delete. The TUI Connectors page uses the same plugin. A product can select a desktop runtime with `product.dashboard.connector_runtime_directory`. For isolated testing set `ABYSS_CONNECTOR_RUNTIME_DIR`.
 
-Management clients allow 30 seconds for a connector request. The broker allows
-up to 10 seconds for registry admission and up to 10 seconds for a plugin
-handshake. An admission timeout returns HTTP 503 before applying any change.
+Treat the receiver as trusted with every field the local subscriber sees. An event can include paths, queries, host/session identifiers and capture-policy-allowed conversations, tool data and attachments. Choosing only the event callback does not anonymize it.
+
+The [HTTPS black box](../scripts/blackbox_https_connectors.py) compares HTTPS frames with a concurrent SDK observer, exercises authentication, persistence and lifecycle, and checks that the broker returns 404 for connector management. Its optional `--codex` mode runs the installed Codex with an empty home and a local Responses API fixture. The [terminal black box](../scripts/blackbox_tui.py) exercises the CLI and TUI against the same delivery plugin.
+
+The companion [desktop design](https://github.com/lexmount/AbyssApp/blob/task/broker-https-connectors/docs/broker-https-connectors.md) and [desktop PR](https://github.com/lexmount/AbyssApp/pull/117) cover Host integration.
