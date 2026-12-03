@@ -81,7 +81,7 @@ class AgentEventStream(Iterator[AgentEvent]):
             raise
         except Exception as error:
             if self._callback_error is not None:
-                raise self._callback_error
+                raise self._callback_error from None
             if self._finished and isinstance(error, OSError):
                 raise StopIteration from None
             self.close_stream()
