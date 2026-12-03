@@ -11,6 +11,7 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
+mod browser_observation;
 use subtle::ConstantTimeEq;
 #[cfg(unix)]
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -241,6 +242,7 @@ fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/v1/proxy/status", get(proxy_status))
+        .merge(browser_observation::routes(&state.auth))
         .merge(protected_routes)
         .with_state(state)
 }
@@ -301,11 +303,22 @@ async fn hooks_config(State(state): State<AppState>) -> Result<Json<HooksConfig>
     Ok(Json(state.runtime_config.hooks_config()))
 }
 
+#[derive(Default, serde::Deserialize)]
+struct HooksUpdateOptions {
+    #[serde(default)]
+    preserve_web: bool,
+}
+
 async fn update_hooks_config(
     State(state): State<AppState>,
+    axum::extract::Query(options): axum::extract::Query<HooksUpdateOptions>,
     Json(config): Json<HooksConfig>,
 ) -> Result<Json<HooksConfig>, BrokerError> {
-    let updated = state.runtime_config.update_hooks_config(config).await?;
+    let updated = if options.preserve_web {
+        state.runtime_config.update_desktop_hooks(config).await?
+    } else {
+        state.runtime_config.update_hooks_config(config).await?
+    };
     Ok(Json(updated))
 }
 

@@ -235,6 +235,46 @@ impl RuntimeConfigService {
         .await
     }
 
+    /// Apply a desktop Host snapshot without overwriting a concurrent browser edit.
+    /// # Errors
+    /// Returns an error when the policy cannot be persisted.
+    pub async fn update_desktop_hooks(
+        &self,
+        mut config: HooksConfig,
+    ) -> Result<HooksConfig, BrokerError> {
+        self.change_hooks(move |current| {
+            let id = abyss_agent_hook::BuiltInHarness::ChatGptWeb;
+            let policy = &current.harness_usage.config;
+            if let Some(mut web) = policy.harnesses.get(id.id()).cloned() {
+                web.content
+                    .get_or_insert_with(|| policy.content_for_harness(id.id()));
+                if web.enabled == Some(true) && current.harness_usage.enabled {
+                    config.harness_usage.enabled = true;
+                }
+                config.harness_usage.config.harnesses.insert(id.into(), web);
+            }
+            Ok(config)
+        })
+        .await
+    }
+
+    /// Persist one edit to a built-in browser Harness under the shared policy lock.
+    /// # Errors
+    /// Returns an error if the edit is unavailable or cannot be committed.
+    pub async fn edit_browser(
+        &self,
+        edit: abyss_agent_hook::BrowserEdit,
+    ) -> Result<HooksConfig, BrokerError> {
+        self.change_hooks(move |current| {
+            let mut updated = current.clone();
+            updated
+                .edit_browser(edit)
+                .map_err(BrokerError::invalid_config)?;
+            Ok(updated)
+        })
+        .await
+    }
+
     async fn change_hooks(
         &self,
         update: impl FnOnce(&HooksConfig) -> Result<HooksConfig, BrokerError> + Send + 'static,

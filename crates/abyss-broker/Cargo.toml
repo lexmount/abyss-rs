@@ -12,6 +12,7 @@ categories = ["command-line-utilities", "network-programming"]
 publish = ["crates-io"]
 
 [dependencies]
+hmac = "0.12"
 abyss-broker-config.workspace = true
 abyss-agent-hook.workspace = true
 abyss-mitm.workspace = true

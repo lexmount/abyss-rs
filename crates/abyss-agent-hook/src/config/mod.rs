@@ -1,5 +1,7 @@
 //! Runtime policy snapshots and producer context for Harness audit hooks.
 
+mod browser;
+pub use browser::{BrowserEdit, BrowserObservation};
 mod content;
 mod harness;
 

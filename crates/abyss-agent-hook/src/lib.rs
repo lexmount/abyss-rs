@@ -21,9 +21,9 @@ pub(crate) mod provider;
 mod request;
 
 pub use config::{
-    CaptureChange, DeviceIdentity, HarnessConfig, HarnessMatcherConfig, HarnessUsageConfig,
-    HarnessUsageContentConfig, HarnessUsageHookConfig, HookConfig, HooksConfig, HooksRuntimeConfig,
-    platform_device_identity,
+    BrowserEdit, BrowserObservation, CaptureChange, DeviceIdentity, HarnessConfig,
+    HarnessMatcherConfig, HarnessUsageConfig, HarnessUsageContentConfig, HarnessUsageHookConfig,
+    HookConfig, HooksConfig, HooksRuntimeConfig, platform_device_identity,
 };
 pub use delivery::AgentEventSink;
 pub use harness::{BuiltInHarness, HarnessId};
