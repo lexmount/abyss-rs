@@ -9,7 +9,7 @@ use crate::harness::HarnessId;
 use super::HarnessUsageContentConfig;
 
 /// Harness usage hook behavior configuration.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct HarnessUsageConfig {
     /// Default content policy for all configured Harnesses.
     #[serde(default)]
@@ -56,14 +56,36 @@ pub struct HarnessMatcherConfig {
     pub application_ids: Vec<String>,
 }
 
+impl Default for HarnessUsageConfig {
+    fn default() -> Self {
+        Self::with_harnesses(HarnessUsageContentConfig::default(), BTreeMap::new())
+    }
+}
+
 impl HarnessUsageConfig {
+    fn with_harnesses(
+        content: HarnessUsageContentConfig,
+        mut harnesses: BTreeMap<HarnessId, HarnessConfig>,
+    ) -> Self {
+        // Publish the opt-in default with the rest of the normalized policy.
+        // Existing user-defined matchers and their prior defaults remain intact.
+        let web = harnesses
+            .entry(crate::BuiltInHarness::ChatGptWeb.into())
+            .or_default();
+        if web.matchers.is_empty() {
+            web.enabled.get_or_insert(false);
+        }
+        Self { content, harnesses }
+    }
+
     /// Returns whether usage events are enabled for one Harness.
     #[must_use]
     pub fn enabled_for_harness(&self, harness_id: &str) -> bool {
-        self.harnesses
-            .get(harness_id)
-            .and_then(HarnessConfig::enabled)
-            .unwrap_or(true)
+        let entry = self.harnesses.get(harness_id);
+        entry.and_then(HarnessConfig::enabled).unwrap_or_else(|| {
+            harness_id != crate::BuiltInHarness::ChatGptWeb.id()
+                || entry.is_some_and(|entry| !entry.matchers.is_empty())
+        })
     }
 
     /// Returns the effective independent content policy for one Harness.
@@ -84,7 +106,11 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
     {
         let wire = HarnessUsageConfigWire::deserialize(deserializer)?;
         for (harness_id, harness) in &wire.harnesses {
-            if harness_id.is_reserved() {
+            // Older policies could define chatgpt-web as a custom identity. Its
+            // explicit source matchers still replace the built-in Web detector.
+            let legacy_web = harness_id.as_str() == crate::BuiltInHarness::ChatGptWeb.id()
+                && !harness.matchers.is_empty();
+            if harness_id.is_reserved() && !legacy_web {
                 if !harness.matchers.is_empty() {
                     return Err(D::Error::custom(format!(
                         "built-in Harness `{harness_id}` cannot define custom matchers"
@@ -115,10 +141,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                 }
             }
         }
-        Ok(Self {
-            content: wire.content,
-            harnesses: wire.harnesses,
-        })
+        Ok(Self::with_harnesses(wire.content, wire.harnesses))
     }
 }
 

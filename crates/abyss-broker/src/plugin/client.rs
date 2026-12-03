@@ -78,10 +78,6 @@ impl PluginClient {
 impl AgentEventSink for PluginClient {
     type Error = Infallible;
 
-    fn observe_local_activity(&self, label: &'static str) {
-        self.observed.observe(label);
-    }
-
     fn publish(&self, event: AgentEvent) -> impl Future<Output = Result<(), Self::Error>> + Send {
         self.observed.observe(&event.agent.name);
         // Live audit publication never waits for plugin service or socket capacity.
@@ -95,22 +91,6 @@ impl AgentEventSink for PluginClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn web_activity_updates_the_local_snapshot_without_publishing_a_plugin_command() {
-        let (commands, mut receiver) = mpsc::channel(1);
-        let (_participants, snapshot) = watch::channel(Arc::from([]));
-        let observed = crate::traffic::ObservedAgents::default();
-        let client = PluginClient::new(commands, snapshot, observed.clone());
-
-        client.observe_local_activity("chatgpt-web");
-
-        assert_eq!(&*observed.names(), &["chatgpt-web"]);
-        assert!(matches!(
-            receiver.try_recv(),
-            Err(mpsc::error::TryRecvError::Empty)
-        ));
-    }
 
     #[tokio::test(start_paused = true)]
     async fn event_publication_is_best_effort_and_inspection_queueing_has_a_deadline() {

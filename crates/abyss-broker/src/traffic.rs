@@ -28,7 +28,7 @@ const MAX_VISIBLE_FLOWS: usize = 24;
 /// Shared live traffic recorder owned by the broker runtime.
 #[derive(Clone)]
 pub struct TrafficMonitor {
-    /// Recent harness identities and local web activity labels.
+    /// Agent identities shared with the hook publication boundary.
     pub observed_agents: ObservedAgents,
     inner: Arc<Mutex<TrafficState>>,
 }
@@ -50,12 +50,12 @@ struct TrafficState {
     total_download_bytes: u64,
 }
 
-/// A compact, shared snapshot of recently seen harnesses and web activity.
+/// A compact, shared snapshot of recently seen harness identities.
 #[derive(Debug, Clone, Default)]
 pub struct ObservedAgents(Arc<Mutex<RecentAgents>>);
 
 impl ObservedAgents {
-    /// Refreshes one local activity label.
+    /// Records a normalized harness before best-effort event delivery.
     pub fn observe(&self, name: &str) {
         self.0.lock().observe(name, Instant::now());
     }

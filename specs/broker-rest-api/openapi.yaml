@@ -648,7 +648,7 @@ components:
           type: integer
           minimum: 0
         observed_agents:
-          description: Up to 64 recent harness names and local web activity labels, newest first. Entries expire after 60 seconds.
+          description: Up to 64 harness identities observed in the last 60 seconds, newest first.
           type: array
           items:
             type: string

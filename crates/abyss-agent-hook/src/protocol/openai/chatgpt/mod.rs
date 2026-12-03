@@ -5,7 +5,7 @@ mod response;
 
 use abyss_mitm::{FlowContext, HttpExchange};
 use abyss_plugin_protocol::event::EntryRole;
-use http::{Method, Request};
+use http::Request;
 use serde_json::Value;
 
 use super::shared::{exchange::ParsedOpenAiExchange, http::OpenAiHttpExchange};
@@ -17,50 +17,12 @@ use crate::protocol::{
         response::{ResponseContent, ResponseInput},
     },
     parser::{ProtocolParser, parse_http_exchange},
-    shared::{
-        http::{flow_server_name, request_host},
-        json::string_field,
-    },
+    shared::json::string_field,
 };
 
-fn conversation_host<B>(flow: &FlowContext, request: &Request<B>) -> Option<String> {
-    if request.method() != Method::POST
-        || !matches!(
-            request.uri().path().trim_end_matches('/'),
-            "/backend-api/f/conversation" | "/backend-api/conversation"
-        )
-    {
-        return None;
-    }
-    request_host(request.headers(), request.uri())
-        .or_else(|| flow_server_name(flow))
-        .filter(|host| matches!(host.as_str(), "chatgpt.com" | "chat.openai.com"))
-}
-
 pub fn matches_request<B>(flow: &FlowContext, request: &Request<B>) -> bool {
-    conversation_host(flow, request).is_some()
-}
-
-/// Recognizes a browser's same-origin web operation for the local traffic view.
-pub fn matches_web_request<B>(flow: &FlowContext, request: &Request<B>) -> bool {
-    let Some(target) = flow.ingress.proxy_target() else {
-        return false;
-    };
-    let Some(host) = conversation_host(flow, request) else {
-        return false;
-    };
-    let origin_host = request
-        .headers()
-        .get(http::header::ORIGIN)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|origin| origin.strip_prefix("https://"));
-    target.port() == 443
-        && target.host().as_dns_name() == Some(host.as_str())
-        && origin_host == Some(host.as_str())
-        && request
-            .headers()
-            .get("sec-fetch-site")
-            .is_some_and(|value| value == "same-origin")
+    crate::chatgpt::conversation_host(flow, request.method(), request.uri(), request.headers())
+        .is_some()
 }
 
 pub struct ChatGptParser;
