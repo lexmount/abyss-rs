@@ -77,7 +77,6 @@ impl DeliveryControlServer {
         group_readable_files: bool,
         authentication: Arc<DeliveryAuthenticationManager>,
         uploader: Arc<EventUploader>,
-        broker_endpoint: Option<String>,
     ) -> Result<Self, DeliveryPluginError> {
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .await
@@ -106,8 +105,7 @@ impl DeliveryControlServer {
                 "/v1/delivery/auth",
                 put(Self::set_credential).delete(Self::clear_credential),
             )
-            .with_state(state)
-            .merge(crate::connectors::router(&token_path, broker_endpoint));
+            .with_state(state);
         let (shutdown, receiver) = oneshot::channel();
         let task = tokio::spawn(async move {
             axum::serve(listener, router)
@@ -351,7 +349,7 @@ impl DeliveryControlServer {
         }
     }
 
-    pub(crate) fn generate_token() -> String {
+    fn generate_token() -> String {
         let mut bytes = [0_u8; TOKEN_BYTES];
         rand::rng().fill_bytes(&mut bytes);
         let mut encoded = String::with_capacity(TOKEN_BYTES.saturating_mul(2));

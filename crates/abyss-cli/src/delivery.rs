@@ -312,54 +312,7 @@ impl DeliveryConnection {
     }
 
     fn from_startup_info(paths: &CliPaths, info: &WorkerStartupInfo) -> Result<Self, CliError> {
-        Self::from_info(&paths.delivery_control_token_file(), info, false)
-    }
-
-    pub(crate) fn for_connectors(broker: &BrokerEndpoint) -> Result<Self, CliError> {
-        let runtime = broker
-            .auth_token_file()
-            .parent()
-            .ok_or_else(|| CliError::InvalidConfiguration("Missing runtime directory".into()))?;
-        let path = runtime.join("delivery-worker-startup.json");
-        let info: WorkerStartupInfo =
-            serde_json::from_slice(&fs::read(&path).map_err(|error| {
-                CliError::filesystem("read delivery plugin readiness", &path, error)
-            })?)?;
-        if info.worker_pid == 0
-            || info.broker_pid != broker.pid()
-            || broker.public_client()?.proxy_status()?.process_id != broker.pid()
-        {
-            return Err(CliError::InvalidConfiguration(
-                "Delivery plugin is not connected to the selected broker".into(),
-            ));
-        }
-        Self::from_info(&runtime.join("delivery-control.token"), &info, true)
-    }
-
-    pub(crate) fn connectors(
-        &self,
-        change: Option<&abyss_delivery_plugin::connectors::ConnectorChange>,
-    ) -> Result<Box<[abyss_delivery_plugin::connectors::ConnectorInfo]>, CliError> {
-        let path = "/v1/connectors";
-        let request = change.map_or_else(
-            || self.request(reqwest::Method::GET, path),
-            |change| self.request(reqwest::Method::POST, path).json(change),
-        );
-        let response = request
-            .timeout(Duration::from_secs(30))
-            .send()
-            .map_err(CliError::DeliveryRequest)?;
-        Self::success_response("manage HTTPS connectors", response)?
-            .json()
-            .map_err(CliError::DeliveryRequest)
-    }
-
-    fn from_info(
-        expected_token: &Path,
-        info: &WorkerStartupInfo,
-        operator: bool,
-    ) -> Result<Self, CliError> {
-        if info.control_token_file != expected_token {
+        if info.control_token_file != paths.delivery_control_token_file() {
             return Err(CliError::InvalidConfiguration(format!(
                 "delivery worker advertised an unexpected control token path: {}",
                 info.control_token_file.display()
@@ -375,14 +328,12 @@ impl DeliveryConnection {
                 "delivery worker control endpoint must use IPv4 loopback HTTP".to_owned(),
             ));
         }
-        let token_path = if operator {
-            abyss_delivery_plugin::connectors::control_directory(expected_token)
-                .join("management.token")
-        } else {
-            expected_token.to_owned()
-        };
-        let token = fs::read_to_string(&token_path).map_err(|source| {
-            CliError::filesystem("read delivery worker control token", &token_path, source)
+        let token = fs::read_to_string(&info.control_token_file).map_err(|source| {
+            CliError::filesystem(
+                "read delivery worker control token",
+                &info.control_token_file,
+                source,
+            )
         })?;
         let token = token.trim();
         if token.is_empty() {
@@ -392,7 +343,6 @@ impl DeliveryConnection {
         }
         let client = reqwest::blocking::Client::builder()
             .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(5))
             .build()
             .map_err(CliError::DeliveryRequest)?;

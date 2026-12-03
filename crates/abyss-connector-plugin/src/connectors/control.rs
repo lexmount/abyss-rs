@@ -3,19 +3,17 @@
 use std::{
     io::{self, Write as _},
     path::Path,
-    sync::Arc,
 };
 
 /// Creates a per-process management secret. Desktop packages can provision a
 /// group-readable directory for their administrators; ordinary broker readers
 /// do not automatically receive authority to register an export destination.
-pub fn issue(token_file: &Path) -> io::Result<Arc<str>> {
-    let directory = super::control_directory(token_file);
+pub(super) fn prepare(directory: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::fs;
         use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
-        match fs::DirBuilder::new().mode(0o700).create(&directory) {
+        match fs::DirBuilder::new().mode(0o700).create(directory) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -30,10 +28,14 @@ pub fn issue(token_file: &Path) -> io::Result<Arc<str>> {
         }
     }
     #[cfg(windows)]
-    super::permissions::operator_directory(&directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
-    let token = crate::DeliveryControlServer::generate_token();
-    temporary.write_all(token.as_bytes())?;
+    super::permissions::operator_directory(directory)?;
+    Ok(())
+}
+
+pub(super) fn publish(directory: &Path, info: &super::ConnectionInfo) -> io::Result<()> {
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    serde_json::to_writer(temporary.as_file_mut(), info)?;
+    temporary.flush()?;
     #[cfg(unix)]
     {
         use std::fs;
@@ -45,6 +47,6 @@ pub fn issue(token_file: &Path) -> io::Result<Arc<str>> {
                 .set_permissions(fs::Permissions::from_mode(0o640))?;
         }
     }
-    temporary.persist(directory.join("management.token"))?;
-    Ok(Arc::from(token))
+    temporary.persist(directory.join("connection.json"))?;
+    Ok(())
 }

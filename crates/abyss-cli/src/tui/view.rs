@@ -316,7 +316,7 @@ fn list(
     );
 }
 
-impl ListLabel for abyss_delivery_plugin::connectors::ConnectorInfo {
+impl ListLabel for abyss_connector_plugin::ConnectorInfo {
     fn label(&self) -> String {
         format!(
             "{}  {}",

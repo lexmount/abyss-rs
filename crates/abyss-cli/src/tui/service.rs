@@ -54,13 +54,13 @@ impl Sample {
 
 pub(super) enum Action {
     Routes(ModelRouteCommand),
-    Connectors(Option<abyss_delivery_plugin::connectors::ConnectorChange>),
+    Connectors(Option<abyss_connector_plugin::ConnectorChange>),
     Settings,
     Set(Setting, bool),
 }
 
 pub(super) enum Reply {
-    Connectors(u32, Box<[abyss_delivery_plugin::connectors::ConnectorInfo]>),
+    Connectors(u32, Box<[abyss_connector_plugin::ConnectorInfo]>),
     Routes(Routes),
     Models(Box<[Model]>),
     Settings {
@@ -117,7 +117,7 @@ impl Action {
             }
             Self::Connectors(change) => Ok(Reply::Connectors(
                 endpoint.pid(),
-                crate::delivery::DeliveryConnection::for_connectors(&endpoint)?
+                crate::connectors::client::Client::open(paths, &endpoint)?
                     .connectors(change.as_ref())?,
             )),
             Self::Settings => {

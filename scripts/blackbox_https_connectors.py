@@ -18,22 +18,11 @@ from unittest.mock import patch
 from blackbox_abyss_broker_upstream import Broker, LocalServer, NextHop
 from blackbox_agent_parsing import Provider
 from blackbox_request_blocking import request
-from connector_plugin_fixture import DeliveryPlugin
+from connector_plugin_fixture import ConnectorPlugin, check_backend_isolation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks/python"))
 from abyss_sdk.plugin.framing import read_json_frame, write_json_frame
 from abyss_sdk.plugin.transport import connect_plugin_transport
-
-
-class RejectingIngest(BaseHTTPRequestHandler):
-    def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
-        self.server.attempts.put(None)
-        self.send_response(503)
-        self.end_headers()
-
-    def log_message(self, *args):
-        pass
 
 
 class Receiver(BaseHTTPRequestHandler):
@@ -51,12 +40,7 @@ class Receiver(BaseHTTPRequestHandler):
 
 
 def control(plugin, body=None, *, expected=200, credential=None):
-    token = (
-        credential
-        or (
-            plugin.directory / "delivery-control.token.connectors/management.token"
-        ).read_text()
-    )
+    token = credential or json.loads(plugin.ready.read_text())["token"]
     conn = HTTPConnection(plugin.api, timeout=30)
     try:
         conn.request(
@@ -102,11 +86,11 @@ def deliveries(receiver, expected, reference):
 def windows_operator_rotation(plugin, saved):
     # Exercise the documented SYSTEM-to-operator provisioning and a subsequent
     # rotation using only disposable files and unassigned fixture account SIDs.
-    directory = plugin.directory / "delivery-control.token.connectors"
+    directory = plugin.directory / "connector-control"
     previous_sid = None
     for rid in (1001, 1002):
         sid = f"S-1-5-21-123456789-123456789-123456789-{rid}"
-        old_token = (directory / "management.token").read_text()
+        old_token = json.loads(plugin.ready.read_text())["token"]
         plugin.close()
         directory.rename(plugin.directory / f"retired-{rid}")
         plugin.restart(ABYSS_CONNECTOR_OPERATOR_SID=sid)
@@ -122,7 +106,7 @@ def windows_operator_rotation(plugin, saved):
         )
         readers = subprocess.check_output(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-            env=dict(os.environ, TEST_TOKEN_PATH=str(directory / "management.token")),
+            env=dict(os.environ, TEST_TOKEN_PATH=str(plugin.ready)),
             text=True,
         ).splitlines()
         assert sid in readers and previous_sid not in readers
@@ -140,7 +124,6 @@ def check(broker, plugin, receiver):
             assert connection.getresponse().status == 404, (
                 "connector route unexpectedly exists on broker"
             )
-    control(plugin, credential=plugin.token_file.read_text().strip(), expected=401)
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
     broker.request("PUT", "/v1/hooks/config", policy)
@@ -212,9 +195,13 @@ def check(broker, plugin, receiver):
     control(plugin, {"op": "delete", "id": public["id"]})
     assert control(plugin) == []
     (broker.home / "connectors/registry.json").write_text("invalid json")
-    plugin.restart()
+    try:
+        plugin.restart()
+    except RuntimeError:
+        assert plugin.process.poll() != 0 and not plugin.ready.exists()
+    else:
+        raise AssertionError("corrupt registry must prevent connector startup")
     assert broker.request("GET", "/v1/proxy/status")["lifecycle"] == "running"
-    control(plugin, credential=broker.token, expected=503)
     emit(broker, "proxy still available")
 
 
@@ -252,43 +239,23 @@ def main():
         Thread(target=receiver.serve_forever, daemon=True).start()
         cleanup.callback(receiver.shutdown)
         name = (
-            "abyss-delivery-plugin.exe" if os.name == "nt" else "abyss-delivery-plugin"
+            "abyss-connector-plugin.exe"
+            if os.name == "nt"
+            else "abyss-connector-plugin"
         )
         exe = Path(__file__).resolve().parents[1] / "target/debug" / name
-        ingest = ThreadingHTTPServer(("127.0.0.1", 0), RejectingIngest)
-        cleanup.callback(ingest.server_close)
-        ingest.attempts = Queue()
-        Thread(target=ingest.serve_forever, daemon=True).start()
-        cleanup.callback(ingest.shutdown)
-        config = directory / "product.json"
-        config.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "product": {},
-                    "delivery_worker": {
-                        "delivery": {
-                            "endpoint": f"http://127.0.0.1:{ingest.server_port}/ingest",
-                            "spool_enabled": False,
-                        }
-                    },
-                }
-            )
-        )
-        with DeliveryPlugin(
+        with ConnectorPlugin(
             exe,
             directory / "startup.json",
             dict(os.environ, ABYSS_HOME=str(broker.home)),
-            config,
         ) as plugin:
             if live:
                 real_codex(broker, plugin, receiver, control)
                 return
+            check_backend_isolation(plugin, control)
             check(broker, plugin, receiver)
-            for _ in range(2):
-                ingest.attempts.get(timeout=5)
     print(
-        "PASS: HTTPS event envelopes, capture boundary, auth, fan-out and management during default ingest failure"
+        "PASS: HTTPS event envelopes, capture boundary, auth, fan-out and management without backend delivery"
     )
 
 

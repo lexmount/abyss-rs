@@ -45,7 +45,6 @@ impl EventUploader {
         authentication: Arc<DeliveryAuthenticationManager>,
     ) -> Result<Self, DeliveryPluginError> {
         let client = reqwest::Client::builder()
-            .tls_built_in_native_certs(false)
             .no_proxy()
             .build()
             .map_err(|error| DeliveryPluginError::Request(error.to_string()))?;

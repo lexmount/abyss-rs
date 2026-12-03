@@ -87,6 +87,9 @@ pub fn ensure_started_with_progress(
         platform.start_broker(paths, user, requested_port.is_some() && config_changed)?;
     progress(RuntimeStartProgress::WaitingForBroker);
     let proxy_addr = wait_for_broker(&endpoint)?;
+    if crate::connectors::client::configured(paths.root()) {
+        crate::connectors::client::Client::open(paths, &endpoint)?;
+    }
     let delivery = DeliveryWorker::ensure_running(paths, &endpoint)?;
     sync_delivery_credential(paths, &delivery)?;
     if crate::model_route::Worker::configured(paths) {

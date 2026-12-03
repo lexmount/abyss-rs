@@ -101,6 +101,7 @@ jobs:
             --package abyss-agent-hook
             --package abyss-broker
             --package abyss-delivery-plugin
+            --package abyss-connector-plugin
             --package abyss-model-route
             --package abyss-mitm
             --package abyss-plugin-protocol
@@ -175,7 +176,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          cargo build --locked -p abyss-cli -p abyss-broker -p abyss-model-route
+          cargo build --locked -p abyss-cli -p abyss-broker -p abyss-connector-plugin -p abyss-model-route
           python3 scripts/blackbox_model_route_cli.py --bin-dir target/debug
           python3 -m venv "$RUNNER_TEMP/tui-test"
           "$RUNNER_TEMP/tui-test/bin/python" -m pip install pyte==0.8.2

@@ -1,13 +1,12 @@
-//! Connector management through the official delivery plugin's local API.
+//! Connector management through the connector plugin's local API.
 
-use crate::{
-    broker::BrokerEndpoint, delivery::DeliveryConnection, error::CliError, paths::CliPaths,
-};
-use abyss_delivery_plugin::connectors::{Authentication, ConnectorChange, event_subscription};
+pub mod client;
+use crate::{broker::BrokerEndpoint, error::CliError, paths::CliPaths};
+use abyss_connector_plugin::{Authentication, ConnectorChange, event_subscription};
 use clap::Subcommand;
 use std::io::BufRead as _;
 
-/// Connector commands share the delivery plugin registry with the dashboard and TUI.
+/// Connector commands share the connector plugin registry with the dashboard and TUI.
 #[derive(Debug, Subcommand)]
 pub enum ConnectorCommand {
     List,
@@ -32,7 +31,7 @@ impl ConnectorCommand {
     pub fn run(self, paths: &CliPaths) -> Result<(), CliError> {
         let endpoint = BrokerEndpoint::discover_for_dashboard(paths)?
             .ok_or_else(|| CliError::InvalidConfiguration("Broker offline".into()))?;
-        let client = DeliveryConnection::for_connectors(&endpoint)?;
+        let client = client::Client::open(paths, &endpoint)?;
         let change = match self {
             Self::List => None,
             Self::Add { url, bearer_stdin } => {

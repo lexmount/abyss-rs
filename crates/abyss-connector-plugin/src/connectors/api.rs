@@ -1,5 +1,5 @@
-//! Connector management is served only on the delivery plugin's loopback listener.
-use super::{ConnectorChange, Connectors, RegistryError, control};
+//! Connector management is served only on the connector plugin's loopback listener.
+use super::{ConnectorChange, Connectors, RegistryError};
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -8,38 +8,14 @@ use axum::{
     response::{IntoResponse as _, Response},
     routing::get,
 };
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::sync::Arc;
 use subtle::ConstantTimeEq as _;
 
-pub fn router(token_path: &Path, endpoint: Option<String>) -> Router {
-    let home = std::env::var_os("ABYSS_HOME").map_or_else(
-        || {
-            token_path
-                .parent()
-                .expect("control token has parent")
-                .to_owned()
-        },
-        PathBuf::from,
-    );
-    let registry = control::issue(token_path).and_then(|token| {
-        Connectors::open(home.join("connectors/registry.json"), endpoint)
-            .map(|registry| (token, Arc::new(registry)))
-            .map_err(std::io::Error::other)
-    });
-    match registry {
-        Ok((token, registry)) => Router::new()
-            .route("/v1/connectors", get(list).post(change))
-            .route_layer(middleware::from_fn_with_state(token, authorize))
-            .with_state(registry),
-        Err(error) => {
-            eprintln!("Connector management unavailable: {error}");
-            let unavailable = || async { StatusCode::SERVICE_UNAVAILABLE };
-            Router::new().route("/v1/connectors", get(unavailable).post(unavailable))
-        }
-    }
+pub(super) fn router(token: Arc<str>, registry: Connectors) -> Router {
+    Router::new()
+        .route("/v1/connectors", get(list).post(change))
+        .route_layer(middleware::from_fn_with_state(token, authorize))
+        .with_state(Arc::new(registry))
 }
 
 async fn authorize(State(token): State<Arc<str>>, request: Request, next: Next) -> Response {

@@ -215,7 +215,9 @@ def verify(distribution, root):
             term.wait("No Agent activity")
             nav = next(i for i, row in enumerate(term.screen.display) if "Home" in row)
             labels = term.screen.display[nav]
-            assert labels.split() == ["Home", "Routes", "Settings", "Connectors"], labels
+            assert labels.split() == ["Home", "Routes", "Settings", "Connectors"], (
+                labels
+            )
             active = term.screen.buffer[nav][labels.index("Home")]
             assert (active.fg, active.bg) == ("08050f", "c4b5fd"), active
             term.key("4")
@@ -226,11 +228,13 @@ def verify(distribution, root):
             term.wait("Bearer token")
             term.key("terminal-fixture\r")
             term.wait("Off  ")
+
             def connectors(*args):
                 payload = subprocess.check_output([binary, "connector", *args], env=env)
                 assert b"terminal-fixture" not in payload
                 return json.loads(payload)
-            row, = connectors("list")
+
+            (row,) = connectors("list")
             assert row["authenticated"] and not row["enabled"]
             connectors("enable", row["id"])
             term.key("r")

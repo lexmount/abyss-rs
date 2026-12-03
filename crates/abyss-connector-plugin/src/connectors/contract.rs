@@ -2,14 +2,20 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Private control directory scoped to the delivery plugin's control token file.
-#[must_use]
-pub fn control_directory(token_file: &std::path::Path) -> std::path::PathBuf {
-    token_file.with_added_extension("connectors")
+/// The connector process publishes its private readiness document here.
+pub const CONNECTION_FILE: &str = "connector-control/connection.json";
+
+/// Identity and credentials for the plugin's operator API.
+#[derive(Deserialize, Serialize)]
+pub struct ConnectionInfo {
+    pub broker_pid: u32,
+    pub worker_pid: u32,
+    pub control_endpoint: String,
+    pub token: String,
 }
 
 /// Wire callback kinds understood by the HTTPS adapter.
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Callback {

@@ -5,8 +5,9 @@ mod api;
 mod contract;
 mod control;
 mod permissions;
-pub(crate) use api::router;
+mod server;
 pub use contract::*;
+pub use server::serve;
 
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -55,9 +56,16 @@ impl Record {
         {
             return Err(RegistryError::Invalid("Invalid bearer token"));
         }
-        if self.callbacks.as_ref() != [Callback::AgentEvent] {
+        if self.callbacks.is_empty()
+            || self
+                .callbacks
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != self.callbacks.len()
+        {
             return Err(RegistryError::Invalid(
-                "Expected one agent_event subscription",
+                "Expected a nonempty set of unique callbacks",
             ));
         }
         Ok(())

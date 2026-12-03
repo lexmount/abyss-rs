@@ -155,7 +155,7 @@ def real_codex(broker, plugin, receiver, control):
             matched[event["event_id"]] = event["side"]
         if set(matched.values()) == {"request", "response"}:
             print(
-                f"PASS real Codex CLI -> test broker -> delivery plugin -> HTTPS: {len(matched)} event IDs, request and response. No personal credentials."
+                f"PASS real Codex CLI -> test broker -> standalone connector plugin -> HTTPS: {len(matched)} event IDs, request and response. No personal credentials."
             )
             return
     raise AssertionError("Missing Codex request or response at HTTPS receiver")
