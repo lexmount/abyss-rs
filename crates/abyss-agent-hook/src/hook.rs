@@ -315,37 +315,11 @@ impl AgentResponseParser {
 pub struct ResponseTurn(crate::protocol::openai::responses::websocket::InspectedTurn);
 
 impl ResponseTurn {
-    /// Identify Responses WebSocket connections that can carry model turns.
+    /// Select the call classifier for a Responses WebSocket connection.
     #[must_use]
-    pub fn supported(head: &http::Request<()>) -> bool {
+    pub fn classifier(head: &http::Request<()>) -> Option<abyss_mitm::WebSocketClassifier> {
         ProtocolDetector::responses_socket(head)
-    }
-
-    /// Read the provider's stream identifier and the top-level event type.
-    #[must_use]
-    pub fn route(
-        direction: abyss_mitm::WebSocketDirection,
-        payload: &[u8],
-    ) -> abyss_mitm::WebSocketRoute {
-        #[derive(serde::Deserialize)]
-        struct Envelope<'a> {
-            #[serde(borrow, rename = "type")]
-            kind: std::borrow::Cow<'a, str>,
-            stream_id: Option<String>,
-        }
-        let Ok(frame) = serde_json::from_slice::<Envelope<'_>>(payload) else {
-            return abyss_mitm::WebSocketRoute::default();
-        };
-        abyss_mitm::WebSocketRoute {
-            stream_id: frame.stream_id,
-            boundary: match direction {
-                abyss_mitm::WebSocketDirection::ClientToServer => frame.kind == "response.create",
-                abyss_mitm::WebSocketDirection::ServerToClient => {
-                    crate::protocol::openai::responses::websocket::is_terminal_event(&frame.kind)
-                }
-                _ => false,
-            },
-        }
+            .then_some(crate::protocol::openai::responses::websocket_route)
     }
 
     /// Advance one frame. A completed turn may contain zero normalized events.

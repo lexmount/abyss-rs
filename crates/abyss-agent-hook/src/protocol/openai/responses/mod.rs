@@ -9,7 +9,7 @@ mod tools;
 pub mod websocket;
 mod websocket_frame;
 
-pub use websocket_frame::parse_openai_websocket_message;
+pub use websocket_frame::{parse_openai_websocket_message, websocket_route};
 
 pub use exchange::parse_responses_exchange;
 

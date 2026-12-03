@@ -44,8 +44,7 @@ impl RequestForwardingControl for RequestControl {
         _flow: &abyss_mitm::FlowContext,
         head: &axum::http::Request<()>,
     ) -> Option<abyss_mitm::WebSocketClassifier> {
-        abyss_agent_hook::ResponseTurn::supported(head)
-            .then_some(abyss_agent_hook::ResponseTurn::route)
+        abyss_agent_hook::ResponseTurn::classifier(head)
     }
 
     async fn response_inspection(

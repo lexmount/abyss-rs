@@ -65,8 +65,8 @@ pub struct WebSocketRoute {
     pub boundary: bool,
 }
 
-/// Reads routing metadata without interpreting model output.
-pub type WebSocketClassifier = fn(super::WebSocketDirection, &[u8]) -> WebSocketRoute;
+/// Identifies call frames. Connection-level events have no call route.
+pub type WebSocketClassifier = fn(&super::WebSocketMessage) -> Option<WebSocketRoute>;
 
 /// A selected plugin pipeline, retained for one HTTP exchange or WebSocket turn.
 pub trait ResponseInspection: Send {

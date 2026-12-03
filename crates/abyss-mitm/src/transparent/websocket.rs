@@ -416,13 +416,7 @@ struct WebSocketRelay<'a> {
 
 impl WebSocketRelay<'_> {
     fn route(&self, message: &WebSocketMessage) -> Option<super::WebSocketRoute> {
-        let classify = self.classifier?;
-        let bytes = message
-            .text
-            .as_deref()
-            .map(str::as_bytes)
-            .or(message.binary.as_deref())?;
-        Some(classify(message.direction, bytes))
+        self.classifier?(message)
     }
 
     async fn deliver<C: AsyncRead + AsyncWrite + Unpin>(
