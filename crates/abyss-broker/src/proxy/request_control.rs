@@ -164,10 +164,8 @@ impl RequestForwardingControl for RequestControl {
                 }
             }
         }
-        let mut result = request.finish(parsed);
-        result
-            .annotations
-            .insert(super::response_control::RequestId(request_id));
-        Ok(result)
+        Ok(request
+            .finish(parsed)
+            .with_annotation(super::response_control::RequestId(request_id)))
     }
 }
