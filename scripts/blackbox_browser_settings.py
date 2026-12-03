@@ -1,13 +1,13 @@
 """Exercise scoped Web settings, event redaction and isolation using loopback fixtures."""
 
-from contextlib import ExitStack
-from functools import partial
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import hashlib
 import hmac
 import http.client
 import json
+from contextlib import ExitStack
+from functools import partial
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from blackbox_agent_parsing import Plugin
 from blackbox_chatgpt_web_activity import (
@@ -66,17 +66,18 @@ def verify():
 
         call("GET", scope, code=401, credential="incorrect")
         call("GET", "/v1/hooks/config", code=401)
-        call("PATCH", scope, {"setting": "context", "enabled": True}, code=422)
+        call("PATCH", scope, {"text": True, "context": True}, code=422)
         config = broker.request("GET", "/v1/hooks/config")
         config["harness_usage"]["enabled"] = True
         broker.request("PUT", "/v1/hooks/config", config)
         assert not call("GET", scope)["chatgpt"]
 
         def set_value(key, flag):
-            result = call("PATCH", scope, {"setting": key, "enabled": flag})
+            result = call("PATCH", scope, {key: flag})
             assert result[key] == flag
 
-        set_value("chatgpt", True)
+        saved = call("PATCH", scope, {"chatgpt": True, "text": False})
+        assert saved["chatgpt"] and not saved["text"]
         sink = Plugin(startup["plugin_endpoint"], False)
         stack.callback(sink.close)
         for n, enabled in [(1, True), (2, False)]:
@@ -113,6 +114,22 @@ def verify():
         for cfg in (config, after):
             del cfg["harness_usage"]["config"]["harnesses"]["chatgpt-web"]
         assert config == after
+        # An operator-defined identity continues to inherit global content after desktop saves.
+        custom = broker.request("GET", "/v1/hooks/config")
+        cfg = custom["harness_usage"]["config"]
+        cfg["harnesses"]["chatgpt-web"] = {
+            "enabled": True,
+            "matchers": [{"process_names": ["operator"]}],
+        }
+        cfg["content"]["conversation_text"] = True
+        original = broker.request("GET", "/v1/hooks/config")
+        broker.request("PUT", "/v1/hooks/config", custom)
+        cfg["content"]["conversation_text"] = False
+        saved = broker.request("PUT", "/v1/hooks/config?preserve_web=true", custom)
+        web = saved["harness_usage"]["config"]["harnesses"]["chatgpt-web"]
+        assert web["matchers"] and web.get("content") is None
+        assert not saved["harness_usage"]["config"]["content"]["conversation_text"]
+        broker.request("PUT", "/v1/hooks/config", original)
         broker.restart()
         fresh = broker.request("GET", "/v1/hooks/config")["harness_usage"]["config"][
             "harnesses"

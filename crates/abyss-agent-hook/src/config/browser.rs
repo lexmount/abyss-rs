@@ -11,13 +11,12 @@ pub struct BrowserObservation {
     pub capture_enabled: bool,
 }
 
-/// One edit from the extension options page.
+/// A single configuration transaction from the browser. Unchanged settings are omitted.
 #[derive(Debug, Clone, Copy, Deserialize)]
-#[non_exhaustive]
-#[serde(tag = "setting", rename_all = "snake_case", deny_unknown_fields)]
-pub enum BrowserEdit {
-    Chatgpt { enabled: bool },
-    Text { enabled: bool },
+#[serde(deny_unknown_fields)]
+pub struct BrowserEdit {
+    chatgpt: Option<bool>,
+    text: Option<bool>,
 }
 
 impl HooksConfig {
@@ -44,12 +43,10 @@ impl HooksConfig {
     /// Returns an error for a custom identity or an attempt to enable capture when globally disabled.
     pub fn edit_browser(&mut self, edit: BrowserEdit) -> Result<(), String> {
         let usage = &mut self.harness_usage;
-        if !usage.enabled
-            && matches!(
-                edit,
-                BrowserEdit::Chatgpt { enabled: true } | BrowserEdit::Text { enabled: true }
-            )
-        {
+        if edit.chatgpt.is_none() && edit.text.is_none() {
+            return Err("Select a browser observation setting".into());
+        }
+        if !usage.enabled && (edit.chatgpt == Some(true) || edit.text == Some(true)) {
             return Err("Observation is disabled by broker policy".into());
         }
         let content = usage.config.content_for_harness(ChatGptWeb.id());
@@ -59,14 +56,14 @@ impl HooksConfig {
             .get_mut(ChatGptWeb.id())
             .filter(|web| web.matchers.is_empty())
             .ok_or("ChatGPT Web is managed by a custom policy")?;
-        match edit {
-            BrowserEdit::Chatgpt { enabled } => web.enabled = Some(enabled),
-            BrowserEdit::Text { enabled } => {
-                web.content = Some(HarnessUsageContentConfig {
-                    conversation_text: enabled,
-                    ..content
-                });
-            }
+        if let Some(enabled) = edit.chatgpt {
+            web.enabled = Some(enabled);
+        }
+        if let Some(enabled) = edit.text {
+            web.content = Some(HarnessUsageContentConfig {
+                conversation_text: enabled,
+                ..content
+            });
         }
         Ok(())
     }
@@ -80,10 +77,17 @@ mod tests {
     fn web_edits_preserve_desktop_and_operator_policy() {
         let mut h:HooksConfig=serde_json::from_value(json!({"harness_usage":{"config":{"content":{"conversation_text":true}, "harnesses":{"chatgpt":{"enabled":true},"chatgpt-web":{"enabled":false,"content":{"images":false,"tool_calls":false,"conversation_text":false,"token_usage":true}}}}}})).unwrap();
         let before = to_value(&h).unwrap();
-        h.edit_browser(BrowserEdit::Chatgpt { enabled: true })
-            .unwrap();
+        h.edit_browser(BrowserEdit {
+            chatgpt: Some(true),
+            text: None,
+        })
+        .unwrap();
         assert_eq!(h.browser_observation().text, Some(false));
-        h.edit_browser(BrowserEdit::Text { enabled: true }).unwrap();
+        h.edit_browser(BrowserEdit {
+            text: Some(true),
+            chatgpt: None,
+        })
+        .unwrap();
         let after = to_value(&h).unwrap();
         assert_eq!(
             before.pointer("/harness_usage/config/content"),
@@ -100,14 +104,26 @@ mod tests {
             )
         );
         h.harness_usage.enabled = false;
-        assert!(h.edit_browser(BrowserEdit::Text { enabled: true }).is_err());
-        h.edit_browser(BrowserEdit::Text { enabled: false })
-            .unwrap();
+        assert!(
+            h.edit_browser(BrowserEdit {
+                text: Some(true),
+                chatgpt: None
+            })
+            .is_err()
+        );
+        h.edit_browser(BrowserEdit {
+            text: Some(false),
+            chatgpt: None,
+        })
+        .unwrap();
         let mut custom:HooksConfig=serde_json::from_value(json!({"harness_usage":{"config":{"harnesses":{"chatgpt-web":{"matchers":[{"process_names":["legacy"]}]}}}}})).unwrap();
         assert_eq!(custom.browser_observation().chatgpt, None);
         assert!(
             custom
-                .edit_browser(BrowserEdit::Chatgpt { enabled: true })
+                .edit_browser(BrowserEdit {
+                    chatgpt: Some(true),
+                    text: None
+                })
                 .is_err()
         );
     }

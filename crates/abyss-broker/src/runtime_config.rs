@@ -246,10 +246,12 @@ impl RuntimeConfigService {
             let id = abyss_agent_hook::BuiltInHarness::ChatGptWeb;
             let policy = &current.harness_usage.config;
             if let Some(mut web) = policy.harnesses.get(id.id()).cloned() {
-                web.content
-                    .get_or_insert_with(|| policy.content_for_harness(id.id()));
-                if web.enabled == Some(true) && current.harness_usage.enabled {
-                    config.harness_usage.enabled = true;
+                if web.matchers.is_empty() {
+                    web.content
+                        .get_or_insert_with(|| policy.content_for_harness(id.id()));
+                    if web.enabled == Some(true) && current.harness_usage.enabled {
+                        config.harness_usage.enabled = true;
+                    }
                 }
                 config.harness_usage.config.harnesses.insert(id.into(), web);
             }
