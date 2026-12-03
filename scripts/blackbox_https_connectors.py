@@ -25,6 +25,17 @@ from abyss_sdk.plugin.framing import read_json_frame, write_json_frame
 from abyss_sdk.plugin.transport import connect_plugin_transport
 
 
+class RejectingIngest(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.attempts.put(None)
+        self.send_response(503)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
 class Receiver(BaseHTTPRequestHandler):
     def do_POST(self):
         token = self.headers.get("Authorization")
@@ -244,17 +255,40 @@ def main():
             "abyss-delivery-plugin.exe" if os.name == "nt" else "abyss-delivery-plugin"
         )
         exe = Path(__file__).resolve().parents[1] / "target/debug" / name
+        ingest = ThreadingHTTPServer(("127.0.0.1", 0), RejectingIngest)
+        cleanup.callback(ingest.server_close)
+        ingest.attempts = Queue()
+        Thread(target=ingest.serve_forever, daemon=True).start()
+        cleanup.callback(ingest.shutdown)
+        config = directory / "product.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "product": {},
+                    "delivery_worker": {
+                        "delivery": {
+                            "endpoint": f"http://127.0.0.1:{ingest.server_port}/ingest",
+                            "spool_enabled": False,
+                        }
+                    },
+                }
+            )
+        )
         with DeliveryPlugin(
             exe,
             directory / "startup.json",
             dict(os.environ, ABYSS_HOME=str(broker.home)),
+            config,
         ) as plugin:
             if live:
                 real_codex(broker, plugin, receiver, control)
                 return
             check(broker, plugin, receiver)
+            for _ in range(2):
+                ingest.attempts.get(timeout=5)
     print(
-        "PASS: HTTPS event envelopes, capture boundary, auth, fan-out, disable and delete"
+        "PASS: HTTPS event envelopes, capture boundary, auth, fan-out and management during default ingest failure"
     )
 
 

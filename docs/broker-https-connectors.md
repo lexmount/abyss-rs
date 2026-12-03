@@ -6,6 +6,8 @@ The official `abyss-delivery-plugin` manages HTTPS destinations and delivers eve
 
 Each enabled destination has its own SDK connection and asynchronous task inside the delivery plugin. The adapter uses the plugin's configured broker endpoint or normal SDK discovery and negotiates the existing agent event capability. After a successful enable handshake and registry write, it posts each typed `BrokerMessage::AgentEvent` to the destination. The envelope, fields and capture policy match a local subscriber's. Slow destinations have separate streams. Delivery is ordered per destination and best effort. A failed HTTP attempt is dropped. Redirects and proxies are disabled. A bearer, when configured, is sent only to its destination.
 
+If the default backend and its configured spool cannot accept a live batch, the uploader reports the loss and continues with subsequent events. This preserves best-effort stream semantics without stopping connector management or healthy HTTPS destinations. Credential changes and shutdown retain their explicit flush/error handling.
+
 An enabled destination reconnects when its stream closes. Disabling or deleting a destination cancels its task and waits for it to finish. Stopping the delivery plugin stops all HTTPS delivery. Restarting the plugin reloads enabled subscriptions from its private registry.
 
 The configuration explicitly lists callback kinds. This revision supports only `agent_event`. The plugin requests no inspection capability. Future callback types belong in the adapter with the corresponding SDK capability, envelope and reply contract. Responses to an event POST never influence broker forwarding.

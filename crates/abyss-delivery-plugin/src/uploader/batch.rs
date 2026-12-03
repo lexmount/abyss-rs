@@ -48,6 +48,19 @@ impl PendingBatch {
         Ok(())
     }
 
+    /// The SDK stream is best effort. If neither destination nor spool accepts
+    /// a live batch, report its loss and keep draining the next one. Holding a
+    /// failed batch here could also prevent managed authentication from changing.
+    async fn flush_live(&mut self, uploader: &EventUploader) {
+        if self.flush(uploader).await.is_err() {
+            eprintln!(
+                "Default event delivery lost a batch of {} events: destination and local persistence unavailable",
+                self.request.events.len()
+            );
+            *self = Self::empty();
+        }
+    }
+
     async fn append(
         &mut self,
         uploader: &EventUploader,
@@ -59,7 +72,7 @@ impl PendingBatch {
             .map_err(|error| DeliveryPluginError::Translate(error.to_string()))?
             .len();
         if self.appended_bytes(event_bytes) > limits.max_bytes.get() {
-            self.flush(uploader).await?;
+            self.flush_live(uploader).await;
         }
         self.deadline.get_or_insert_with(|| {
             received
@@ -71,7 +84,7 @@ impl PendingBatch {
         if self.request.events.len() >= limits.max_events.get()
             || self.body_bytes >= limits.max_bytes.get()
         {
-            self.flush(uploader).await?;
+            self.flush_live(uploader).await;
         }
         Ok(())
     }
@@ -82,7 +95,8 @@ impl EventUploader {
     ///
     /// # Errors
     ///
-    /// Returns the delivery failure or the translation/stream error that ended collection.
+    /// Returns a stream error, a serialization error, or a failure to flush the
+    /// final batch on shutdown. Live delivery failures are reported per batch.
     #[expect(
         clippy::integer_division_remainder_used,
         reason = "tokio::select! uses remainder in its generated polling code"
@@ -101,7 +115,7 @@ impl EventUploader {
                 tokio::select! {
                     biased;
                     () = sleep_until(deadline) => {
-                        self.delivery_lock.lock().await.flush(self).await?;
+                        self.delivery_lock.lock().await.flush_live(self).await;
                         next_flush = None;
                         continue;
                     }
@@ -116,13 +130,17 @@ impl EventUploader {
                 None => break Ok(()),
             };
             if limits.max_events.get() == 1 {
-                self.deliver(event).await?;
+                if self.deliver(event).await.is_err() {
+                    eprintln!(
+                        "Default event delivery lost an event: translation, destination or local persistence unavailable"
+                    );
+                }
                 continue;
             }
             let received = Instant::now();
-            let event = match IngestUsageEvent::try_from(event) {
-                Ok(event) => event,
-                Err(error) => break Err(error),
+            let Ok(event) = IngestUsageEvent::try_from(event) else {
+                eprintln!("Default event delivery skipped an unrepresentable event");
+                continue;
             };
             let mut batch = self.delivery_lock.lock().await;
             batch.append(self, limits, event, received).await?;
@@ -236,6 +254,35 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(counts, [2, 1, 1]);
+    }
+
+    #[tokio::test]
+    async fn failed_live_delivery_keeps_the_stream_available_for_the_next_batch() {
+        let mut config = DeliveryPluginConfig {
+            authentication: AuthenticationConfig::ManagedBearer,
+            ..DeliveryPluginConfig::default()
+        };
+        config.delivery.spool_enabled = false;
+        let auth = DeliveryAuthenticationManager::load(&config).await.unwrap();
+        let uploader = EventUploader::new(&config, Arc::new(auth)).unwrap();
+        let limits = BatchConfig {
+            max_events: NonZeroUsize::new(2).unwrap(),
+            ..BatchConfig::default()
+        };
+        let mut batch = PendingBatch::empty();
+        for _ in 0..2_u8 {
+            batch
+                .append(&uploader, &limits, fixture(), Instant::now())
+                .await
+                .unwrap();
+        }
+        assert!(batch.request.events.is_empty());
+        assert!(batch.deadline.is_none());
+        batch
+            .append(&uploader, &limits, fixture(), Instant::now())
+            .await
+            .unwrap();
+        assert_eq!(batch.request.events.len(), 1);
     }
 
     #[tokio::test]

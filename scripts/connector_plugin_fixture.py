@@ -31,7 +31,7 @@ class DeliveryPlugin:
                         "delivery_worker": {
                             "delivery": {
                                 "endpoint": "http://127.0.0.1:1/test-ingest",
-                                "spool_enabled": True,
+                                "spool_enabled": False,
                             }
                         },
                     }
