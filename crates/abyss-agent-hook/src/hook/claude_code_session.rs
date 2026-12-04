@@ -33,6 +33,15 @@ impl<S: AgentEventSink + 'static> HarnessUsageHook<S> {
         if !session.starts_with("cse_") {
             return None;
         }
+        // Desktop resubscribes after a dropped stream with `Last-Event-ID`, and
+        // to a session it shows again with `from_sequence_num`. Either way the
+        // stream starts partway through the session.
+        let resumed = request.headers().contains_key("last-event-id")
+            || request.uri().query().is_some_and(|query| {
+                query
+                    .split('&')
+                    .any(|pair| pair.starts_with("from_sequence_num="))
+            });
         let policy = self.runtime_config.snapshot();
         let detection =
             HarnessRegistry::recognize_request(flow, request, &policy.harness_usage.config, true)?;
@@ -46,10 +55,7 @@ impl<S: AgentEventSink + 'static> HarnessUsageHook<S> {
         );
         Some(Box::new(ClaudeCodeObserver {
             sse: SseStream::default(),
-            session: ClaudeCodeSession::new(
-                session,
-                request.headers().contains_key("last-event-id"),
-            ),
+            session: ClaudeCodeSession::new(session, resumed),
             detection,
             declaration,
             passthrough: ExchangePassthrough::from_headers(

@@ -94,7 +94,7 @@ pub struct ParsedClaudeCodeCall {
 /// task started in this stream.
 pub struct ClaudeCodeSession {
     session_id: String,
-    /// The stream resumes an earlier one (`Last-Event-ID`).
+    /// The stream starts partway through the session.
     resumed: bool,
     /// Subagent tasks that started in this stream.
     started_tasks: HashSet<String>,
