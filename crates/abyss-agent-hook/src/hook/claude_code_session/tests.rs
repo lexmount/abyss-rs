@@ -106,9 +106,9 @@ fn text(content: &str) -> String {
 async fn emits_interleaved_calls_at_message_stop_and_replays_response_ids() {
     let (hook, sink, flow) = fixture();
     let response = response();
-    for path in [PATH, "/v1/code/sessions/session_test/events/stream"] {
+    for _ in 0..2_u8 {
         let mut observer = hook
-            .observe_http_response(&flow, &request(path), &response)
+            .observe_http_response(&flow, &request(PATH), &response)
             .unwrap();
         let user = sse(&json!({"type":"user","message":{"role":"user","content":[
             {"type":"tool_result","tool_use_id":"tool_1","content":"observed content"}
@@ -155,6 +155,16 @@ async fn emits_interleaved_calls_at_message_stop_and_replays_response_ids() {
     assert_eq!(events[3].token_usage.output_tokens, 23);
     assert_eq!(events[1].event_id, events[5].event_id);
     assert_eq!(events[3].event_id, events[7].event_id);
+}
+
+#[test]
+fn reads_only_the_cse_subscription() {
+    let (hook, _sink, flow) = fixture();
+    let twin = request("/v1/code/sessions/session_test/events/stream");
+    assert!(
+        hook.observe_http_response(&flow, &twin, &response())
+            .is_none()
+    );
 }
 
 #[tokio::test]

@@ -27,6 +27,12 @@ impl<S: AgentEventSink + 'static> HarnessUsageHook<S> {
         response: &Response<()>,
     ) -> Option<Box<dyn HttpResponseObserver>> {
         let session = session_segment(request)?;
+        // Desktop subscribes to each session twice, as `cse_…` and `session_…`,
+        // with the same events. Reading both would make each call twice, each
+        // with the context its own subscription saw, so only `cse_` is read.
+        if !session.starts_with("cse_") {
+            return None;
+        }
         let policy = self.runtime_config.snapshot();
         let detection =
             HarnessRegistry::recognize_request(flow, request, &policy.harness_usage.config, true)?;
