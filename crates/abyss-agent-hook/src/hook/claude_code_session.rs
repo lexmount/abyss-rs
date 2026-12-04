@@ -46,7 +46,10 @@ impl<S: AgentEventSink + 'static> HarnessUsageHook<S> {
         );
         Some(Box::new(ClaudeCodeObserver {
             sse: SseStream::default(),
-            session: ClaudeCodeSession::new(session),
+            session: ClaudeCodeSession::new(
+                session,
+                request.headers().contains_key("last-event-id"),
+            ),
             detection,
             declaration,
             passthrough: ExchangePassthrough::from_headers(

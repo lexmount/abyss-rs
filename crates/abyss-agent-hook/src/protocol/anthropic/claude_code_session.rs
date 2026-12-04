@@ -1,7 +1,7 @@
 //! Decodes the Claude Desktop Code session stream into individual model calls.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::{Duration, SystemTime},
 };
 
@@ -84,8 +84,20 @@ pub struct ParsedClaudeCodeCall {
 /// call holding just what the stream shows. The worker's id for the output
 /// stands in for the message id; the model is unknown and the usage is zero. A
 /// call shows its input only when the stream does.
+///
+/// A stream can start in the middle of the session, such as when Desktop
+/// resubscribes after a dropped one. A main agent call it never saw start
+/// began earlier: the stream shows the rest of its blocks, its final usage and
+/// its stop, and the call is recorded with both sides partial. After a
+/// resubscription, an agent's first call here with no inputs may have had them
+/// in the earlier stream, so its request is partial too, unless the agent's
+/// task started in this stream.
 pub struct ClaudeCodeSession {
     session_id: String,
+    /// The stream resumes an earlier one (`Last-Event-ID`).
+    resumed: bool,
+    /// Subagent tasks that started in this stream.
+    started_tasks: HashSet<String>,
     inputs: HashMap<Option<String>, Documents>,
     streamed: VecDeque<PendingResponse>,
     subagent_calls: HashMap<String, PendingResponse>,
@@ -98,11 +110,13 @@ pub struct ClaudeCodeSession {
 }
 
 impl ClaudeCodeSession {
-    pub fn new(session: &str) -> Self {
+    pub fn new(session: &str, resumed: bool) -> Self {
         Self {
             session_id: session
                 .strip_prefix("cse_")
                 .map_or_else(|| session.to_owned(), |suffix| format!("session_{suffix}")),
+            resumed,
+            started_tasks: HashSet::new(),
             inputs: HashMap::new(),
             streamed: VecDeque::new(),
             subagent_calls: HashMap::new(),
@@ -114,6 +128,7 @@ impl ClaudeCodeSession {
     }
 
     pub fn reset(&mut self) {
+        self.started_tasks.clear();
         self.inputs.clear();
         self.streamed.clear();
         self.subagent_calls.clear();
@@ -146,23 +161,30 @@ impl ClaudeCodeSession {
                     .push(message, data.len());
                 summary.map(|call| self.partial(call, at))
             }
-            // The main agent's calls are read from their stream events.
             "assistant" => {
                 let message = payload.get_mut("message")?.take();
-                self.push_blocks(agent?, &message, data.len(), at)
+                match agent {
+                    Some(agent) => self.push_blocks(agent, &message, data.len(), at),
+                    None => self.push_main_blocks(&message, data.len(), at),
+                }
             }
             "stream_event" => {
                 let event = payload.get_mut("event")?.take();
                 let message_id = payload["api_message_id"].as_str()?;
-                let start = (event["type"] == "message_start").then(|| CallStart {
+                let start = CallStart {
                     agent,
                     user_message: payload["user_message_uuid"].as_str().map(str::to_owned),
                     ttft_ms: payload["ttft_ms"].as_u64(),
-                });
+                };
                 self.push_response(message_id, event, data.len(), at, start)
             }
             "result" => {
                 self.turn = None;
+                None
+            }
+            "system" if payload["subtype"] == "task_started" => {
+                self.started_tasks
+                    .insert(payload["task_id"].as_str()?.to_owned());
                 None
             }
             "system"
@@ -248,22 +270,26 @@ impl ClaudeCodeSession {
         event: Value,
         bytes: usize,
         at: SystemTime,
-        start: Option<CallStart>,
+        start: CallStart,
     ) -> Option<ParsedClaudeCodeCall> {
         let kind = event["type"].as_str()?;
         if kind == "message_start" {
             let mut call =
-                self.start_call(message_id, &event["message"], at, start?, Assembly::Stream);
+                self.start_call(message_id, &event["message"], at, start, Assembly::Stream);
             call.documents.push(event, bytes);
             self.streamed.push_back(call);
             return None;
         }
-        let index = self
-            .streamed
-            .iter()
-            .position(|response| response.message_id == message_id)?;
+        let index = match self.streamed_index(message_id) {
+            Some(index) => index,
+            None if start.agent.is_none() => self.continue_main_call(message_id, at)?,
+            None => return None,
+        };
         match kind {
-            "content_block_start" | "content_block_delta" => {
+            // A call that began earlier takes its content from whole blocks.
+            "content_block_start" | "content_block_delta"
+                if matches!(self.streamed[index].assembly, Assembly::Stream) =>
+            {
                 self.streamed[index].documents.push(event, bytes);
             }
             "message_delta" => {
@@ -271,11 +297,67 @@ impl ClaudeCodeSession {
             }
             "message_stop" => {
                 let call = self.streamed.remove(index)?;
+                // The stream showed none of the call's output.
+                if matches!(call.assembly, Assembly::Blocks) && call.documents.values.is_empty() {
+                    return None;
+                }
                 return Some(self.finish(call, at));
             }
             _ => {}
         }
         None
+    }
+
+    /// Adds one main agent `assistant` event. Its block repeats what the
+    /// stream events show, except for a call that began before this stream.
+    fn push_main_blocks(
+        &mut self,
+        message: &Value,
+        bytes: usize,
+        at: SystemTime,
+    ) -> Option<ParsedClaudeCodeCall> {
+        let message_id = message["id"].as_str()?;
+        let index = match self.streamed_index(message_id) {
+            Some(index) => index,
+            None => self.continue_main_call(message_id, at)?,
+        };
+        let call = &mut self.streamed[index];
+        if matches!(call.assembly, Assembly::Blocks) {
+            if call.model.is_none() {
+                call.model = message["model"].as_str().map(str::to_owned);
+            }
+            call.push_blocks(message["content"].as_array()?, bytes, at);
+        }
+        None
+    }
+
+    fn streamed_index(&self, message_id: &str) -> Option<usize> {
+        self.streamed
+            .iter()
+            .position(|response| response.message_id == message_id)
+    }
+
+    /// Starts a main agent call this stream never saw start, unless the call
+    /// has already finished here. Its input and earlier blocks went to an
+    /// earlier stream; its usage comes from its final `message_delta`.
+    fn continue_main_call(&mut self, message_id: &str, at: SystemTime) -> Option<usize> {
+        if self.finished.get(&None).is_some_and(|id| id == message_id) {
+            return None;
+        }
+        self.streamed.push_back(PendingResponse {
+            assembly: Assembly::Blocks,
+            documents: Documents::began_earlier(),
+            inputs: Documents::began_earlier(),
+            message_id: message_id.to_owned(),
+            previous_message_id: None,
+            turn_id: self.turn.clone(),
+            agent: None,
+            model: None,
+            usage: UsageCounters::default(),
+            request_at: None,
+            last_at: at,
+        });
+        Some(self.streamed.len().saturating_sub(1))
     }
 
     /// Adds one subagent `assistant` event. Its blocks extend the agent's call
@@ -323,12 +405,27 @@ impl ClaudeCodeSession {
         }
         let mut usage = UsageCounters::default();
         usage.merge_fields(&message["usage"]);
+        let mut inputs = self.inputs.remove(&start.agent).unwrap_or_default();
+        let previous_message_id = self.finished.get(&start.agent).cloned();
+        // Inputs that the stream shows are kept as observed, so tool results
+        // can still lead to the call that asked for them.
+        let task_started_here = start
+            .agent
+            .as_ref()
+            .is_some_and(|agent| self.started_tasks.contains(agent));
+        if self.resumed
+            && previous_message_id.is_none()
+            && inputs.values.is_empty()
+            && !task_started_here
+        {
+            inputs.began_earlier = true;
+        }
         PendingResponse {
             assembly,
             documents: Documents::default(),
-            inputs: self.inputs.remove(&start.agent).unwrap_or_default(),
+            inputs,
             message_id: message_id.to_owned(),
-            previous_message_id: self.finished.get(&start.agent).cloned(),
+            previous_message_id,
             turn_id: self.turn.clone(),
             agent: start.agent,
             model: message["model"].as_str().map(str::to_owned),
@@ -462,20 +559,20 @@ impl PendingResponse {
     }
 
     fn finish(self, session_id: &str, response_at: SystemTime) -> ParsedClaudeCodeCall {
+        let request_partial = self.inputs.partial();
         let request = Value::Object(Map::from_iter([(
             "messages".to_owned(),
             Value::Array(self.inputs.values),
         )]));
+        let partial = self.documents.partial();
         let response = match self.assembly {
-            Assembly::Stream => {
-                AnthropicResponse::assemble(&self.documents.values, self.documents.truncated)
-            }
+            Assembly::Stream => AnthropicResponse::assemble(&self.documents.values, partial),
             Assembly::Blocks => AnthropicResponse::assemble(
                 &[Value::Object(Map::from_iter([(
                     "content".to_owned(),
                     Value::Array(self.documents.values),
                 )]))],
-                self.documents.truncated,
+                partial,
             ),
         };
         ParsedClaudeCodeCall {
@@ -486,8 +583,7 @@ impl PendingResponse {
             subagent_id: self.agent,
             purpose: None,
             model: self.model,
-            request_conversation: AnthropicRequest::parse(&request, self.inputs.truncated)
-                .conversation(),
+            request_conversation: AnthropicRequest::parse(&request, request_partial).conversation(),
             request_images: extract_anthropic_request_images(&request),
             response_conversation: response.conversation(),
             usage: self.usage.into_usage(),
@@ -503,9 +599,22 @@ struct Documents {
     values: Vec<Value>,
     bytes: usize,
     truncated: bool,
+    /// The side's earlier documents went to an earlier stream.
+    began_earlier: bool,
 }
 
 impl Documents {
+    fn began_earlier() -> Self {
+        Self {
+            began_earlier: true,
+            ..Self::default()
+        }
+    }
+
+    const fn partial(&self) -> bool {
+        self.truncated || self.began_earlier
+    }
+
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "The remaining-budget check keeps the retained byte count within the limit."
@@ -534,27 +643,28 @@ mod tests {
             ("session_test", "session_test"),
             ("other_test", "other_test"),
         ] {
-            assert_eq!(ClaudeCodeSession::new(segment).session_id, id);
+            assert_eq!(ClaudeCodeSession::new(segment, false).session_id, id);
         }
     }
 
     #[test]
     fn request_entries_become_partial_when_capture_reaches_its_budget() {
-        let mut stream = ClaudeCodeSession::new("session_test");
+        let mut stream = ClaudeCodeSession::new("session_test", false);
         let input = json!({"role":"user","content":"retained"});
         let inputs = stream.inputs.entry(None).or_default();
         inputs.push(input.clone(), DEFAULT_MAX_HTTP1_BODY_BYTES);
         inputs.push(input, 1);
+        let main = || CallStart {
+            agent: None,
+            user_message: None,
+            ttft_ms: None,
+        };
         stream.push_response(
             "msg_test",
             json!({"type":"message_start","message":{"id":"msg_test"}}),
             1,
             SystemTime::UNIX_EPOCH,
-            Some(CallStart {
-                agent: None,
-                user_message: None,
-                ttft_ms: None,
-            }),
+            main(),
         );
         let call = stream
             .push_response(
@@ -562,7 +672,7 @@ mod tests {
                 json!({"type":"message_stop"}),
                 1,
                 SystemTime::UNIX_EPOCH,
-                None,
+                main(),
             )
             .unwrap();
         assert_eq!(
