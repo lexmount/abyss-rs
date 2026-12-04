@@ -60,6 +60,14 @@ fn request(path: &str) -> Request<()> {
         .unwrap()
 }
 
+fn resumed_request() -> Request<()> {
+    let mut request = request(PATH);
+    request
+        .headers_mut()
+        .insert("last-event-id", http::HeaderValue::from_static("41"));
+    request
+}
+
 fn response() -> Response<()> {
     Response::builder()
         .header(CONTENT_TYPE, "text/event-stream; charset=utf-8")
@@ -454,6 +462,106 @@ async fn assembles_subagent_calls_from_their_blocks_and_keeps_their_inputs_apart
         ]
     );
     assert!(parents.is_empty());
+}
+
+#[tokio::test]
+async fn records_what_a_resumed_stream_shows_of_calls_that_began_before_it() {
+    // Desktop resubscribes with `Last-Event-ID` after a dropped stream, and
+    // with `from_sequence_num` when it shows a session again.
+    let from_sequence = request(&format!("{PATH}?from_sequence_num=1071"));
+    for resumed in [resumed_request(), from_sequence] {
+        let (hook, sink, flow) = fixture();
+        let mut observer = hook
+            .observe_http_response(&flow, &resumed, &response())
+            .unwrap();
+        let main_block = |id: &str, text: &str| {
+            sse(
+                &json!({"type":"assistant","message":{"id":id,"model":"claude-test",
+                "role":"assistant","content":[{"type":"text","text":text}],
+                "usage":{"input_tokens":7_i32,"output_tokens":1_i32}}}),
+            )
+        };
+        let wire = [
+            // The rest of a call whose start went to the earlier stream.
+            message(
+                "msg_cut",
+                &json!({"type":"content_block_delta","index":1_i32,
+                    "delta":{"type":"text_delta","text":"wer"}}),
+            ),
+            main_block("msg_cut", "the answer"),
+            message(
+                "msg_cut",
+                &json!({"type":"message_delta","usage":{"input_tokens":7_i32,"output_tokens":40_i32}}),
+            ),
+            stop("msg_cut"),
+            // A subagent's first call here, with no inputs shown.
+            subagent_block("msg_s1", &json!({"type":"text","text":"report"})),
+            sse(
+                &json!({"type":"system","subtype":"task_updated","task_id":"agent_1",
+                "patch":{"end_time":1_i32}}),
+            ),
+            // A subagent whose task started here shows all of its inputs.
+            sse(&json!({"type":"system","subtype":"task_started","task_id":"agent_2"})),
+            sse(&json!({"type":"assistant","agent_id":"agent_2",
+                "message":{"id":"msg_bg","model":"claude-sub","role":"assistant",
+                    "content":[{"type":"text","text":"started here"}],
+                    "usage":{"input_tokens":3_i32,"output_tokens":1_i32}}})),
+            sse(
+                &json!({"type":"system","subtype":"task_updated","task_id":"agent_2",
+                "patch":{"end_time":1_i32}}),
+            ),
+            // The blocks of a call seen from its start repeat its stream events.
+            text("next"),
+            start("msg_next"),
+            main_block("msg_next", "repeated"),
+            stop("msg_next"),
+            main_block("msg_next", "repeated"),
+        ]
+        .concat();
+        observer
+            .on_http_response_chunk(SystemTime::UNIX_EPOCH, wire.as_bytes())
+            .await
+            .unwrap();
+        let events = std::mem::take(&mut *sink.0.lock().unwrap());
+        let calls: Vec<_> = events.chunks(2).map(Call::of).collect();
+        assert_eq!(
+            calls,
+            [
+                Call::new(
+                    ["msg_cut", "-", "-", "-", "claude-test"],
+                    &[],
+                    &["Assistant - the answer"]
+                ),
+                Call::new(
+                    ["msg_s1", "-", "agent_1", "-", "claude-sub"],
+                    &[],
+                    &["Assistant - report"]
+                ),
+                Call::new(
+                    ["msg_bg", "-", "agent_2", "-", "claude-sub"],
+                    &[],
+                    &["Assistant - started here"]
+                ),
+                Call::new(
+                    ["msg_next", "msg_cut", "-", "-", "claude-test"],
+                    &["User - next"],
+                    &[]
+                ),
+            ]
+        );
+        let (partial, complete) = (ContentCompleteness::Partial, ContentCompleteness::Complete);
+        let completeness: Vec<_> = events
+            .iter()
+            .map(|event| event.conversation.as_ref().unwrap().completeness)
+            .collect();
+        assert_eq!(
+            completeness,
+            [
+                partial, partial, partial, complete, complete, complete, complete, complete
+            ]
+        );
+        assert_eq!(events[1].token_usage.output_tokens, 40);
+    }
 }
 
 #[tokio::test]
