@@ -238,7 +238,8 @@ impl AgentResponseParser {
                     &passthrough(),
                 )
             }),
-            // Code session calls are observed only while the response is streaming.
+            // Code session calls are observed only from the event stream, which
+            // also reports the messages Desktop sends to the session.
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
         }
         .unwrap_or_default()

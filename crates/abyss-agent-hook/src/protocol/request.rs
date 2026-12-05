@@ -2,7 +2,7 @@
 
 use super::{
     AnthropicProtocol, LlmProtocol, OpenAiProtocol,
-    anthropic::{claude_web::ClaudeWebParser, messages::MessagesParser},
+    anthropic::{claude_code_session, claude_web::ClaudeWebParser, messages::MessagesParser},
     model::request::RequestContent,
     openai::{
         chat_completions::ChatCompletionsParser, chatgpt::ChatGptParser, responses::ResponsesParser,
@@ -34,7 +34,9 @@ impl RequestParser {
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeWeb(_)) => {
                 ClaudeWebParser::parse_request(payload, truncated)
             }
-            LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => return None,
+            LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
+                return claude_code_session::parse_input(payload, truncated);
+            }
         })
     }
 }

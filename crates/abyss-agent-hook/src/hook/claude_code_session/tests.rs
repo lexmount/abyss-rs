@@ -249,6 +249,33 @@ async fn requires_harness_attribution_and_skips_the_completed_session_exchange()
 }
 
 #[tokio::test]
+async fn records_nothing_from_the_messages_desktop_sends_to_a_session() {
+    // The session's own stream reports them as the next call's input.
+    let (hook, sink, flow) = fixture();
+    let input = Request::builder()
+        .method("POST")
+        .uri("/v1/code/sessions/cse_test/events")
+        .header("anthropic-client-app", "com.anthropic.claudefordesktop")
+        .body(())
+        .unwrap();
+    assert!(
+        hook.observe_http_response(&flow, &input, &response())
+            .is_none()
+    );
+    let body = json!({"events":[{"payload":{"type":"user",
+        "message":{"role":"user","content":"hello"}}}]});
+    let exchange = HttpExchange::new(
+        flow,
+        input.map(|()| CapturedBody::from_bytes(serde_json::to_vec(&body).unwrap().into())),
+        Response::builder()
+            .body(CapturedBody::from_bytes(b"{}".to_vec().into()))
+            .unwrap(),
+    );
+    hook.on_http_exchange(&exchange).await.unwrap();
+    assert!(sink.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn policy_reset_discards_an_unfinished_call() {
     let (hook, sink, flow) = fixture();
     let mut observer = hook

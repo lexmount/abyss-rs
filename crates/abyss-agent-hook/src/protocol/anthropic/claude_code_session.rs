@@ -11,18 +11,21 @@ use http::Request;
 use serde_json::{Map, Value};
 
 use crate::protocol::{
-    model::{image::ParsedImageAttachment, usage::TokenUsage},
+    model::{image::ParsedImageAttachment, request::RequestContent, usage::TokenUsage},
     shared::http::{flow_server_name, request_host},
 };
 
 use super::shared::{
     conversation::{AnthropicRequest, AnthropicResponse},
     images::extract_anthropic_request_images,
+    parser::AnthropicContentParser,
     usage::UsageCounters,
 };
 
+/// Desktop subscribes to a session's events with `GET …/events/stream`, and
+/// sends it user messages and control replies with `POST …/events`.
 pub fn matches_request<B>(flow: &FlowContext, request: &Request<B>) -> bool {
-    session_segment(request).is_some()
+    (session_segment(request).is_some() || is_session_input(request))
         && matches!(
             request_host(request.headers(), request.uri())
                 .or_else(|| flow_server_name(flow))
@@ -37,6 +40,37 @@ pub fn session_segment<B>(request: &Request<B>) -> Option<&str> {
         .path()
         .strip_prefix("/v1/code/sessions/")?
         .strip_suffix("/events/stream")
+}
+
+fn is_session_input<B>(request: &Request<B>) -> bool {
+    request.method() == http::Method::POST
+        && request
+            .uri()
+            .path()
+            .strip_prefix("/v1/code/sessions/")
+            .and_then(|rest| rest.strip_suffix("/events"))
+            .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
+}
+
+/// The user messages one `POST …/events` sends to the session, read as a
+/// Messages request. Control requests and replies carry no model input.
+pub fn parse_input(payload: Option<&Value>, truncated: bool) -> Option<RequestContent> {
+    let messages = payload?
+        .get("events")?
+        .as_array()?
+        .iter()
+        .map(|event| &event["payload"])
+        .filter(|payload| payload["type"] == "user")
+        .map(|payload| payload["message"].clone())
+        .collect();
+    let request = Value::Object(Map::from_iter([(
+        "messages".to_owned(),
+        Value::Array(messages),
+    )]));
+    Some(AnthropicContentParser::parse_request(
+        Some(&request),
+        truncated,
+    ))
 }
 
 pub struct ParsedClaudeCodeCall {

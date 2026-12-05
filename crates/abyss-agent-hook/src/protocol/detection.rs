@@ -86,7 +86,8 @@ impl ProtocolDetector {
         if super::openai::chatgpt::matches_request(flow, request) {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::ChatGptConversation));
         }
-        if super::anthropic::claude_code_session::matches_request(flow, request) {
+        // A cloud session's input and its event stream return no model output.
+        if !model_only && super::anthropic::claude_code_session::matches_request(flow, request) {
             return Some(LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession));
         }
         if path.contains("/organizations/") && path.ends_with("/completion") {
@@ -198,6 +199,27 @@ mod tests {
             );
             assert_eq!(ProtocolDetector::detect_http(&exchange), Some(protocol));
         }
+    }
+
+    #[test]
+    fn claude_code_session_input_is_recognized_but_is_no_model_operation() {
+        let flow = FlowContext::from_optional_addrs(
+            None,
+            None,
+            OriginalDestination::from(SocketAddr::from(([127, 0, 0, 1], 443))),
+            TransparentProtocol::PlainHttp,
+            None,
+        );
+        let input = Request::builder()
+            .method("POST")
+            .uri("https://claude.ai/v1/code/sessions/cse_test/events")
+            .body(())
+            .unwrap();
+        assert_eq!(
+            ProtocolDetector::detect_request(&flow, &input, None),
+            Some(LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession))
+        );
+        assert_eq!(ProtocolDetector::model_operation(&flow, &input), None);
     }
 
     #[test]
