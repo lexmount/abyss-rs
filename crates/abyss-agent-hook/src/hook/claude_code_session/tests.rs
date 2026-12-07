@@ -165,34 +165,69 @@ async fn emits_interleaved_calls_at_message_stop_and_replays_response_ids() {
     assert_eq!(events[3].event_id, events[7].event_id);
 }
 
+fn session_input() -> Request<()> {
+    Request::builder()
+        .method("POST")
+        .uri("/v1/code/sessions/cse_test/events")
+        .header("anthropic-client-app", "com.anthropic.claudefordesktop")
+        .body(())
+        .unwrap()
+}
+
 #[test]
-fn reads_only_the_cse_subscription() {
+fn observes_only_the_attributed_cse_stream() {
     let (hook, _sink, flow) = fixture();
-    let twin = request("/v1/code/sessions/session_test/events/stream");
-    assert!(
-        hook.observe_http_response(&flow, &twin, &response())
-            .is_none()
-    );
+    for unobserved in [
+        request("/v1/code/sessions/session_test/events/stream"),
+        Request::builder().uri(PATH).body(()).unwrap(),
+        // The session's own stream reports these messages as the next call's input.
+        session_input(),
+    ] {
+        assert!(
+            hook.observe_http_response(&flow, &unobserved, &response())
+                .is_none()
+        );
+    }
 }
 
 #[tokio::test]
-async fn subtracts_ttft_from_the_message_start_block_time() {
-    let times = call_times(Some(250)).await;
-    assert_eq!(
-        times,
-        [
-            "1970-01-01T00:00:00.750Z".parse().unwrap(),
-            jiff::Timestamp::from_second(2).unwrap()
-        ]
-    );
+async fn complete_session_exchanges_record_nothing() {
+    let (hook, sink, flow) = fixture();
+    let input = json!({"events":[{"payload":{"type":"user",
+        "message":{"role":"user","content":"hello"}}}]});
+    for (request, request_body, response, response_body) in [
+        (
+            request(PATH),
+            Vec::new(),
+            response(),
+            start("msg_test").into_bytes(),
+        ),
+        (
+            session_input(),
+            serde_json::to_vec(&input).unwrap(),
+            Response::new(()),
+            b"{}".to_vec(),
+        ),
+    ] {
+        let exchange = HttpExchange::new(
+            flow.clone(),
+            request.map(|()| CapturedBody::from_bytes(request_body.into())),
+            response.map(|()| CapturedBody::from_bytes(response_body.into())),
+        );
+        hook.on_http_exchange(&exchange).await.unwrap();
+    }
+    assert!(sink.0.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn uses_the_message_stop_block_time_on_both_sides_without_ttft() {
-    assert_eq!(
-        call_times(None).await,
-        [jiff::Timestamp::from_second(2).unwrap(); 2]
-    );
+async fn request_time_subtracts_ttft_or_falls_back_to_message_stop() {
+    let stop_at = jiff::Timestamp::from_second(2).unwrap();
+    for (ttft_ms, request_at) in [
+        (Some(250), "1970-01-01T00:00:00.750Z".parse().unwrap()),
+        (None, stop_at),
+    ] {
+        assert_eq!(call_times(ttft_ms).await, [request_at, stop_at]);
+    }
 }
 
 async fn call_times(ttft_ms: Option<u64>) -> [jiff::Timestamp; 2] {
@@ -229,50 +264,6 @@ async fn call_times(ttft_ms: Option<u64>) -> [jiff::Timestamp; 2] {
     let events = sink.0.lock().unwrap();
     assert_eq!(events.len(), 2);
     [events[0].observed_at, events[1].observed_at]
-}
-
-#[tokio::test]
-async fn requires_harness_attribution_and_skips_the_completed_session_exchange() {
-    let (hook, sink, flow) = fixture();
-    let unattributed = Request::builder().uri(PATH).body(()).unwrap();
-    assert!(
-        hook.observe_http_response(&flow, &unattributed, &response())
-            .is_none()
-    );
-    let exchange = HttpExchange::new(
-        flow,
-        request(PATH).map(|()| CapturedBody::from_bytes(Vec::new().into())),
-        response().map(|()| CapturedBody::from_bytes(start("msg_test").into())),
-    );
-    hook.on_http_exchange(&exchange).await.unwrap();
-    assert!(sink.0.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn records_nothing_from_the_messages_desktop_sends_to_a_session() {
-    // The session's own stream reports them as the next call's input.
-    let (hook, sink, flow) = fixture();
-    let input = Request::builder()
-        .method("POST")
-        .uri("/v1/code/sessions/cse_test/events")
-        .header("anthropic-client-app", "com.anthropic.claudefordesktop")
-        .body(())
-        .unwrap();
-    assert!(
-        hook.observe_http_response(&flow, &input, &response())
-            .is_none()
-    );
-    let body = json!({"events":[{"payload":{"type":"user",
-        "message":{"role":"user","content":"hello"}}}]});
-    let exchange = HttpExchange::new(
-        flow,
-        input.map(|()| CapturedBody::from_bytes(serde_json::to_vec(&body).unwrap().into())),
-        Response::builder()
-            .body(CapturedBody::from_bytes(b"{}".to_vec().into()))
-            .unwrap(),
-    );
-    hook.on_http_exchange(&exchange).await.unwrap();
-    assert!(sink.0.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -591,36 +582,6 @@ async fn records_what_a_resumed_stream_shows_of_calls_that_began_before_it() {
     }
 }
 
-#[tokio::test]
-async fn records_a_prompt_suggestion_as_a_partial_call_named_by_its_uuid() {
-    let (hook, sink, flow) = fixture();
-    let suggestion = sse(
-        &json!({"type":"prompt_suggestion","suggestion":"try twenty",
-        "uuid":"suggestion_1","session_id":"worker_session"}),
-    );
-    for _ in 0..2_u8 {
-        let mut observer = hook
-            .observe_http_response(&flow, &request(PATH), &response())
-            .unwrap();
-        observer
-            .on_http_response_chunk(SystemTime::UNIX_EPOCH, suggestion.as_bytes())
-            .await
-            .unwrap();
-    }
-    let events = std::mem::take(&mut *sink.0.lock().unwrap());
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[0].event_id, events[1].event_id);
-    let event = &events[0];
-    assert_eq!(event.side, AgentEventSide::Response);
-    assert_eq!(event.response_id.as_deref(), Some("suggestion_1"));
-    assert_eq!(event.llm.model, "unknown");
-    assert_eq!(event.token_usage.total_tokens, 0);
-    let entries = &event.conversation.as_ref().unwrap().entries;
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].role, EntryRole::Assistant);
-    assert_eq!(entries[0].text, "try twenty");
-}
-
 /// One event as `(response_id, side, purpose, model, "role text" entries)`.
 type Row = (
     String,
@@ -646,8 +607,21 @@ fn row(
     )
 }
 
+fn row_of(event: &AgentEvent) -> Row {
+    let entries = event.conversation.as_ref().unwrap().entries.iter();
+    (
+        event.response_id.clone().unwrap(),
+        event.side,
+        event.purpose,
+        event.llm.model.clone(),
+        entries
+            .map(|entry| format!("{:?} {}", entry.role, entry.text))
+            .collect(),
+    )
+}
+
 #[tokio::test]
-async fn records_other_partially_shown_calls_with_what_the_stream_shows() {
+async fn records_partially_shown_calls_with_what_the_stream_shows() {
     let (hook, sink, flow) = fixture();
     let mut observer = hook
         .observe_http_response(&flow, &request(PATH), &response())
@@ -655,6 +629,8 @@ async fn records_other_partially_shown_calls_with_what_the_stream_shows() {
     let wire = [
         start_by("msg_before", &json!({"user_message_uuid":"turn_1"})),
         stop("msg_before"),
+        sse(&json!({"type":"prompt_suggestion","suggestion":"try twenty",
+            "uuid":"suggestion_1","session_id":"worker"})),
         sse(&json!({"type":"system","subtype":"post_turn_summary","uuid":"summary_1",
             "session_id":"worker","summarizes_uuid":"turn_1","status_category":"review_ready",
             "status_detail":"done","needs_action":""})),
@@ -680,21 +656,7 @@ async fn records_other_partially_shown_calls_with_what_the_stream_shows() {
         .await
         .unwrap();
     let events = std::mem::take(&mut *sink.0.lock().unwrap());
-    let summary: Vec<Row> = events
-        .iter()
-        .map(|event| {
-            let entries = event.conversation.as_ref().unwrap().entries.iter();
-            (
-                event.response_id.clone().unwrap(),
-                event.side,
-                event.purpose,
-                event.llm.model.clone(),
-                entries
-                    .map(|entry| format!("{:?} {}", entry.role, entry.text))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .collect();
+    let summary: Vec<Row> = events.iter().map(row_of).collect();
     // The compaction summary is also the main agent's next input.
     let (request, response) = (AgentEventSide::Request, AgentEventSide::Response);
     let unknown = "unknown";
@@ -703,6 +665,13 @@ async fn records_other_partially_shown_calls_with_what_the_stream_shows() {
         [
             row("msg_before", request, None, "claude-test", &[]),
             row("msg_before", response, None, "claude-test", &[]),
+            row(
+                "suggestion_1",
+                response,
+                None,
+                unknown,
+                &["Assistant try twenty"]
+            ),
             row(
                 "summary_1",
                 response,

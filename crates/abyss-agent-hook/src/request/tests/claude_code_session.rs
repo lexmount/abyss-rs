@@ -8,7 +8,7 @@ use abyss_mitm::{
 };
 use abyss_plugin_protocol::{event::EntryRole, inspection::RequestParsingStatus};
 use http::Request;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::AgentRequestParser;
 
@@ -46,44 +46,50 @@ fn inspect(
 }
 
 #[test]
-fn user_messages_sent_to_a_session_become_its_request_conversation() {
-    let body = json!({"events":[
-        {"payload":{"type":"user","uuid":"user_1","session_id":"session_test",
-            "message":{"role":"user","content":"rewrite the parser"}}},
-        {"payload":{"type":"control_request","request_id":"control_1",
-            "request":{"subtype":"ui_attach"}}},
-    ]});
-    let context = inspect(
-        "POST",
-        "/v1/code/sessions/cse_test/events",
-        &serde_json::to_vec(&body).unwrap(),
-    );
-    assert!(matches!(
-        context.parsing_status,
-        RequestParsingStatus::Parsed
-    ));
-    assert_eq!(context.harness.unwrap().id, "claude-desktop");
-    let agent = context.agent.unwrap();
-    assert_eq!(agent.protocol, "claude_code_session");
-    let entries: Vec<_> = agent
-        .conversation
-        .entries
-        .iter()
-        .map(|entry| (entry.role, entry.text.as_str()))
-        .collect();
-    assert_eq!(entries, [(EntryRole::User, "rewrite the parser")]);
-}
-
-#[test]
-fn control_only_input_and_the_event_stream_carry_no_conversation() {
-    let control = json!({"events":[{"payload":{"type":"control_response",
-        "response":{"request_id":"control_1","subtype":"success"}}}]});
-    let context = inspect(
-        "POST",
-        "/v1/code/sessions/cse_test/events",
-        &serde_json::to_vec(&control).unwrap(),
-    );
-    assert!(context.agent.unwrap().conversation.entries.is_empty());
-    let stream = inspect("GET", "/v1/code/sessions/cse_test/events/stream", b"");
-    assert!(stream.agent.is_none());
+fn only_user_messages_sent_to_a_session_become_its_conversation() {
+    let input = "/v1/code/sessions/cse_test/events";
+    let body = |events: Value| serde_json::to_vec(&json!({ "events": events })).unwrap();
+    for (method, path, body, conversation) in [
+        (
+            "POST",
+            input,
+            body(json!([
+                {"payload":{"type":"user","uuid":"user_1","session_id":"session_test",
+                    "message":{"role":"user","content":"rewrite the parser"}}},
+                {"payload":{"type":"control_request","request_id":"control_1",
+                    "request":{"subtype":"ui_attach"}}},
+            ])),
+            Some(vec![(EntryRole::User, "rewrite the parser".to_owned())]),
+        ),
+        (
+            "POST",
+            input,
+            body(json!([{"payload":{"type":"control_response",
+                "response":{"request_id":"control_1","subtype":"success"}}}])),
+            Some(Vec::new()),
+        ),
+        (
+            "GET",
+            "/v1/code/sessions/cse_test/events/stream",
+            Vec::new(),
+            None,
+        ),
+    ] {
+        let context = inspect(method, path, &body);
+        assert_eq!(context.harness.unwrap().id, "claude-desktop");
+        let entries = context.agent.map(|agent| {
+            assert!(matches!(
+                context.parsing_status,
+                RequestParsingStatus::Parsed
+            ));
+            assert_eq!(agent.protocol, "claude_code_session");
+            agent
+                .conversation
+                .entries
+                .into_iter()
+                .map(|entry| (entry.role, entry.text))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(entries, conversation);
+    }
 }
