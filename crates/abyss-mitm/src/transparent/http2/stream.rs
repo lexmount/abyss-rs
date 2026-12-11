@@ -64,6 +64,7 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         &self,
         respond: &mut SendResponse<Bytes>,
         response: Response<RecvStream>,
+        request: &Request<()>,
     ) -> Result<Response<CapturedBody>, TransparentFlowError> {
         let (parts, body) = response.into_parts();
         // Same framing rule as requests: a trailing empty DATA frame turns a
@@ -76,8 +77,14 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
         let capture = if end_of_stream {
             BodyCapture::new(self.engine.max_http1_body_bytes).finish(response_head.headers())
         } else {
+            let observation = self.engine.hooks.observe_http_response(
+                &self.context,
+                request,
+                &response_head,
+                self.engine.max_http1_body_bytes,
+            );
             BodyCapture::new(self.engine.max_http1_body_bytes)
-                .relay_response(body, downstream, response_head.headers())
+                .relay_response(body, downstream, response_head.headers(), observation)
                 .await
         };
         Ok(response_head.map(|()| capture))
@@ -253,17 +260,25 @@ impl<C: RequestForwardingControl> Http2Relay<'_, C> {
                 .response_inspection(&self.context, head, available)
                 .await
             else {
-                let response = self.stream_response(respond, response).await?;
+                let response = self.stream_response(respond, response, head).await?;
                 return Ok::<_, TransparentFlowError>((response, SystemTime::now(), Ok(()), false));
             };
+            let request = head;
             let (parts, body) = response.into_parts();
             let head = Response::from_parts(parts, ());
+            let observation = self.engine.hooks.observe_http_response(
+                &self.context,
+                request,
+                &head,
+                self.engine.max_http1_body_bytes,
+            );
             let (capture, retained) = super::body::RetainedResponse::read(
                 body,
                 respond,
                 self.engine.max_http1_body_bytes,
                 &self.context,
                 head.headers(),
+                observation,
             )
             .await;
             let ended = SystemTime::now();
