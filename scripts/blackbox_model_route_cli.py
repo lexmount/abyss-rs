@@ -50,7 +50,7 @@ def prepare(distribution, root):
     binaries = root / "bin"
     binaries.mkdir()
     shutil.copy2(distribution / "abyss", binaries / "abyss")
-    for exe in ("abyss-broker", "abyss-delivery-plugin", "abyss-model-route"):
+    for exe in ("abyss-broker", "abyss-delivery-plugin", "abyss-model-route", "abyss-connector-plugin"):
         (binaries / exe).symlink_to(distribution / exe)
     runtime = root / "runtime"
     runtime.mkdir(mode=0o700)

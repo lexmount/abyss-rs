@@ -5,6 +5,7 @@ members = [
     "crates/abyss-data-client",
     "crates/abyss-query-cli",
     "crates/abyss-delivery-plugin",
+    "crates/abyss-connector-plugin",
     "crates/abyss-broker",
     "crates/abyss-broker-config",
     "crates/abyss-mitm",

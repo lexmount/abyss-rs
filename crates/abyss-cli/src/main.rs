@@ -11,6 +11,7 @@ mod claude_code;
 mod cli;
 mod cli_logging;
 mod command;
+mod connectors;
 mod credential;
 mod delivery;
 #[cfg(feature = "local")]

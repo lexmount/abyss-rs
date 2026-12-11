@@ -37,9 +37,11 @@ class ReleaseArtifactTests(unittest.TestCase):
             "abyss",
             "abyss-broker",
             "abyss-delivery-plugin",
+            "abyss-connector-plugin",
             "abyss-model-route",
             "abyss-broker.exe",
             "abyss-delivery-plugin.exe",
+            "abyss-connector-plugin.exe",
             "abyss-model-route.exe",
         ):
             (self.binaries / name).write_bytes(f"fixture executable: {name}".encode())
@@ -111,6 +113,7 @@ class ReleaseArtifactTests(unittest.TestCase):
             {
                 "abyss-broker.exe",
                 "abyss-delivery-plugin.exe",
+                "abyss-connector-plugin.exe",
                 "abyss-model-route.exe",
                 "abyss_callout_abi.h",
                 "LICENSE",
@@ -132,7 +135,12 @@ class ReleaseArtifactTests(unittest.TestCase):
             no_local, other_payload = read_artifact(self.archives[target, "no-local"])
             self.assertEqual(default["features"]["abyss-cli"], ["local"])
             self.assertEqual(no_local["features"]["abyss-cli"], [])
-            for name in ("abyss-broker", "abyss-delivery-plugin", "abyss-model-route"):
+            for name in (
+                "abyss-broker",
+                "abyss-delivery-plugin",
+                "abyss-connector-plugin",
+                "abyss-model-route",
+            ):
                 self.assertEqual(payload[name], other_payload[name])
             self.assertTrue(
                 (self.artifacts / target / f"SHA256SUMS.{target}").is_file()
@@ -233,7 +241,9 @@ class ReleaseArtifactTests(unittest.TestCase):
         assemble(self.artifacts, self.output, self.revision)
         broker_output = self.root / "broker"
         package_brokers(self.output, broker_output, self.revision)
-        names = sorted(broker_archive_name(f"v{self.version}", target) for target in TARGETS)
+        names = sorted(
+            broker_archive_name(f"v{self.version}", target) for target in TARGETS
+        )
         self.assertEqual(
             {path.name for path in broker_output.iterdir()}, {*names, "SHA256SUMS"}
         )

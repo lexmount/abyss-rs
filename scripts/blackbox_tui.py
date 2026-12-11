@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 import pyte
 
+from connector_plugin_fixture import dashboard_plugin
 from blackbox_model_route_cli import prepare, running_broker
 
 
@@ -207,16 +208,44 @@ def verify(distribution, root):
         assert "i import" not in "\n".join(term.screen.display)
         term.key("i\t")
         term.wait("Capture settings")
-        term.key("\t")
+        term.key("1")
         term.wait("Observed agents")
-        with running_broker(binaries, root, env):
+        with running_broker(binaries, root, env), dashboard_plugin(binaries, root, env):
             term.wait("Online")
             term.wait("No Agent activity")
             nav = next(i for i, row in enumerate(term.screen.display) if "Home" in row)
             labels = term.screen.display[nav]
-            assert labels.split() == ["Home", "Routes", "Settings"], labels
+            assert labels.split() == ["Home", "Routes", "Settings", "Connectors"], (
+                labels
+            )
             active = term.screen.buffer[nav][labels.index("Home")]
             assert (active.fg, active.bg) == ("08050f", "c4b5fd"), active
+            term.key("4")
+            term.wait("a add")
+            term.key("a")
+            term.wait("HTTPS URL")
+            term.key("https://example.test/tui\r")
+            term.wait("Bearer token")
+            term.key("terminal-fixture\r")
+            term.wait("Off  ")
+
+            def connectors(*args):
+                payload = subprocess.check_output([binary, "connector", *args], env=env)
+                assert b"terminal-fixture" not in payload
+                return json.loads(payload)
+
+            (row,) = connectors("list")
+            assert row["authenticated"] and not row["enabled"]
+            connectors("enable", row["id"])
+            term.key("r")
+            term.wait("On   ")
+            term.key(" ")
+            term.wait("Off  ")
+            assert not connectors("list")[0]["enabled"]
+            term.key("d")
+            term.wait("No connectors")
+            assert connectors("list") == []
+            term.key("1")
             term.wait("Upload / s")
             term.wait("Download / s")
             term.resize(39, 10)
@@ -345,7 +374,7 @@ def verify(distribution, root):
                     writing.key("\x03")
 
     print(
-        "PASS interactive terminal, offline/reconnect, three-page navigation, homepage palette, live rates, resize, hidden controls, mixed capture update, "
+        "PASS interactive terminal, offline/reconnect, four-page navigation, homepage palette, live rates, resize, hidden controls, mixed capture update, "
         "catalog import, offline draft retention, model selection, disable, SIGTERM restoration, quit during read and contended import"
     )
 
