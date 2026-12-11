@@ -28,6 +28,10 @@ pub enum BuiltInHarness {
     WorkBuddy,
     /// `OpenCode` provider traffic.
     OpenCode,
+    /// Google Antigravity CLI traffic.
+    AntigravityCli,
+    /// Google Antigravity desktop app traffic.
+    AntigravityDesktop,
 }
 
 impl BuiltInHarness {
@@ -45,6 +49,8 @@ impl BuiltInHarness {
             Self::Cursor => "cursor",
             Self::WorkBuddy => "workbuddy",
             Self::OpenCode => "opencode",
+            Self::AntigravityCli => "antigravity-cli",
+            Self::AntigravityDesktop => "antigravity-desktop",
         }
     }
 }
@@ -66,6 +72,8 @@ impl HarnessId {
         matches!(
             self.as_str(),
             "codex"
+                | "antigravity-cli"
+                | "antigravity-desktop"
                 | "chatgpt"
                 | "chatgpt-web"
                 | "claude-code"
@@ -75,6 +83,7 @@ impl HarnessId {
                 | "cursor"
                 | "workbuddy"
                 | "opencode"
+                | "antigravity"
         )
     }
 }
