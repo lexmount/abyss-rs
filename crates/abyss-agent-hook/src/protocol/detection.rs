@@ -8,6 +8,7 @@ use http::Request;
 pub enum LlmProtocol {
     OpenAi(OpenAiProtocol),
     Anthropic(AnthropicProtocol),
+    Gemini(GeminiProtocol),
 }
 
 /// OpenAI-compatible wire dialects.
@@ -24,6 +25,13 @@ pub enum AnthropicProtocol {
     Messages,
     ClaudeWeb(ClaudeWebProtocol),
     ClaudeCodeSession,
+}
+
+/// Gemini `GenerateContent` endpoints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GeminiProtocol {
+    /// Code Assist `v1internal` envelope, used by Antigravity.
+    CodeAssist,
 }
 
 /// Claude Web private protocol operations that carry model interactions.
@@ -102,6 +110,9 @@ impl ProtocolDetector {
                     || path.starts_with("/backend-api/codex/responses")))
         {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses));
+        }
+        if path == "/v1internal:streamGenerateContent" || path == "/v1internal:generateContent" {
+            return Some(LlmProtocol::Gemini(GeminiProtocol::CodeAssist));
         }
         if path.ends_with("/chat/completions")
             || (!model_only && path.starts_with("/v1/chat/completions"))

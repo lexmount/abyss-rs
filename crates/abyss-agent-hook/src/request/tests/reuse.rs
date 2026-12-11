@@ -18,8 +18,9 @@ use crate::{
     AgentEventSink, AgentRequestParser, DeviceIdentity, HarnessUsageConfig, HarnessUsageHook,
     HarnessUsageHookConfig, HooksRuntimeConfig,
     protocol::{
-        AnthropicProtocol, LlmProtocol, OpenAiProtocol,
+        AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
         anthropic::{claude_web::ClaudeWebParser, messages::MessagesParser},
+        gemini::code_assist::CodeAssistParser,
         openai::{
             chat_completions::ChatCompletionsParser,
             chatgpt::ChatGptParser,
@@ -185,6 +186,11 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
             json!({"model":" requested ","prompt":"hello","turn_message_uuids":{"assistant_message_uuid":"assistant-1"}}),
             json!({"id":"response-1","model":"actual","content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":3_i32,"output_tokens":2_i32}}),
         ),
+        (
+            "/v1internal:generateContent",
+            json!({"model":" requested ","request":{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"labels":{"root_cascade_id":"c1"}}}),
+            json!({"response":{"responseId":"response-1","modelVersion":"actual","candidates":[{"content":{"role":"model","parts":[{"text":"answer"}]}}],"usageMetadata":{"promptTokenCount":3_i32,"candidatesTokenCount":2_i32}}}),
+        ),
     ] {
         let flow = flow();
         let head = head(path);
@@ -230,6 +236,9 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
                 unreachable!("session streams have no request projection")
             }
+            LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => {
+                request_content::<CodeAssistParser>(&request_body)
+            }
         };
         assert!(
             std::ptr::eq(projected.as_ref(), observed.as_ref()),
@@ -253,6 +262,62 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
         let plain_events = plain_events.normalized();
         assert_eq!(plain_events.len(), 2, "{path}: request and response events");
         assert_eq!(plain_events, inspected_events.normalized(), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn antigravity_inspection_and_observation_use_the_same_subagent() {
+    let flow = flow();
+    let head = Request::post("/v1internal:generateContent")
+        .header("host", "daily-cloudcode-pa.googleapis.com")
+        .header("user-agent", "antigravity/cli/1.5.20")
+        .body(())
+        .unwrap();
+    let mut request_body = body(&json!({
+        "model": "requested",
+        "client_metadata": {"root_cascade_id": "root", "cascade_id": "unrelated"},
+        "request": {
+            "contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+            "labels": {"root_cascade_id": "root", "cascade_id": "child"}
+        }
+    }));
+    let view = RequestView {
+        flow: &flow,
+        head: &head,
+        body: &request_body,
+        transport: RequestTransport::Http,
+    };
+    let prepared = AgentRequestParser::prepare(&view);
+    let context = AgentRequestParser::parse_prepared(
+        &prepared,
+        &view,
+        &HarnessUsageConfig::default(),
+        "checked-antigravity".to_owned(),
+    );
+    let inspected = context.harness.unwrap();
+    assert_eq!(inspected.id, "antigravity-cli");
+    assert_eq!(inspected.subagent_id.as_deref(), Some("child"));
+
+    request_body.extensions_mut().insert(prepared);
+    let exchange = HttpExchange::new(
+        flow,
+        head.map(|()| request_body),
+        Response::new(body(&json!({
+            "response": {
+                "responseId": "response-1",
+                "candidates": [{"content": {"role": "model", "parts": [{"text": "answer"}]}}]
+            }
+        }))),
+    );
+    let sink = Arc::new(Events::default());
+    hook(sink.clone())
+        .on_http_exchange(&exchange)
+        .await
+        .unwrap();
+    let events = sink.0.lock().unwrap();
+    assert_eq!(events.len(), 2);
+    for event in &*events {
+        assert_eq!(event.subagent_id, inspected.subagent_id);
     }
 }
 
