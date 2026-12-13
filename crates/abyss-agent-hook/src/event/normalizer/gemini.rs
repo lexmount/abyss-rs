@@ -35,7 +35,7 @@ impl NormalizableExchange for ParsedGeminiExchange {
                 .unwrap_or_else(|| self.request_hash.clone()),
             request_conversation: &self.request_conversation,
             response_conversation: &self.response_conversation,
-            request_images: Vec::new(),
+            request_images: self.request_images.clone(),
             usage: self.usage.clone(),
             allow_request_without_response: false,
         }

@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::{
     AgentEventSink, AgentRequestParser, DeviceIdentity, HarnessUsageConfig, HarnessUsageHook,
-    HarnessUsageHookConfig, HooksRuntimeConfig,
+    HarnessUsageHookConfig, HooksConfig, HooksRuntimeConfig,
     protocol::{
         AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
         anthropic::{claude_web::ClaudeWebParser, messages::MessagesParser},
@@ -263,6 +263,75 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
         assert_eq!(plain_events.len(), 2, "{path}: request and response events");
         assert_eq!(plain_events, inspected_events.normalized(), "{path}");
     }
+}
+
+#[tokio::test]
+async fn antigravity_image_only_request_survives_inspection_and_respects_event_policy() {
+    let flow = flow();
+    let head = Request::post("/v1internal:streamGenerateContent?alt=sse")
+        .header("host", "daily-cloudcode-pa.googleapis.com")
+        .header("user-agent", "antigravity/hub/2.37.0")
+        .body(())
+        .unwrap();
+    let encoded = STANDARD.encode(b"\x89PNG\r\n\x1a\nscreenshot");
+    let image = json!({"inlineData": {"mimeType": "image/png", "data": encoded}});
+    let mut request_body = body(&json!({"request": {
+        "contents": [{"role":"user", "parts":[image]}]
+    }}));
+    let view = RequestView {
+        flow: &flow,
+        head: &head,
+        body: &request_body,
+        transport: RequestTransport::Http,
+    };
+    let prepared = AgentRequestParser::prepare(&view);
+    let context = AgentRequestParser::parse_prepared(
+        &prepared,
+        &view,
+        &HarnessUsageConfig::default(),
+        "checked-image".to_owned(),
+    );
+    let attachments = context.agent.unwrap().attachments;
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(
+        attachments[0].content_base64.as_deref(),
+        Some(encoded.as_str())
+    );
+    request_body.extensions_mut().insert(prepared);
+    let response = json!({"response": {"responseId": "r1", "candidates": [
+        {"content": {"role": "model", "parts": [image, {"text": "received"}]}}
+    ]}});
+    let exchange = HttpExchange::new(
+        flow,
+        head.map(|()| request_body),
+        Response::new(CapturedBody::from_bytes(
+            format!("data: {response}\n\n").into_bytes().into(),
+        )),
+    );
+    let sink = Arc::new(Events::default());
+    let runtime = HooksRuntimeConfig::default_enabled();
+    let observer = HarnessUsageHook::with_runtime_config_and_event_sink(
+        HarnessUsageHookConfig::new(DeviceIdentity::new()),
+        runtime.clone(),
+        sink.clone(),
+    );
+    observer.on_http_exchange(&exchange).await.unwrap();
+    let mut config = HooksConfig::default();
+    config.harness_usage.config.content.images = false;
+    assert!(!runtime.update(config).harness_usage.config.content.images);
+    observer.on_http_exchange(&exchange).await.unwrap();
+    let events = sink.normalized();
+    assert_eq!(events.len(), 4);
+    assert_eq!(
+        events[0]["attachments"],
+        serde_json::to_value(attachments).unwrap()
+    );
+    assert!(
+        events[1..]
+            .iter()
+            .all(|event| event.get("attachments").is_none())
+    );
+    assert_eq!(events[0]["event_id"], events[2]["event_id"]);
 }
 
 #[tokio::test]

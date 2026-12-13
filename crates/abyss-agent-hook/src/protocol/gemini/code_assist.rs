@@ -19,6 +19,7 @@ use crate::protocol::{
     GeminiProtocol, LlmProtocol,
     model::{
         conversation::ConversationProjection,
+        image::ParsedImageAttachment,
         request::{RequestContent, RequestMetadata},
         response::{ResponseContent, ResponseFraming, ResponseInput},
         usage::TokenUsage,
@@ -27,6 +28,7 @@ use crate::protocol::{
     shared::{
         digest::sha256_hex,
         http::request_host,
+        image::ImageCollector,
         json::{event_types, string_field},
     },
 };
@@ -39,6 +41,7 @@ pub struct ParsedGeminiExchange {
     /// Hash of method, host, path, and request body for fallback correlation.
     pub request_hash: String,
     pub request_conversation: Conversation,
+    pub request_images: Vec<ParsedImageAttachment>,
     pub response_conversation: Conversation,
     pub usage: TokenUsage,
     /// `responseId` of the response.
@@ -58,6 +61,7 @@ impl ProtocolParser for CodeAssistParser {
     fn parse_request(payload: Option<&Value>, truncated: bool) -> RequestContent {
         let request = payload.and_then(|payload| payload.get("request"));
         let mut entries = Vec::new();
+        let mut images = ImageCollector::default();
         if let Some(system) = request.and_then(|request| request.get("systemInstruction")) {
             entries.extend(
                 GeminiContent::parts(system)
@@ -71,9 +75,10 @@ impl ProtocolParser for CodeAssistParser {
             .flatten()
         {
             let role = GeminiContent::role(content);
-            entries.extend(
-                GeminiContent::parts(content).filter_map(|part| GeminiContent::entry(part, role)),
-            );
+            for part in GeminiContent::parts(content) {
+                GeminiContent::collect_images(part, role, &mut images);
+                entries.extend(GeminiContent::entry(part, role));
+            }
         }
         RequestContent {
             carries_messages: !entries.is_empty(),
@@ -81,7 +86,7 @@ impl ProtocolParser for CodeAssistParser {
                 entries,
                 ConversationProjection::completeness(request.is_some(), truncated),
             ),
-            images: Vec::new(),
+            images: images.attachments,
             metadata: RequestMetadata {
                 model: payload
                     .and_then(|payload| string_field(payload, "model"))
@@ -213,7 +218,7 @@ fn assemble_exchange(
     let host = request_host(exchange.request.headers(), exchange.request.uri())?;
     let usage = response.usage.unwrap_or_default();
     let truncated = exchange.request.body().truncated() || exchange.response.body().truncated();
-    if request.conversation.entries.is_empty()
+    if request.is_empty()
         && response.conversation.entries.is_empty()
         && usage.is_empty()
         && !truncated
@@ -235,6 +240,7 @@ fn assemble_exchange(
             .map_or_else(|| format!("flow-{}", &request_hash[..16]), str::to_owned),
         request_hash,
         request_conversation: request.conversation,
+        request_images: request.images,
         response_conversation: response.conversation,
         usage,
         response_id: response.response_id,

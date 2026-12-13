@@ -7,6 +7,7 @@ use abyss_mitm::{
     CapturedBody, FlowContext, HttpExchange, OriginalDestination, TransparentProtocol,
 };
 use abyss_plugin_protocol::event::{Conversation, EntryRole};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http::{Request, Response};
 use serde_json::{Value, json};
 
@@ -14,6 +15,7 @@ use super::{code_assist::CodeAssistParser, parse_code_assist_exchange};
 use crate::protocol::{
     GeminiProtocol, LlmProtocol, ProtocolDetector,
     model::{
+        image::MAX_IMAGE_ATTACHMENTS_PER_EVENT,
         response::{ResponseFraming, ResponseInput},
         usage::TokenUsage,
     },
@@ -116,6 +118,59 @@ fn parts_decide_entry_roles_whatever_the_content_role() {
         parsed.metadata.model.as_deref(),
         Some("gemini-4-neon-medium")
     );
+}
+
+#[test]
+fn inline_images_follow_user_and_tool_history_without_becoming_text() {
+    let png = b"\x89PNG\r\n\x1a\nuser";
+    let jpeg = b"\xff\xd8\xfftool";
+    let image = json!({"inlineData": {"mimeType": "image/png", "data": STANDARD.encode(png)}});
+    let payload = json!({"request": {
+        "systemInstruction": {"role": "user", "parts": [image]},
+        "contents": [
+            {"role": "user", "parts": [
+                {"text": "describe"}, image,
+                {"inlineData": {"mimeType": "image/jpeg", "data": STANDARD.encode(png)}},
+                {"inlineData": {"mimeType": "image/png", "data": "!"}},
+                {"inlineData": {"mimeType": "application/pdf", "data": STANDARD.encode(png)}},
+                {"fileData": {"mimeType": "image/png", "fileUri": "gs://bucket/file.png"}}
+            ]},
+            {"role": "model", "parts": [image, {"functionResponse": {
+                "name": "screenshot", "response": {"output": "done"},
+                "parts": [{"inlineData": {"mimeType": "image/jpeg", "data": STANDARD.encode(jpeg)}}]
+            }}]},
+            {"role": "user", "parts": [image]}
+        ]
+    }});
+    let parsed = CodeAssistParser::parse_request(Some(&payload), false);
+    let images: Vec<_> = parsed
+        .images
+        .iter()
+        .map(|image| image.bytes.as_slice())
+        .collect();
+    assert_eq!(images, [png.as_slice(), jpeg.as_slice(), png.as_slice()]);
+    assert_eq!(
+        summary(&parsed.conversation),
+        [
+            (EntryRole::User, "describe", None, None),
+            (EntryRole::ToolResult, r#"{"output":"done"}"#, None, None),
+        ]
+    );
+}
+
+#[test]
+fn image_limit_is_shared_across_tool_results_and_messages_without_cutting_off_text() {
+    let image =
+        json!({"inlineData": {"mimeType": "image/gif", "data": STANDARD.encode(b"GIF89a")}});
+    let outputs = vec![image.clone(); MAX_IMAGE_ATTACHMENTS_PER_EVENT];
+    let payload = json!({"request": {"contents": [
+        {"role": "user", "parts": [image]},
+        {"role": "model", "parts": [{"functionResponse": {"parts": outputs}}]},
+        {"role": "user", "parts": [image, {"text": "last"}]}
+    ]}});
+    let parsed = CodeAssistParser::parse_request(Some(&payload), false);
+    assert_eq!(parsed.images.len(), MAX_IMAGE_ATTACHMENTS_PER_EVENT);
+    assert_eq!(parsed.conversation.entries.last().unwrap().text, "last");
 }
 
 #[test]
@@ -247,6 +302,65 @@ fn calls_and_thoughts_are_their_own_entries() {
             (EntryRole::Reasoning, "", None, None),
             (EntryRole::Assistant, "```json", None, None),
             (EntryRole::ToolCall, "{}", Some("c1"), Some(s1.as_str())),
+        ]
+    );
+}
+
+#[test]
+fn code_execution_round_trips_from_json_response_to_request_history() {
+    let code = json!({"id": "exec-1", "language": "PYTHON", "code": "print(6 * 7)"});
+    let result = json!({"id": "exec-1", "outcome": "OUTCOME_OK", "output": "42\n"});
+    let parts = json!([
+        {"executableCode": code, "thoughtSignature": "signed-code"},
+        {"codeExecutionResult": result, "thoughtSignature": "signed-result"}
+    ]);
+    let values = [chunk(&parts, &json!({}))];
+    let response = CodeAssistParser::parse_response(ResponseInput::new(&values));
+    let history = json!({"request": {"contents": [
+        {"role": "model", "parts": parts}
+    ]}});
+    let parsed = CodeAssistParser::parse_request(Some(&history), false);
+    assert_eq!(parsed.conversation.entries, response.conversation.entries);
+    let entries = &response.conversation.entries;
+    assert_eq!(entries.len(), 2);
+    for (entry, role, body, signature) in [
+        (&entries[0], EntryRole::ToolCall, code, "signed-code"),
+        (&entries[1], EntryRole::ToolResult, result, "signed-result"),
+    ] {
+        assert_eq!(entry.role, role);
+        assert_eq!(entry.text, body.to_string());
+        assert_eq!(entry.call_id.as_deref(), Some("exec-1"));
+        assert_eq!(entry.item_id, Some(identity(signature)));
+        assert_eq!(entry.name, None);
+    }
+}
+
+#[test]
+fn streamed_code_execution_separates_text_and_keeps_failures_without_inventing_ids() {
+    let code = json!({"language": "PYTHON", "code": "print(1/0)"});
+    let result = json!({"outcome": "OUTCOME_FAILED", "output": "ZeroDivisionError"});
+    let values = [
+        chunk(&json!([{"text": "before"}]), &json!({})),
+        chunk(&json!([{"executableCode": code}]), &json!({})),
+        chunk(&json!([{"codeExecutionResult": result}]), &json!({})),
+        chunk(&json!([{"text": "af"}, {"text": "ter"}]), &json!({})),
+    ];
+    let response = CodeAssistParser::parse_response(ResponseInput {
+        framing: ResponseFraming::Sse,
+        ..ResponseInput::new(&values)
+    });
+    assert_eq!(
+        summary(&response.conversation),
+        [
+            (EntryRole::Assistant, "before", None, None),
+            (EntryRole::ToolCall, code.to_string().as_str(), None, None),
+            (
+                EntryRole::ToolResult,
+                result.to_string().as_str(),
+                None,
+                None
+            ),
+            (EntryRole::Assistant, "after", None, None),
         ]
     );
 }
