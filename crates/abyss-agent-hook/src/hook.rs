@@ -17,10 +17,12 @@ use crate::{
     event::{ExchangePassthrough, NormalizableExchange, NormalizedUsageEvent, normalize_exchange},
     harness::{AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry},
     protocol::{
-        AnthropicProtocol, ClaudeWebProtocol, LlmProtocol, OpenAiProtocol, ProtocolDetector,
+        AnthropicProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
+        ProtocolDetector,
         anthropic::{
             ClaudeWebContext, parse_anthropic_messages_exchange, parse_claude_web_exchange,
         },
+        gemini::parse_code_assist_exchange,
         openai::{
             OpenAiWebSocketAccumulator, parse_openai_exchange, parse_openai_websocket_message,
         },
@@ -241,6 +243,18 @@ impl AgentResponseParser {
             // Code session calls are observed only from the event stream, which
             // also reports the messages Desktop sends to the session.
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
+            LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
+                .map(|parsed| {
+                    let declaration = http_declaration(detection, exchange, parsed.labels.as_ref());
+                    self.normalize(
+                        &parsed,
+                        content,
+                        detection,
+                        &provider,
+                        &declaration,
+                        &passthrough(),
+                    )
+                }),
         }
         .unwrap_or_default()
     }

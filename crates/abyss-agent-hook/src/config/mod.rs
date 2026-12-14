@@ -473,6 +473,8 @@ mod tests {
             "cursor",
             "workbuddy",
             "opencode",
+            "antigravity-cli",
+            "antigravity-desktop",
         ] {
             let input = serde_json::json!({
                 "harness_usage": {"config": {"harnesses": {

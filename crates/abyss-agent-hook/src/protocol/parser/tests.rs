@@ -106,10 +106,10 @@ fn other_dialects_preserve_all_observation_gaps() {
             for decode_failed in [false, true] {
                 for assembly_overflowed in [false, true] {
                     let response = P::parse_response(ResponseInput {
-                        values: &values,
                         capture_truncated,
                         decode_failed,
                         assembly_overflowed,
+                        ..ResponseInput::new(&values)
                     });
                     assert_eq!(response.conversation.entries[0].text, "answer");
                     assert_eq!(

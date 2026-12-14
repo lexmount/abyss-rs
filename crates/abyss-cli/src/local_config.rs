@@ -329,6 +329,8 @@ mod tests {
             BuiltInHarness::Hermes,
             BuiltInHarness::Cursor,
             BuiltInHarness::OpenCode,
+            BuiltInHarness::AntigravityCli,
+            BuiltInHarness::AntigravityDesktop,
         ] {
             let entry = &policy.hooks.harness_usage.config.harnesses[harness.id()];
             assert_eq!(entry.enabled, Some(true));

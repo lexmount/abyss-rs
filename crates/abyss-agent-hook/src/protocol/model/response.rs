@@ -5,11 +5,22 @@ use serde_json::Value;
 
 use super::usage::TokenUsage;
 
+/// Framing used to carry the response documents.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ResponseFraming {
+    /// JSON bodies and JSON WebSocket messages.
+    Json,
+    /// JSON payloads carried by Server-Sent Events.
+    Sse,
+}
+
 /// Decoded response documents and independent observations about missing data.
 /// Transport adapters supply facts; each dialect decides content completeness.
 pub struct ResponseInput<'a> {
     /// Successfully decoded documents in response order.
     pub values: &'a [Value],
+    /// The framing used to decode the documents.
+    pub framing: ResponseFraming,
     /// The underlying capture ended before the transport's normal boundary.
     pub capture_truncated: bool,
     /// At least one observed document could not be decoded.
@@ -24,6 +35,7 @@ impl<'a> ResponseInput<'a> {
     pub const fn new(values: &'a [Value]) -> Self {
         Self {
             values,
+            framing: ResponseFraming::Json,
             capture_truncated: false,
             decode_failed: false,
             assembly_overflowed: false,

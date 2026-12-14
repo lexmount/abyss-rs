@@ -23,6 +23,12 @@ action = "intercept"
 destination_hosts = ["anthropic.com", "*.anthropic.com", "claude.ai", "*.claude.ai"]
 
 [[mitm.tls_decryption.rules]]
+id = "decrypt-gemini-code-assist"
+enabled = true
+action = "intercept"
+destination_hosts = ["cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"]
+
+[[mitm.tls_decryption.rules]]
 id = "decrypt-deepseek-api"
 enabled = true
 action = "intercept"
@@ -111,4 +117,10 @@ enabled = true
 enabled = true
 
 [hooks.harness_usage.config.harnesses.opencode]
+enabled = true
+
+[hooks.harness_usage.config.harnesses.antigravity-cli]
+enabled = true
+
+[hooks.harness_usage.config.harnesses.antigravity-desktop]
 enabled = true
