@@ -1,11 +1,13 @@
 //! Translation, HTTP delivery, and plugin-owned failed-delivery persistence.
 
 mod batch;
+mod privacy;
 mod spool;
 
 use std::sync::Arc;
 
-use abyss_sdk::plugin::{AgentEvent, Conversation, ImageAttachment, TokenUsage};
+use abyss_sdk::plugin::{AgentEvent, ContentCategory, Conversation, ImageAttachment, TokenUsage};
+use privacy::{Projection, SessionPreferences};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -22,6 +24,7 @@ pub struct EventUploader {
     spool_enabled: bool,
     spool_file: spool::SpoolFile,
     authentication: Arc<DeliveryAuthenticationManager>,
+    preferences: Option<SessionPreferences>,
     delivery_lock: Mutex<batch::PendingBatch>,
 }
 
@@ -54,6 +57,7 @@ impl EventUploader {
             spool_enabled: config.delivery.spool_enabled,
             spool_file: spool::SpoolFile::new(config.spool_path()),
             authentication,
+            preferences: SessionPreferences::for_destination(config),
             delivery_lock: Mutex::new(batch::PendingBatch::empty()),
         })
     }
@@ -62,12 +66,30 @@ impl EventUploader {
     ///
     /// # Errors
     ///
-    /// Returns an error when the event cannot be translated, delivery fails
+    /// Returns an error when the preference cannot be accessed, translation fails, delivery fails
     /// while persistence is disabled, or the failed-delivery spool cannot be written.
     pub async fn deliver(&self, event: AgentEvent) -> Result<(), DeliveryPluginError> {
-        let request = IngestEventsRequest::try_from(event)?;
         let _guard = self.delivery_lock.lock().await;
-        self.deliver_request(&request).await
+        if let Some(event) = self.project(event).await? {
+            self.deliver_request(&IngestEventsRequest::from(event))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn project(
+        &self,
+        event: AgentEvent,
+    ) -> Result<Option<IngestUsageEvent>, DeliveryPluginError> {
+        let projection = match &self.preferences {
+            Some(preferences) => preferences.projection(&event).await?,
+            None => Projection::Captured,
+        };
+        // A zero-usage trigger still changes the preference for the next side.
+        if matches!(projection, Projection::UsageOnly) && event.token_usage.total_tokens == 0 {
+            return Ok(None);
+        }
+        IngestUsageEvent::project(event, projection).map(Some)
     }
 
     async fn deliver_request(
@@ -275,14 +297,12 @@ struct IngestEventsRequest {
     diagnostic_captures: Vec<Value>,
 }
 
-impl TryFrom<AgentEvent> for IngestEventsRequest {
-    type Error = DeliveryPluginError;
-
-    fn try_from(event: AgentEvent) -> Result<Self, Self::Error> {
-        Ok(Self {
-            events: vec![IngestUsageEvent::try_from(event)?],
+impl From<IngestUsageEvent> for IngestEventsRequest {
+    fn from(event: IngestUsageEvent) -> Self {
+        Self {
+            events: vec![event],
             diagnostic_captures: Vec::new(),
-        })
+        }
     }
 }
 
@@ -313,27 +333,16 @@ struct IngestUsageEvent {
     attachments: Vec<IngestImageAttachment>,
 }
 
-impl TryFrom<AgentEvent> for IngestUsageEvent {
-    type Error = DeliveryPluginError;
-
-    fn try_from(event: AgentEvent) -> Result<Self, Self::Error> {
+impl IngestUsageEvent {
+    fn project(event: AgentEvent, projection: Projection) -> Result<Self, DeliveryPluginError> {
         let mut metadata = json!({});
         if let Some(purpose) = event.purpose {
             metadata["purpose"] = serde_json::to_value(purpose)
                 .map_err(|error| DeliveryPluginError::Translate(error.to_string()))?;
         }
-        if !event.omitted.is_empty() {
-            metadata["omitted"] = serde_json::to_value(&event.omitted)
-                .map_err(|error| DeliveryPluginError::Translate(error.to_string()))?;
-        }
-        // The path and headers are stored untouched; the backend reads
-        // nothing from them.
-        metadata["path"] = Value::String(event.path);
-        if !event.headers.is_empty() {
-            metadata["headers"] = serde_json::to_value(event.headers)
-                .map_err(|error| DeliveryPluginError::Translate(error.to_string()))?;
-        }
-        Ok(Self {
+        // Start with the accounting allowlist. Only the captured projection
+        // may populate transport, exchange and conversation fields.
+        let mut payload = Self {
             event_id: event.event_id,
             observed_at: event.observed_at.strftime("%FT%T%.f%:z").to_string(),
             device: DevicePayload {
@@ -346,25 +355,53 @@ impl TryFrom<AgentEvent> for IngestUsageEvent {
                 version: event.agent.version,
             },
             session_id: event.session_id,
-            response_id: event.response_id,
-            previous_response_id: event.previous_response_id,
-            subagent_id: event.subagent_id,
-            parent_subagent_id: event.parent_subagent_id,
-            turn_id: event.turn_id,
+            response_id: None,
+            previous_response_id: None,
+            subagent_id: None,
+            parent_subagent_id: None,
+            turn_id: None,
             llm: LlmPayload {
                 provider: event.llm.provider.wire_name().to_owned(),
                 model: event.llm.model,
             },
             event_type: event.side.wire_name().to_owned(),
-            conversation: event.conversation,
+            conversation: None,
             token_usage: BackendTokenUsage::try_from(event.token_usage)?,
             metadata,
-            attachments: event
-                .attachments
-                .into_iter()
-                .map(IngestImageAttachment::try_from)
-                .collect::<Result<_, _>>()?,
-        })
+            attachments: Vec::new(),
+        };
+        match projection {
+            Projection::UsageOnly => {
+                payload.metadata["omitted"] = json!([
+                    ContentCategory::ConversationText,
+                    ContentCategory::ToolContent,
+                    ContentCategory::Images
+                ]);
+            }
+            Projection::Captured => {
+                payload.response_id = event.response_id;
+                payload.previous_response_id = event.previous_response_id;
+                payload.subagent_id = event.subagent_id;
+                payload.parent_subagent_id = event.parent_subagent_id;
+                payload.turn_id = event.turn_id;
+                payload.conversation = event.conversation;
+                payload.metadata["path"] = Value::String(event.path);
+                if !event.omitted.is_empty() {
+                    payload.metadata["omitted"] = serde_json::to_value(event.omitted)
+                        .map_err(|error| DeliveryPluginError::Translate(error.to_string()))?;
+                }
+                if !event.headers.is_empty() {
+                    payload.metadata["headers"] = serde_json::to_value(event.headers)
+                        .map_err(|error| DeliveryPluginError::Translate(error.to_string()))?;
+                }
+                payload.attachments = event
+                    .attachments
+                    .into_iter()
+                    .map(IngestImageAttachment::try_from)
+                    .collect::<Result<_, _>>()?;
+            }
+        }
+        Ok(payload)
     }
 }
 
@@ -482,7 +519,13 @@ mod tests {
     };
     use serde_json::Value;
 
-    use super::IngestEventsRequest;
+    use super::{IngestEventsRequest, IngestUsageEvent, Projection};
+
+    fn captured(event: AgentEvent) -> IngestEventsRequest {
+        IngestUsageEvent::project(event, Projection::Captured)
+            .expect("event should translate")
+            .into()
+    }
 
     #[test]
     fn uploads_tool_activity_only_inside_the_conversation() {
@@ -490,7 +533,7 @@ mod tests {
             "../../../specs/broker-plugin-protocol/v1/fixtures/agent-event.json"
         ))
         .expect("fixture should decode");
-        let request = IngestEventsRequest::try_from(event).expect("event should translate");
+        let request = captured(event);
         let serialized = serde_json::to_value(request).expect("request should serialize");
         let ingest_event = &serialized["events"][0];
 
@@ -509,7 +552,7 @@ mod tests {
             "../../../specs/broker-plugin-protocol/v1/fixtures/agent-event.json"
         ))
         .expect("fixture should decode");
-        let request = IngestEventsRequest::try_from(event).expect("event should translate");
+        let request = captured(event);
         let serialized = serde_json::to_value(request).expect("request should serialize");
         let ingest_event = &serialized["events"][0];
 
@@ -528,7 +571,7 @@ mod tests {
         ))
         .expect("fixture should decode");
         let expected = serde_json::to_value(&event.conversation).unwrap();
-        let request = IngestEventsRequest::try_from(event).expect("event should translate");
+        let request = captured(event);
         let serialized = serde_json::to_value(request).expect("request should serialize");
         let ingest_event = &serialized["events"][0];
         let metadata = &ingest_event["metadata"];
@@ -555,7 +598,7 @@ mod tests {
             abyss_sdk::plugin::ContentCategory::ConversationText,
             abyss_sdk::plugin::ContentCategory::Images,
         ];
-        let request = IngestEventsRequest::try_from(event).expect("event should translate");
+        let request = captured(event);
         let serialized = serde_json::to_value(request).expect("request should serialize");
 
         assert_eq!(
@@ -607,7 +650,7 @@ mod tests {
             },
             attachments: Vec::new(),
         };
-        let request = IngestEventsRequest::try_from(event).expect("event should translate");
+        let request = captured(event);
         let serialized: Value = serde_json::to_value(request).expect("request should serialize");
 
         assert_eq!(serialized["events"][0]["event_type"], "request");
@@ -651,7 +694,7 @@ mod tests {
         .expect("fixture should decode");
         event.agent.name = "claude-code".to_owned();
 
-        let request = IngestEventsRequest::try_from(event).expect("event should translate");
+        let request = captured(event);
         let serialized: Value = serde_json::to_value(request).expect("request should serialize");
         let ingest_event = &serialized["events"][0];
         let metadata = &ingest_event["metadata"];
@@ -680,7 +723,7 @@ mod tests {
         .expect("fixture should decode");
         event.purpose = Some(abyss_sdk::plugin::EventPurpose::Prewarm);
         let expected_usage = serde_json::to_value(&event.token_usage).unwrap();
-        let request = IngestEventsRequest::try_from(event).expect("event should translate");
+        let request = captured(event);
         let serialized = serde_json::to_value(request).unwrap();
         assert_eq!(serialized["events"][0]["metadata"]["purpose"], "prewarm");
         assert_eq!(serialized["events"][0]["token_usage"], expected_usage);

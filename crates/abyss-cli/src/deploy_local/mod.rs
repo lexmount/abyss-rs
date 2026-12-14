@@ -15,7 +15,7 @@ use std::{
 
 use artifacts::{ArtifactInstaller, DashboardArtifact, RuntimeArtifacts};
 use config::{
-    DeploymentState, LocalCredentials, LocalPaths, validate_product_config_ownership,
+    DeploymentState, LocalCredentials, LocalPaths, local_session_choice_allowed,
     write_product_config,
 };
 use process::{DeploymentOperationLock, ManagedService, ServiceCommand, ServiceStatus};
@@ -157,7 +157,7 @@ impl LocalDeployment {
     ) -> Result<StartedLocalServices, CliError> {
         self.paths.ensure_directories()?;
         let _operation = DeploymentOperationLock::acquire(&self.paths)?;
-        validate_product_config_ownership(&self.cli_paths)?;
+        let allow_session_usage_only = local_session_choice_allowed(&self.cli_paths)?;
         let artifacts = ArtifactInstaller::new(&self.paths)?.ensure(progress)?;
         let credentials = LocalCredentials::ensure(&self.paths)?;
         let backend = ManagedService::backend(&self.paths);
@@ -223,10 +223,14 @@ impl LocalDeployment {
             disposition: ServiceDisposition::from_started(dashboard_port.started),
         });
         let state = DeploymentState::new(backend_port, dashboard_port.port);
-        if let Err(error) = state
-            .write(&self.paths)
-            .and_then(|()| write_product_config(&self.cli_paths, &self.paths, &state))
-        {
+        if let Err(error) = state.write(&self.paths).and_then(|()| {
+            write_product_config(
+                &self.cli_paths,
+                &self.paths,
+                &state,
+                allow_session_usage_only,
+            )
+        }) {
             if dashboard_port.started {
                 drop(dashboard.stop());
             }

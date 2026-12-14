@@ -44,6 +44,8 @@ struct ProductConfigFile {
 pub struct DeliveryConfig {
     /// Backend ingest URL. The default points at a local Abyss backend.
     pub endpoint: String,
+    /// Delegate content minimization to the owner of a personal, fixed-credential store.
+    pub allow_session_usage_only: bool,
     /// Limits for one live ingest request.
     pub batch: BatchConfig,
     /// Whether a failed request is appended to the plugin's JSONL spool.
@@ -220,6 +222,7 @@ impl Default for DeliveryConfig {
     fn default() -> Self {
         Self {
             endpoint: DEFAULT_DELIVERY_ENDPOINT.to_owned(),
+            allow_session_usage_only: false,
             batch: BatchConfig::default(),
             spool_enabled: true,
             spool_path: None,

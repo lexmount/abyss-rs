@@ -120,11 +120,12 @@ impl EventUploader {
                 continue;
             }
             let received = Instant::now();
-            let event = match IngestUsageEvent::try_from(event) {
-                Ok(event) => event,
+            let mut batch = self.delivery_lock.lock().await;
+            let event = match self.project(event).await {
+                Ok(Some(event)) => event,
+                Ok(None) => continue,
                 Err(error) => break Err(error),
             };
-            let mut batch = self.delivery_lock.lock().await;
             batch.append(self, limits, event, received).await?;
             next_flush = batch.deadline;
         };
@@ -148,7 +149,11 @@ mod tests {
     fn fixture() -> IngestUsageEvent {
         let wire =
             include_str!("../../../../specs/broker-plugin-protocol/v1/fixtures/agent-event.json");
-        IngestUsageEvent::try_from(serde_json::from_str::<AgentEvent>(wire).unwrap()).unwrap()
+        IngestUsageEvent::project(
+            serde_json::from_str::<AgentEvent>(wire).unwrap(),
+            crate::uploader::Projection::Captured,
+        )
+        .unwrap()
     }
 
     #[test]

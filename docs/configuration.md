@@ -23,6 +23,13 @@ usage and preserve Harness enablement and matching rules. The broker persists
 the policy and applies it to subsequent event processing; previously captured
 events, including pending delivery retries, are not rewritten or deleted.
 
+For a personal `abyss deploy-local` destination, begin a user message with
+`%abyss%` to retain only token accounting from that exchange on in this
+session. [Session privacy](../crates/abyss-delivery-plugin/README.md#personal-session-privacy)
+explains the required product opt-in and limits. This setting applies only
+to optional backend delivery. It leaves inspection and audit subscriptions
+unchanged.
+
 Linux reuses the matching installed CA and a healthy, authenticated CLI-owned
 broker without sudo. First-time CA installation, service startup, an explicit
 service-user selection, or a requested port change can still require sudo.

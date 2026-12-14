@@ -221,10 +221,12 @@ impl LocalCredentials {
     }
 }
 
-pub(super) fn validate_product_config_ownership(paths: &CliPaths) -> Result<(), CliError> {
+/// Check ownership before starting services. Only a newly created personal
+/// store opts in automatically. Preserve the existing policy on regeneration.
+pub(super) fn local_session_choice_allowed(paths: &CliPaths) -> Result<bool, CliError> {
     let path = paths.product_config_file();
     let Some(contents) = read_optional_regular_file(&path, "product configuration")? else {
-        return Ok(());
+        return Ok(true);
     };
     let value = serde_json::from_slice::<serde_json::Value>(&contents)?;
     if value
@@ -237,13 +239,16 @@ pub(super) fn validate_product_config_ownership(paths: &CliPaths) -> Result<(), 
             path.display()
         )));
     }
-    Ok(())
+    Ok(value
+        .pointer("/delivery_worker/delivery/allow_session_usage_only")
+        .is_some_and(|allowed| allowed == true))
 }
 
 pub(super) fn write_product_config(
     cli_paths: &CliPaths,
     local_paths: &LocalPaths,
     state: &DeploymentState,
+    allow_session_usage_only: bool,
 ) -> Result<(), CliError> {
     let value = json!({
         "schema_version": 1_u32,
@@ -255,6 +260,7 @@ pub(super) fn write_product_config(
             "plugin_id": PRODUCT_PLUGIN_ID,
             "delivery": {
                 "endpoint": format!("{}/v1/agent-usage/events", state.backend_url()),
+                "allow_session_usage_only": allow_session_usage_only,
                 "spool_enabled": true,
                 "spool_path": "local/delivery/failed-events.jsonl"
             },
@@ -434,6 +440,27 @@ mod tests {
                 .starts_with("Bearer ")
         );
         drop(fs::remove_dir_all(paths.root()));
+    }
+
+    #[test]
+    fn personal_store_delegates_session_content_choice() {
+        let local = test_paths("preferences");
+        let cli = super::CliPaths::at(local.root().to_owned());
+        let paths = LocalPaths::from_cli(&cli);
+        paths.ensure_directories().unwrap();
+        let allowed = super::local_session_choice_allowed(&cli).unwrap();
+        assert!(allowed);
+        let state = DeploymentState::new(41001, 41002);
+        super::write_product_config(&cli, &paths, &state, allowed).unwrap();
+        let config: serde_json::Value =
+            serde_json::from_slice(&fs::read(cli.product_config_file()).unwrap()).unwrap();
+        assert_eq!(
+            config["delivery_worker"]["delivery"]["allow_session_usage_only"],
+            true
+        );
+        super::write_product_config(&cli, &paths, &state, false).unwrap();
+        assert!(!super::local_session_choice_allowed(&cli).unwrap());
+        fs::remove_dir_all(local.root()).unwrap();
     }
 
     #[test]

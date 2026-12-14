@@ -62,6 +62,31 @@ It removes the record and token when the event stream closes. These private
 lifecycle flags let a product distinguish a connected worker from a process
 that was merely spawned; they do not add plugin management to the public CLI.
 
+### Personal session privacy
+
+With a personal `abyss deploy-local` store, start a user message with the
+literal `%abyss%` to send only usage for that session from this message on.
+For example, send `%abyss% Start here`. The prefix is case sensitive and must
+precede any whitespace. Start a new session to record content again. Past
+uploads and pending retries remain intact. The marker goes to the model.
+Broker inspection, security records and independent subscribers, including
+HTTPS connectors, keep their own policies.
+
+The deployment owner can set `delivery_worker.delivery.allow_session_usage_only`
+to `true` for a **single-user** destination using `authorization_header_file`
+or `cookie_header_file`. Leave this setting off for shared or mandatory audit
+destinations. It defaults to false and has no effect in managed or anonymous
+mode. New personal stores enable it. Existing configurations need an explicit
+opt-in and a worker restart. Regeneration respects a previous opt-out.
+
+The worker needs a stable session ID and the current user text visible under
+the existing capture policy. A missing or omitted command cannot take effect.
+The worker stores empty marker directories in `<spool_path>.usage-only/`,
+including when retry spooling is disabled. Keep the state private, persistent
+and dedicated to one owner. If a preference cannot be read or saved, the
+worker returns an error before sending the affected event. See the
+[design and limitations](../../docs/session-usage-only.md).
+
 ### Batch uploads
 
 Set the following object under `delivery_worker.delivery` to group up to

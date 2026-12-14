@@ -116,6 +116,9 @@ pub enum DeliveryPluginError {
         /// Destination-provided error descriptions.
         errors: Vec<String>,
     },
+    /// A personal session preference could not be read or saved.
+    #[error("access session delivery preferences: {0}")]
+    SessionPreferences(#[from] std::io::Error),
     /// The failed-delivery spool could not be created or written.
     #[error("persist failed delivery in `{path}`: {detail}")]
     Spool {
