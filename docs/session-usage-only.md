@@ -40,7 +40,10 @@ Once selected, a private marker next to the personal spool identifies
 the session by a digest of its harness and session ID. Each owner uses an
 isolated state directory as for credentials and retries. No message text
 is stored in the marker. Keep it across restarts and history compaction.
-A state error must never cause a fallback to full content delivery.
+A state error must never cause a fallback to full content delivery. Windows
+can report a missing marker when a regular file occupies its parent path.
+On a miss, ensure the private state directory exists and is usable before
+allowing content into a batch or the retry spool.
 
 Apply this choice under the delivery lock before immediate upload or batch
 sizing. Skip sides with no usage. Project other sides onto the existing ingest

@@ -59,17 +59,20 @@ impl SessionPreferences {
         if fs::try_exists(&marker).await? {
             return Ok(Projection::UsageOnly);
         }
-        if !Self::requested(event) {
-            return Ok(Projection::Captured);
-        }
-        // Empty, idempotently created markers survive worker restarts even
-        // when the provider only sends a delta or compacts its history.
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
         builder.mode(0o700);
-        builder.create(&marker).await?;
-        Ok(Projection::UsageOnly)
+        if Self::requested(event) {
+            // Empty markers survive restarts and compacted histories.
+            builder.create(&marker).await?;
+            Ok(Projection::UsageOnly)
+        } else {
+            // Windows can report a missing marker when its parent is a file.
+            // Require a valid store before allowing full content delivery.
+            builder.create(&self.directory).await?;
+            Ok(Projection::Captured)
+        }
     }
 
     /// Owner isolation comes from the private state directory. Use the
@@ -347,8 +350,19 @@ mod tests {
             preferences("one").projection(&event).await.unwrap(),
             Projection::Captured
         ));
-        let blocked = root.path().join("blocked");
-        fs::write(blocked, []).await.unwrap();
-        assert!(preferences("blocked").projection(&event).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn blocked_store_rejects_both_commands_and_following_events() {
+        let root = tempfile::tempdir().unwrap();
+        let preferences = SessionPreferences {
+            directory: root.path().join("blocked"),
+        };
+        fs::write(&preferences.directory, []).await.unwrap();
+        let mut event = request(json!([{"role":"user","text":"%abyss% private"}]));
+        assert!(preferences.projection(&event).await.is_err());
+        event.conversation = None;
+        assert!(preferences.projection(&event).await.is_err());
+        assert!(preferences.directory.is_file());
     }
 }
