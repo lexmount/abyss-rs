@@ -76,7 +76,7 @@ class ResponsesFixture(socketserver.BaseRequestHandler):
         )
 
 
-def real_codex(broker, plugin, receiver, control):
+def real_codex(broker, plugin, receiver, control, row=None):
     binary = shutil.which("codex")
     if not binary:
         raise RuntimeError("Install Codex before using --codex")
@@ -84,9 +84,11 @@ def real_codex(broker, plugin, receiver, control):
     policy["harness_usage"]["enabled"] = True
     policy["harness_usage"]["config"]["content"]["conversation_text"] = False
     broker.request("PUT", "/v1/hooks/config", policy)
-    (row,) = control(
-        plugin, {"op": "add", "url": f"https://localhost:{receiver.server_port}/codex"}
-    )
+    if row is None:
+        (row,) = control(
+            plugin,
+            {"op": "add", "url": f"https://localhost:{receiver.server_port}/codex"},
+        )
     control(plugin, {"op": "set_enabled", "id": row["id"], "enabled": True})
     work = broker.directory / "codex-work"
     work.mkdir()

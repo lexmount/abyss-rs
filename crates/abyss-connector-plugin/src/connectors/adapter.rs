@@ -6,22 +6,55 @@ use futures_util::StreamExt as _;
 use reqwest::Client;
 use tokio::task::JoinHandle;
 
-use super::{Authentication, Callback, Record};
+use super::{Authentication, Callback, Connectors, Record};
+use std::sync::Weak;
 
 type Session = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 struct Destination {
+    registry: Weak<Connectors>,
     record: Record,
     client: Client,
 }
 
 impl Destination {
-    fn post(&self) -> reqwest::RequestBuilder {
-        let request = self.client.post(&self.record.url);
-        match &self.record.auth {
-            Authentication::None => request,
-            Authentication::Bearer { token } => request.bearer_auth(token),
+    async fn deliver(&self, message: &BrokerMessage) -> bool {
+        let post = || self.client.post(&self.record.url).json(message);
+        if self.record.oauth.is_some() {
+            let Some(registry) = self.registry.upgrade() else {
+                return false;
+            };
+            let Ok(token) = registry
+                .oauth_access(&self.record.id, &self.client, None)
+                .await
+            else {
+                return false;
+            };
+            let Ok(response) = post().bearer_auth(&token).send().await else {
+                return false;
+            };
+            if response.status() != reqwest::StatusCode::UNAUTHORIZED {
+                return response.status().is_success();
+            }
+            let Ok(next) = registry
+                .oauth_access(&self.record.id, &self.client, Some(&token))
+                .await
+            else {
+                return false;
+            };
+            return post()
+                .bearer_auth(next)
+                .send()
+                .await
+                .is_ok_and(|r| r.status().is_success());
         }
+        match &self.record.auth {
+            Authentication::None => post(),
+            Authentication::Bearer { token } => post().bearer_auth(token),
+        }
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success())
     }
 }
 
@@ -39,13 +72,7 @@ impl Callback {
                         let message = BrokerMessage::AgentEvent {
                             event: Arc::new(event),
                         };
-                        if !destination
-                            .post()
-                            .json(&message)
-                            .send()
-                            .await
-                            .is_ok_and(|response| response.status().is_success())
-                        {
+                        if !destination.deliver(&message).await {
                             eprintln!(
                                 "Connector {} could not deliver event",
                                 destination.record.id
@@ -67,16 +94,14 @@ impl Drop for Subscription {
 }
 
 impl Subscription {
-    pub(super) async fn connect(endpoint: Option<&str>, record: &Record) -> io::Result<Session> {
-        let client = Client::builder()
-            .https_only(true)
-            .tls_built_in_webpki_certs(false)
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(5))
-            .build()
-            .map_err(io::Error::other)?;
+    pub(super) async fn connect(
+        registry: Weak<Connectors>,
+        endpoint: Option<&str>,
+        record: &Record,
+    ) -> io::Result<Session> {
+        let client = super::oauth::client().map_err(io::Error::other)?;
         let dest = Arc::new(Destination {
+            registry,
             record: record.clone(),
             client,
         });
@@ -99,6 +124,7 @@ impl Subscription {
     }
 
     pub(super) fn start(
+        registry: Weak<Connectors>,
         endpoint: Option<String>,
         record: Record,
         mut initial: Option<Session>,
@@ -107,7 +133,7 @@ impl Subscription {
             loop {
                 let connection = match initial.take() {
                     Some(ready) => Ok(ready),
-                    None => Self::connect(endpoint.as_deref(), &record).await,
+                    None => Self::connect(registry.clone(), endpoint.as_deref(), &record).await,
                 };
                 if let Ok(session) = connection {
                     session.await;

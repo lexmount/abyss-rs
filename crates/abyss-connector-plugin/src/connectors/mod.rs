@@ -4,6 +4,8 @@ mod adapter;
 mod api;
 mod contract;
 mod control;
+mod oauth;
+pub use oauth::{SetupReply, SetupRequest};
 mod permissions;
 mod server;
 mod tls;
@@ -12,6 +14,7 @@ pub use server::serve;
 
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::{collections::BTreeMap, fs, io, path::PathBuf};
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -35,6 +38,8 @@ struct Record {
     url: String,
     enabled: bool,
     auth: Authentication,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    oauth: Option<oauth::Grant>,
     callbacks: Box<[Callback]>,
 }
 
@@ -78,12 +83,14 @@ impl Record {
             url: self.url.clone(),
             enabled: self.enabled,
             callbacks: self.callbacks.clone(),
-            authenticated: matches!(self.auth, Authentication::Bearer { .. }),
+            authenticated: self.oauth.is_some()
+                || matches!(self.auth, Authentication::Bearer { .. }),
         }
     }
 }
 
 struct State {
+    attempts: BTreeMap<Uuid, oauth::Attempt>,
     records: Vec<Record>,
     subscriptions: BTreeMap<String, Subscription>,
 }
@@ -95,7 +102,7 @@ struct Connectors {
 }
 
 impl Connectors {
-    fn open(path: PathBuf, endpoint: Option<String>) -> Result<Self, RegistryError> {
+    fn open(path: PathBuf, endpoint: Option<String>) -> Result<Arc<Self>, RegistryError> {
         let directory = path.parent().expect("registry has a parent");
         permissions::private_directory(directory)
             .map_err(|source| RegistryError::Io("open private connector directory", source))?;
@@ -114,24 +121,38 @@ impl Connectors {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(RegistryError::Io("read connector registry", error)),
         };
-        let mut subscriptions = BTreeMap::new();
         for record in &records {
             record.validate()?;
-            if record.enabled {
-                subscriptions.insert(
-                    record.id.clone(),
-                    Subscription::start(endpoint.clone(), record.clone(), None),
-                );
-            }
         }
-        Ok(Self {
+        let registry = Arc::new(Self {
             path,
             endpoint,
             state: Mutex::new(State {
                 records,
-                subscriptions,
+                subscriptions: BTreeMap::new(),
+                attempts: BTreeMap::new(),
             }),
-        })
+        });
+        {
+            let mut state = registry.state.try_lock().map_err(|_| RegistryError::Busy)?;
+            state.subscriptions = state
+                .records
+                .iter()
+                .filter(|r| r.enabled)
+                .map(|r| {
+                    (
+                        r.id.clone(),
+                        Subscription::start(
+                            Arc::downgrade(&registry),
+                            registry.endpoint.clone(),
+                            r.clone(),
+                            None,
+                        ),
+                    )
+                })
+                .collect();
+        }
+        Ok(registry)
     }
 
     // Bound time in the queue separately from a worker handshake. Refuse busy
@@ -152,7 +173,10 @@ impl Connectors {
             .collect())
     }
 
-    async fn change(&self, change: ConnectorChange) -> Result<Box<[ConnectorInfo]>, RegistryError> {
+    async fn change(
+        self: &Arc<Self>,
+        change: ConnectorChange,
+    ) -> Result<Box<[ConnectorInfo]>, RegistryError> {
         let mut state = self.lock().await?;
         let mut records = state.records.clone();
         let (id, start) = match change {
@@ -167,6 +191,7 @@ impl Connectors {
                     url,
                     enabled: false,
                     auth,
+                    oauth: None,
                     callbacks,
                 };
                 record.validate()?;
@@ -184,11 +209,13 @@ impl Connectors {
                 record.enabled = enabled;
                 let start = if enabled {
                     // Complete the actual IPC handshake before acknowledging enable.
-                    let stream = Subscription::connect(self.endpoint.as_deref(), record)
-                        .await
-                        .map_err(|_| {
-                            RegistryError::Unavailable("Connector broker handshake failed")
-                        })?;
+                    let stream = Subscription::connect(
+                        Arc::downgrade(self),
+                        self.endpoint.as_deref(),
+                        record,
+                    )
+                    .await
+                    .map_err(|_| RegistryError::Unavailable("Connector broker handshake failed"))?;
                     Some((record.clone(), stream))
                 } else {
                     None
@@ -212,7 +239,12 @@ impl Connectors {
         if let Some((record, stream)) = start {
             state.subscriptions.insert(
                 id,
-                Subscription::start(self.endpoint.clone(), record, Some(stream)),
+                Subscription::start(
+                    Arc::downgrade(self),
+                    self.endpoint.clone(),
+                    record,
+                    Some(stream),
+                ),
             );
         }
         Ok(state.records.iter().map(Record::info).collect())

@@ -21,7 +21,7 @@ use signal_hook::{
 use crate::{
     broker::ProxyLifecycle, error::CliError, model_route::ModelRouteCommand, paths::CliPaths,
 };
-use abyss_connector_plugin::{Authentication, ConnectorChange, ConnectorInfo, event_subscription};
+use abyss_connector_plugin::{ConnectorChange, ConnectorInfo};
 use routes::{Picker, RouteMenu};
 use service::{Action, ActionSender, Reply, Sample, Service, Update};
 use settings::{Setting, Toggle};
@@ -50,7 +50,6 @@ impl Page {
 
 enum Input {
     ConnectorUrl(String),
-    ConnectorAuth { url: String, token: String },
     Catalog(String),
     Model(String),
 }
@@ -93,10 +92,7 @@ impl App {
                     self.generation = self.generation.wrapping_add(1);
                     self.message = None;
                     self.connectors = Box::default();
-                    if matches!(
-                        self.input,
-                        Some(Input::ConnectorUrl(_) | Input::ConnectorAuth { .. })
-                    ) {
+                    if matches!(self.input, Some(Input::ConnectorUrl(_))) {
                         self.input = None;
                     }
                     self.settings = Box::default();
@@ -332,7 +328,6 @@ impl App {
         };
         let text = match input {
             Input::Model(text) | Input::Catalog(text) | Input::ConnectorUrl(text) => text,
-            Input::ConnectorAuth { token, .. } => token,
         };
         match key {
             KeyCode::Char(c) if !c.is_control() => text.push(c),
@@ -340,31 +335,13 @@ impl App {
                 text.pop();
             }
             KeyCode::Enter if self.pending.is_none() => {
-                if let Input::ConnectorAuth { url, token } = input {
-                    let auth = if token.is_empty() {
-                        Authentication::None
-                    } else {
-                        Authentication::Bearer {
-                            token: token.clone(),
-                        }
-                    };
-                    let change = ConnectorChange::Add {
-                        url: url.clone(),
-                        callbacks: event_subscription(),
-                        auth,
-                    };
-                    self.submit(Action::Connectors(Some(change)), actions);
-                    return;
-                }
                 let command = match input {
                     Input::ConnectorUrl(url) if !url.trim().is_empty() => {
-                        self.input = Some(Input::ConnectorAuth {
-                            url: url.clone(),
-                            token: String::new(),
-                        });
+                        let url = url.trim().to_owned();
+                        self.submit(Action::AddConnector(url), actions);
                         return;
                     }
-                    Input::ConnectorUrl(_) | Input::ConnectorAuth { .. } => None,
+                    Input::ConnectorUrl(_) => None,
                     Input::Catalog(path) if path.trim().is_empty() => None,
                     Input::Model(model) if model.trim().is_empty() => None,
                     Input::Catalog(path) => Some(ModelRouteCommand::ImportFile {

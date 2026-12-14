@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 import pyte
 
 from connector_plugin_fixture import dashboard_plugin
+from connector_oauth_fixture import local_connector_receiver
 from blackbox_model_route_cli import prepare, running_broker
 
 
@@ -187,6 +188,7 @@ def legacy_settings(binary, root, env):
 
 def verify(distribution, root):
     binaries, env, catalog = prepare(distribution, root)
+    env["SSL_CERT_FILE"] = str(root / "ca/abyss-root-ca.pem")
     env.pop("NO_COLOR", None)  # Verify the true-color terminal palette.
     (root / "runtime-policy.toml").write_text(
         "schema_version = 1\n[hooks.harness_usage.config.content]\n"
@@ -210,7 +212,11 @@ def verify(distribution, root):
         term.wait("Capture settings")
         term.key("1")
         term.wait("Observed agents")
-        with running_broker(binaries, root, env), dashboard_plugin(binaries, root, env):
+        with (
+            running_broker(binaries, root, env),
+            dashboard_plugin(binaries, root, env),
+            local_connector_receiver(root) as receiver,
+        ):
             term.wait("Online")
             term.wait("No Agent activity")
             nav = next(i for i, row in enumerate(term.screen.display) if "Home" in row)
@@ -224,18 +230,19 @@ def verify(distribution, root):
             term.wait("a add")
             term.key("a")
             term.wait("HTTPS URL")
-            term.key("https://example.test/tui\r")
-            term.wait("Bearer token")
-            term.key("terminal-fixture\r")
+            term.key(receiver + "/public\r")
             term.wait("Off  ")
 
             def connectors(*args):
                 payload = subprocess.check_output([binary, "connector", *args], env=env)
-                assert b"terminal-fixture" not in payload
                 return json.loads(payload)
 
             (row,) = connectors("list")
-            assert row["authenticated"] and not row["enabled"]
+            assert (
+                row["url"] == receiver + "/public"
+                and not row["authenticated"]
+                and not row["enabled"]
+            )
             connectors("enable", row["id"])
             term.key("r")
             term.wait("On   ")

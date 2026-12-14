@@ -118,6 +118,7 @@ version = "3.1.0"
 dependencies = [
  "abyss-sdk",
  "axum",
+ "base64",
  "clap",
  "futures-util",
  "hyper",
@@ -127,6 +128,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "subtle",
  "tempfile",
  "thiserror 2.0.18",

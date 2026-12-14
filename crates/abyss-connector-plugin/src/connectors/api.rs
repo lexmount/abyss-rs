@@ -11,11 +11,12 @@ use axum::{
 use std::sync::Arc;
 use subtle::ConstantTimeEq as _;
 
-pub(super) fn router(token: Arc<str>, registry: Connectors) -> Router {
+pub(super) fn router(token: Arc<str>, registry: Arc<Connectors>) -> Router {
     Router::new()
         .route("/v1/connectors", get(list).post(change))
+        .route("/v1/connectors/setup", axum::routing::post(setup))
         .route_layer(middleware::from_fn_with_state(token, authorize))
-        .with_state(Arc::new(registry))
+        .with_state(registry)
 }
 
 async fn authorize(State(token): State<Arc<str>>, request: Request, next: Next) -> Response {
@@ -53,4 +54,11 @@ async fn change(
     Json(change): Json<ConnectorChange>,
 ) -> Result<Json<Box<[super::ConnectorInfo]>>, RegistryError> {
     registry.change(change).await.map(Json)
+}
+
+async fn setup(
+    State(registry): State<Arc<Connectors>>,
+    Json(change): Json<super::SetupRequest>,
+) -> Result<Json<super::SetupReply>, RegistryError> {
+    registry.setup(change).await.map(Json)
 }

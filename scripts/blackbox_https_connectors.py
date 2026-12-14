@@ -39,14 +39,16 @@ class Receiver(BaseHTTPRequestHandler):
         pass
 
 
-def control(plugin, body=None, *, expected=200, credential=None):
+def control(plugin, body=None, *, expected=200, credential=None, path="/v1/connectors"):
     token = credential or json.loads(plugin.ready.read_text())["token"]
-    context = ssl.create_default_context(cadata=json.loads(plugin.ready.read_text())["certificate_pem"])
+    context = ssl.create_default_context(
+        cadata=json.loads(plugin.ready.read_text())["certificate_pem"]
+    )
     conn = HTTPSConnection(plugin.api, context=context, timeout=30)
     try:
         conn.request(
             "GET" if body is None else "POST",
-            "/v1/connectors",
+            path,
             body=json.dumps(body) if body is not None else None,
             headers={
                 "Content-Type": "application/json",
@@ -209,7 +211,8 @@ def check(broker, plugin, receiver):
 def main():
     with ExitStack() as cleanup:
         directory = Path(cleanup.enter_context(TemporaryDirectory()))
-        live = "--codex" in sys.argv[1:]
+        oauth = "--oauth" in sys.argv[1:]
+        live = oauth or "--codex" in sys.argv[1:]
         handler = Provider
         if live:
             from connector_codex_fixture import ResponsesFixture, real_codex
@@ -231,7 +234,12 @@ def main():
         )
         broker = Broker(directory, proxy, origin_sans="DNS:localhost")
         cleanup.callback(broker.close)
-        receiver = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+        receiver_type = Receiver
+        if oauth:
+            from connector_oauth_fixture import OAuthReceiver, authorize
+
+            receiver_type = OAuthReceiver
+        receiver = ThreadingHTTPServer(("127.0.0.1", 0), receiver_type)
         cleanup.callback(receiver.server_close)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(broker.origin_cert, directory / "origin.key")
@@ -244,14 +252,29 @@ def main():
             if os.name == "nt"
             else "abyss-connector-plugin"
         )
-        exe = Path(__file__).resolve().parents[1] / "target/debug" / name
+        exe = Path(
+            os.environ.get(
+                "ABYSS_CONNECTOR_BINARY",
+                Path(__file__).resolve().parents[1] / "target/debug" / name,
+            )
+        )
         with ConnectorPlugin(
             exe,
             directory / "startup.json",
             dict(os.environ, ABYSS_HOME=str(broker.home)),
         ) as plugin:
             if live:
-                real_codex(broker, plugin, receiver, control)
+                row = authorize(plugin, broker, receiver, control) if oauth else None
+                real_codex(broker, plugin, receiver, control, row)
+                if oauth:
+                    assert receiver.generation == 1
+                    (persisted,) = json.loads(
+                        (broker.home / "connectors/registry.json").read_text()
+                    )
+                    assert persisted["oauth"]["refresh_token"] == "fixture-refresh-1"
+                    print(
+                        "PASS URL-only setup, browser consent, PKCE, cancel, persisted refresh and protected HTTPS delivery"
+                    )
                 return
             check_backend_isolation(plugin, control)
             check(broker, plugin, receiver)
