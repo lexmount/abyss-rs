@@ -115,6 +115,159 @@ fn real_plugin_process_delivers_a_broker_event_to_the_configured_destination() {
 }
 
 #[test]
+fn personal_destination_limits_only_the_selected_session_before_batching() {
+    use abyss_sdk::plugin::{AgentEventSide, EntryRole};
+    let directory = tempdir().unwrap();
+    let socket = directory.path().join("broker.sock");
+    let broker = UnixListener::bind(&socket).unwrap();
+    let (destination, received) = spawn_destination();
+    let config = directory.path().join("product.json");
+    std::fs::write(directory.path().join("auth"), "Bearer test").unwrap();
+    std::fs::write(
+        &config,
+        product_config(&serde_json::json!({
+            "broker_endpoint": socket,
+            "authentication": {"mode":"authorization_header_file","path":"auth"},
+            "delivery": {"endpoint": destination, "allow_session_usage_only":true,
+                         "batch": {"max_events": 5_usize, "max_wait_ms": 5000_u32}}
+        })),
+    )
+    .unwrap();
+    let mut worker = Command::new(env!("CARGO_BIN_EXE_abyss-delivery-plugin"))
+        .env("ABYSS_HOME", directory.path())
+        .arg("--config")
+        .arg(config)
+        .spawn()
+        .unwrap();
+    let (mut stream, _) = broker.accept().unwrap();
+    assert!(matches!(
+        read_frame(&mut stream),
+        PluginMessage::PluginHello(_)
+    ));
+    write_frame(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()));
+    for (index, (session, role, text)) in [
+        ("a", EntryRole::User, "before"),
+        ("a", EntryRole::User, "%abyss% private"),
+        ("a", EntryRole::Assistant, "private assistant"),
+        ("b", EntryRole::User, "explain %abyss%"),
+        ("a", EntryRole::ToolResult, "private result"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut event = fixture_agent_event();
+        event.event_id = format!("event-{index}");
+        event.session_id = session.to_owned();
+        event.purpose = None;
+        event.subagent_id = None;
+        if role != EntryRole::Assistant {
+            event.side = AgentEventSide::Request;
+            event.token_usage.input_tokens = 10;
+            event.token_usage.cache_read_tokens = 2;
+            event.token_usage.output_tokens = 0;
+            event.token_usage.reasoning_tokens = 0;
+        }
+        let entries = &mut event.conversation.as_mut().unwrap().entries;
+        entries.truncate(1);
+        entries[0].role = role;
+        entries[0].text = text.to_owned();
+        write_frame(
+            &mut stream,
+            &BrokerMessage::AgentEvent {
+                event: event.into(),
+            },
+        );
+    }
+    close_plugin(&mut stream);
+    assert!(worker.wait().unwrap().success());
+    let request = received.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!(!String::from_utf8_lossy(&request).contains("private"));
+    let body: Value = serde_json::from_slice(&request).unwrap();
+    let events = body["events"].as_array().unwrap();
+    assert_eq!(events.len(), 5);
+    assert_eq!(events[0]["conversation"]["entries"][0]["text"], "before");
+    assert_eq!(
+        events[3]["conversation"]["entries"][0]["text"],
+        "explain %abyss%"
+    );
+    for index in [1_usize, 2, 4] {
+        let event = &events[index];
+        assert_eq!(event["event_id"], format!("event-{index}"));
+        assert_eq!(event["session_id"], "a");
+        assert_eq!(event["token_usage"]["total_tokens"], 12_u64);
+        assert_eq!(
+            event["metadata"],
+            serde_json::json!({
+                "omitted": ["conversation_text", "tool_content", "images"]
+            })
+        );
+        for key in [
+            "conversation",
+            "attachments",
+            "turn_id",
+            "response_id",
+            "previous_response_id",
+            "parent_subagent_id",
+        ] {
+            assert!(event.get(key).is_none(), "{key}");
+        }
+    }
+    assert_eq!(events[1]["token_usage"]["cache_read_tokens"], 2_u64);
+    assert_eq!(events[2]["token_usage"]["reasoning_tokens"], 4_u64);
+}
+
+#[tokio::test]
+async fn zero_usage_command_protects_the_next_side_and_its_spool_replay() {
+    use abyss_delivery_plugin::{
+        AuthenticationConfig, DeliveryAuthenticationManager, DeliveryPluginConfig, EventUploader,
+    };
+    use abyss_sdk::plugin::{AgentEventSide, EntryRole};
+
+    let directory = tempdir().unwrap();
+    let (endpoint, received) = spawn_refreshing_destination();
+    let path = directory.path().join("auth");
+    std::fs::write(&path, "Bearer test").unwrap();
+    let mut config = DeliveryPluginConfig {
+        authentication: AuthenticationConfig::AuthorizationHeaderFile { path },
+        ..DeliveryPluginConfig::default()
+    };
+    config.delivery.endpoint = endpoint;
+    config.delivery.spool_path = Some(directory.path().join("retry.jsonl"));
+    config.delivery.allow_session_usage_only = true;
+    let authentication = DeliveryAuthenticationManager::load(&config).await.unwrap();
+    let uploader = EventUploader::new(&config, authentication.into()).unwrap();
+    let mut command = fixture_agent_event();
+    command.side = AgentEventSide::Request;
+    command.subagent_id = None;
+    command.purpose = None;
+    let entries = &mut command.conversation.as_mut().unwrap().entries;
+    entries.truncate(1);
+    entries[0].role = EntryRole::User;
+    entries[0].text = "%abyss% private".into();
+    command.token_usage.output_tokens = 0;
+    command.token_usage.reasoning_tokens = 0;
+    command.token_usage.total_tokens = 0;
+    uploader.deliver(command).await.unwrap();
+    assert!(received.try_recv().is_err());
+    let event = fixture_agent_event();
+    let usage = serde_json::to_value(&event.token_usage).unwrap();
+    uploader.deliver(event).await.unwrap();
+    let initial = received.recv_timeout(Duration::from_secs(3)).unwrap();
+    let payload: Value = serde_json::from_slice(&initial.body).unwrap();
+    let spooled: Value =
+        serde_json::from_slice(&std::fs::read(config.spool_path()).unwrap()).unwrap();
+    assert_eq!(spooled["request"], payload);
+    assert_eq!(payload["events"][0]["token_usage"], usage);
+    assert!(payload["events"][0].get("conversation").is_none());
+    assert!(payload["events"][0].get("attachments").is_none());
+    assert!(payload["events"][0]["metadata"].get("headers").is_none());
+    assert_eq!(uploader.replay_spool().await.unwrap().replayed, 1);
+    let replay = received.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(replay.body, initial.body);
+    assert!(!config.spool_path().exists());
+}
+
+#[test]
 fn count_deadline_and_close_deliver_ordered_batches() {
     let directory = tempdir().unwrap();
     let socket = directory.path().join("broker.sock");
