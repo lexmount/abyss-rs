@@ -1,6 +1,8 @@
 //! Discovers the operator API independently of backend delivery.
 use crate::{broker::BrokerEndpoint, error::CliError, paths::CliPaths};
-use abyss_connector_plugin::{CONNECTION_FILE, ConnectionInfo, ConnectorChange, ConnectorInfo};
+use abyss_connector_plugin::{
+    CONNECTION_FILE, ConnectionInfo, ConnectorChange, ConnectorInfo, SetupAuthentication,
+};
 use std::{
     fs, io,
     path::Path,
@@ -113,6 +115,79 @@ impl Client {
             thread::sleep(Duration::from_millis(70));
         }
         Err(io::Error::other("Connector plugin did not publish a usable endpoint").into())
+    }
+
+    fn setup(
+        &self,
+        request: &abyss_connector_plugin::SetupRequest,
+    ) -> Result<abyss_connector_plugin::SetupReply, CliError> {
+        let mut url = self.url.clone();
+        url.set_path("/v1/connectors/setup");
+        self.http
+            .post(url)
+            .bearer_auth(&self.token)
+            .json(request)
+            .send()
+            .and_then(reqwest::blocking::Response::error_for_status)
+            .and_then(reqwest::blocking::Response::json)
+            .map_err(CliError::ConnectorRequest)
+    }
+
+    pub fn add<F: Fn() -> bool>(
+        &self,
+        url: String,
+        authentication: Option<SetupAuthentication>,
+        cancelled: F,
+    ) -> Result<(), CliError> {
+        use abyss_connector_plugin::{SetupReply, SetupRequest};
+        let mut result = self.setup(&SetupRequest::Start {
+            url,
+            authentication,
+        })?;
+        loop {
+            match result {
+                SetupReply::Ready => return Ok(()),
+                SetupReply::Failed { message } => {
+                    return Err(CliError::InvalidConfiguration(message));
+                }
+                SetupReply::Waiting {
+                    id,
+                    authorization_url,
+                } => {
+                    if let Some(url) = authorization_url {
+                        let valid = reqwest::Url::parse(&url).is_ok_and(|u| {
+                            u.scheme() == "https"
+                                && u.has_host()
+                                && u.username().is_empty()
+                                && u.password().is_none()
+                                && u.fragment().is_none()
+                        });
+                        if !valid {
+                            return Err(CliError::InvalidConfiguration(
+                                "Invalid OAuth browser destination".into(),
+                            ));
+                        }
+                        if let Err(error) = crate::platform::platform_adapter().open_browser(&url) {
+                            let _cancel = self.setup(&SetupRequest::Cancel { id });
+                            return Err(error);
+                        }
+                    }
+                    if cancelled() {
+                        self.setup(&SetupRequest::Cancel { id })?;
+                        return Err(CliError::InvalidConfiguration(
+                            "Authorization cancelled".into(),
+                        ));
+                    }
+                    thread::sleep(Duration::from_millis(750));
+                    result = self.setup(&SetupRequest::Status { id })?;
+                }
+                _ => {
+                    return Err(CliError::InvalidConfiguration(
+                        "Unknown connector setup response".into(),
+                    ));
+                }
+            }
+        }
     }
 
     pub fn connectors(

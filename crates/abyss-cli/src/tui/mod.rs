@@ -21,7 +21,7 @@ use signal_hook::{
 use crate::{
     broker::ProxyLifecycle, error::CliError, model_route::ModelRouteCommand, paths::CliPaths,
 };
-use abyss_connector_plugin::{Authentication, ConnectorChange, ConnectorInfo, event_subscription};
+use abyss_connector_plugin::{ConnectorChange, ConnectorInfo, SetupAuthentication};
 use routes::{Picker, RouteMenu};
 use service::{Action, ActionSender, Reply, Sample, Service, Update};
 use settings::{Setting, Toggle};
@@ -49,8 +49,8 @@ impl Page {
 }
 
 enum Input {
-    ConnectorUrl(String),
-    ConnectorAuth { url: String, token: String },
+    ConnectorAuth,
+    ConnectorUrl(String, SetupAuthentication),
     Catalog(String),
     Model(String),
 }
@@ -95,7 +95,7 @@ impl App {
                     self.connectors = Box::default();
                     if matches!(
                         self.input,
-                        Some(Input::ConnectorUrl(_) | Input::ConnectorAuth { .. })
+                        Some(Input::ConnectorAuth | Input::ConnectorUrl(..))
                     ) {
                         self.input = None;
                     }
@@ -331,8 +331,16 @@ impl App {
             return;
         };
         let text = match input {
-            Input::Model(text) | Input::Catalog(text) | Input::ConnectorUrl(text) => text,
-            Input::ConnectorAuth { token, .. } => token,
+            Input::ConnectorAuth => {
+                let mode = match key {
+                    KeyCode::Char('n') => SetupAuthentication::None,
+                    KeyCode::Char('o') => SetupAuthentication::OAuth,
+                    _ => return,
+                };
+                self.input = Some(Input::ConnectorUrl(String::new(), mode));
+                return;
+            }
+            Input::Model(text) | Input::Catalog(text) | Input::ConnectorUrl(text, _) => text,
         };
         match key {
             KeyCode::Char(c) if !c.is_control() => text.push(c),
@@ -340,31 +348,14 @@ impl App {
                 text.pop();
             }
             KeyCode::Enter if self.pending.is_none() => {
-                if let Input::ConnectorAuth { url, token } = input {
-                    let auth = if token.is_empty() {
-                        Authentication::None
-                    } else {
-                        Authentication::Bearer {
-                            token: token.clone(),
-                        }
-                    };
-                    let change = ConnectorChange::Add {
-                        url: url.clone(),
-                        callbacks: event_subscription(),
-                        auth,
-                    };
-                    self.submit(Action::Connectors(Some(change)), actions);
-                    return;
-                }
                 let command = match input {
-                    Input::ConnectorUrl(url) if !url.trim().is_empty() => {
-                        self.input = Some(Input::ConnectorAuth {
-                            url: url.clone(),
-                            token: String::new(),
-                        });
+                    Input::ConnectorUrl(url, mode) if !url.trim().is_empty() => {
+                        let url = url.trim().to_owned();
+                        let mode = *mode;
+                        self.submit(Action::AddConnector(url, mode), actions);
                         return;
                     }
-                    Input::ConnectorUrl(_) | Input::ConnectorAuth { .. } => None,
+                    Input::ConnectorAuth | Input::ConnectorUrl(..) => None,
                     Input::Catalog(path) if path.trim().is_empty() => None,
                     Input::Model(model) if model.trim().is_empty() => None,
                     Input::Catalog(path) => Some(ModelRouteCommand::ImportFile {
@@ -438,7 +429,7 @@ impl App {
                     .min(self.count().saturating_sub(1));
             }
             KeyCode::Char('a') if self.page == Page::Connectors => {
-                self.input = Some(Input::ConnectorUrl(String::new()));
+                self.input = Some(Input::ConnectorAuth);
             }
             KeyCode::Char('d') if self.page == Page::Connectors => {
                 if let Some(row) = self.connectors.get(self.row) {
