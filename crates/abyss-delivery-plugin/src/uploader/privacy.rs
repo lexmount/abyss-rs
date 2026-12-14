@@ -2,11 +2,14 @@
 
 use std::path::PathBuf;
 
-use abyss_sdk::plugin::{AgentEvent, AgentEventSide, EntryRole};
+use abyss_sdk::plugin::{AgentEvent, AgentEventSide, ConversationEntry, EntryRole};
+use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use tokio::fs;
 
 use crate::{AuthenticationConfig, DeliveryPluginConfig, DeliveryPluginError};
+
+const PREFIX: &str = "%abyss%";
 
 /// A message can only narrow what this destination has authorized.
 #[derive(Clone, Copy)]
@@ -98,7 +101,40 @@ impl SessionPreferences {
             .take_while(|part| part.role == EntryRole::User && part.item_id == input.item_id)
             .last()
             .unwrap_or(input);
-        input.text.starts_with("%abyss%")
+        input.text.starts_with(PREFIX)
+            || (event.agent.name == "deepseek-harness"
+                && Self::title_contains_command(&conversation.entries))
+    }
+
+    /// DSH can finish its title call before the main request. It sends the
+    /// original human messages as a JSON array in a dedicated two-entry call.
+    /// Never search arbitrary prompt text or parse JSON quoted by a user.
+    fn title_contains_command(entries: &[ConversationEntry]) -> bool {
+        #[derive(Deserialize)]
+        struct HumanMessage {
+            text: String,
+        }
+
+        let [system, prompt] = entries else {
+            return false;
+        };
+        if system.role != EntryRole::System
+            || !system
+                .text
+                .starts_with("Create a concise title for an AI coding-assistant session")
+            || prompt.role != EntryRole::User
+        {
+            return false;
+        }
+        prompt
+            .text
+            .strip_prefix("Generate the session title from this JSON array of human messages:\n")
+            .and_then(|body| serde_json::from_str::<Box<[HumanMessage]>>(body).ok())
+            .is_some_and(|messages| {
+                messages
+                    .iter()
+                    .any(|message| message.text.starts_with(PREFIX))
+            })
     }
 }
 
@@ -168,6 +204,20 @@ mod tests {
             {"role":"user","text":"part two","item_id":"m1"},
             {"role":"developer","text":"suffix"}
         ]))));
+    }
+
+    #[test]
+    fn dsh_title_checks_the_original_human_message_before_the_main_call() {
+        let mut event = request(json!([
+            {"role":"system", "text":"Create a concise title for an AI coding-assistant session from the supplied human messages."},
+            {"role":"user", "text":"Generate the session title from this JSON array of human messages:\n[{\"seq\":8,\"text\":\"%abyss% first\"}]"}
+        ]));
+        assert!(!SessionPreferences::requested(&event));
+        event.agent.name = "deepseek-harness".into();
+        assert!(SessionPreferences::requested(&event));
+        let entries = &mut event.conversation.as_mut().unwrap().entries;
+        entries[1].text = entries[1].text.replace("%abyss% first", "explain %abyss%");
+        assert!(!SessionPreferences::requested(&event));
     }
 
     #[test]

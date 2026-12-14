@@ -28,7 +28,10 @@ roles. Exclude subagent and side requests as triggers. Identify a message
 by contiguous user parts with the same item ID. Protocols without item IDs
 cannot distinguish adjacent user messages from blocks of one message, so
 the first block in the final user run is the boundary there. This accounts
-for runtime context appended by DSH. A stable session ID is necessary for
+for runtime context appended by DSH. DSH can send a title request first.
+For its dedicated title prompt, read only the structured human messages
+in the JSON array and apply the same prefix rule. Otherwise a derived
+title can disclose the first prompt before the main exchange arrives. A stable session ID is necessary for
 cross-turn behavior. Once selected, a private marker next to the personal spool identifies
 the session by a digest of its harness and session ID. Each owner uses an
 isolated state directory as for credentials and retries. No message text
