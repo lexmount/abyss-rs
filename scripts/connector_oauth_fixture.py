@@ -31,6 +31,8 @@ class OAuthReceiver(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def do_HEAD(self):
+        if self.path in ("/post-public", "/post-protected"):
+            return self.reply(404)
         if self.path == "/public":
             return self.reply(204)
         self.reply(
@@ -42,6 +44,14 @@ class OAuthReceiver(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path)
+        if path.path == "/.well-known/oauth-protected-resource/post-protected":
+            return self.reply(
+                200,
+                {
+                    "resource": self.base + "/post-protected",
+                    "authorization_servers": [self.base + "/tenant"],
+                },
+            )
         if path.path == "/resource":
             return self.reply(
                 200,
@@ -223,10 +233,14 @@ def authorize(plugin, broker, receiver, control):
         ) and "fixture-access" not in json.dumps(result)
         return result
 
-    assert setup("start", url=base + "/public")["status"] == "ready"
-    (public,) = control(plugin)
-    assert not public["authenticated"] and not public["enabled"]
-    control(plugin, {"op": "delete", "id": public["id"]})
+    for path in ("/public", "/post-public"):
+        assert setup("start", url=base + path)["status"] == "ready"
+        (public,) = control(plugin)
+        assert not public["authenticated"] and not public["enabled"]
+        control(plugin, {"op": "delete", "id": public["id"]})
+    protected = setup("start", url=base + "/post-protected")
+    assert protected["status"] == "waiting"
+    assert setup("cancel", id=protected["id"])["status"] == "failed"
     cancelled = setup("start", url=base + "/codex")
     assert setup("cancel", id=cancelled["id"])["status"] == "failed"
     assert not control(plugin)

@@ -6,7 +6,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 struct Resource {
     resource: String,
-    authorization_servers: Vec<String>,
+    authorization_servers: Box<[String]>,
 }
 
 #[derive(Deserialize)]
@@ -15,7 +15,7 @@ pub(super) struct AuthorizationServer {
     pub authorization_endpoint: String,
     pub token_endpoint: String,
     pub registration_endpoint: Option<String>,
-    pub code_challenge_methods_supported: Option<Vec<String>>,
+    pub code_challenge_methods_supported: Option<Box<[String]>>,
     #[serde(default)]
     pub authorization_response_iss_parameter_supported: bool,
 }
@@ -119,7 +119,7 @@ pub(super) async fn discover(client: &Client, endpoint: &Url) -> Result<Option<D
         && !probe.status().is_success()
         && !matches!(
             probe.status(),
-            StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED | StatusCode::NOT_IMPLEMENTED
         )
     {
         return Err(Error::Invalid("The connector URL did not accept discovery"));

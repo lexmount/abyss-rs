@@ -12,7 +12,6 @@ mod tls;
 pub use contract::*;
 pub use server::serve;
 
-use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::{collections::BTreeMap, fs, io, path::PathBuf};
@@ -45,18 +44,7 @@ struct Record {
 
 impl Record {
     fn validate(&self) -> Result<(), RegistryError> {
-        let url = Url::parse(&self.url).ok().filter(|url| {
-            url.scheme() == "https"
-                && url.has_host()
-                && url.username().is_empty()
-                && url.password().is_none()
-                && url.fragment().is_none()
-        });
-        if url.is_none() {
-            return Err(RegistryError::Invalid(
-                "Expected an absolute HTTPS URL without user information or a fragment",
-            ));
-        }
+        oauth::https_url(&self.url)?;
         if let Authentication::Bearer { token } = &self.auth
             && (token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()))
         {
