@@ -16,8 +16,8 @@ from scripts.agent_e2e_ci.model import ContractError
 # keys, Coding Plans, or compatible gateways; never put credentials in a URL.
 ROUTES = {
     "openai": {
-        "responses": ("https://api.openai.com/v1", ["gpt-5", "gpt-5.3-codex"]),
-        "chat": ("https://api.openai.com/v1", ["gpt-5"]),
+        "responses": ("https://api.openai.com/v1", ["gpt-5.4-mini", "gpt-5.3-codex"]),
+        "chat": ("https://api.openai.com/v1", ["gpt-5.4-mini"]),
     },
     "anthropic": {
         "messages": ("https://api.anthropic.com", ["claude-sonnet-5"]),

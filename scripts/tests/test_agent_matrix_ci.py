@@ -476,7 +476,7 @@ class TranscriptTests(unittest.TestCase):
 class VerificationTests(unittest.TestCase):
     def setUp(self):
         self.case = MatrixCatalog().cases(
-            harness="codex", provider="openai", model="gpt-5"
+            harness="codex", provider="openai", model="gpt-5.4-mini"
         )[0]
         self.native = Transcript(
             final_text="marker nonce",
@@ -493,7 +493,7 @@ class VerificationTests(unittest.TestCase):
                     "event_type": "response" if i % 2 else "request",
                     "response_id": f"response-{i // 2}",
                     "agent": {"name": "codex", "version": "test"},
-                    "llm": {"provider": "openai", "model": "gpt-5"},
+                    "llm": {"provider": "openai", "model": "gpt-5.4-mini"},
                     "session_id": "session",
                     "token_usage": {
                         "input_tokens": 3 if i % 2 == 0 else 0,
@@ -544,7 +544,7 @@ class VerificationTests(unittest.TestCase):
             harness="deepseek-harness",
             provider="openai",
             protocol="responses",
-            model="gpt-5",
+            model="gpt-5.4-mini",
         )[0]
         for event in self.events:
             event["agent"]["name"] = "deepseek-harness"
