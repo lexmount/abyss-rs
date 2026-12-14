@@ -81,6 +81,9 @@ opt-in and a worker restart. Regeneration respects a previous opt-out.
 
 The worker needs a stable session ID and the current user text visible under
 the existing capture policy. A missing or omitted command cannot take effect.
+For host-wide unattributed Messages traffic the choice lasts only for
+the current exchange. Without a response ID only the command itself can
+be identified. Use a client with a stable session ID for session privacy.
 The worker stores empty marker directories in `<spool_path>.usage-only/`,
 including when retry spooling is disabled. Keep the state private, persistent
 and dedicated to one owner. If a preference cannot be read or saved, the

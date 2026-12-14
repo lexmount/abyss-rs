@@ -47,16 +47,15 @@ impl SessionPreferences {
         &self,
         event: &AgentEvent,
     ) -> Result<Projection, DeliveryPluginError> {
-        // The personal store keys a session by owner, harness and session ID.
-        // Its private state directory supplies the owner boundary. Hash the
-        // length-framed pair so a client ID can never become a path component.
-        let digest = Sha256::new()
-            .chain_update(event.agent.name.len().to_string())
-            .chain_update(b":")
-            .chain_update(&event.agent.name)
-            .chain_update(&event.session_id)
-            .finalize();
-        let marker = self.directory.join(format!("{digest:x}"));
+        let Some(marker) = self.marker(event) else {
+            // Without even a response ID we can protect the command itself
+            // but cannot safely infer which other events belong to its author.
+            return Ok(if Self::requested(event) {
+                Projection::UsageOnly
+            } else {
+                Projection::Captured
+            });
+        };
         if fs::try_exists(&marker).await? {
             return Ok(Projection::UsageOnly);
         }
@@ -73,6 +72,25 @@ impl SessionPreferences {
         Ok(Projection::UsageOnly)
     }
 
+    /// Owner isolation comes from the private state directory. Use the
+    /// backend's harness/session key, except for a host-wide placeholder.
+    fn marker(&self, event: &AgentEvent) -> Option<PathBuf> {
+        let mut digest = Sha256::new();
+        let mut add = |part: &str| {
+            digest.update(part.len().to_string());
+            digest.update(b":");
+            digest.update(part);
+        };
+        add(&event.agent.name);
+        add(&event.session_id);
+        // The Messages parser groups unattributed traffic by host. Both
+        // sides carry the same provider response ID when one is available.
+        if event.session_id.is_empty() || event.session_id.starts_with("anthropic-unattributed-") {
+            add(event.response_id.as_deref().filter(|id| !id.is_empty())?);
+        }
+        Some(self.directory.join(format!("{:x}", digest.finalize())))
+    }
+
     fn requested(event: &AgentEvent) -> bool {
         if event.side != AgentEventSide::Request
             || event.subagent_id.is_some()
@@ -85,23 +103,29 @@ impl SessionPreferences {
         };
         // Ignore replayed history on tool continuations and assistant output.
         // A provider may append developer or system instructions to a request.
-        let mut entries = conversation.entries.iter().rev();
-        let Some(input) =
-            entries.find(|entry| !matches!(entry.role, EntryRole::System | EntryRole::Developer))
+        let entries = &conversation.entries;
+        let Some(end) = entries
+            .iter()
+            .rposition(|entry| !matches!(entry.role, EntryRole::System | EntryRole::Developer))
         else {
             return false;
         };
+        let input = &entries[end];
         if input.role != EntryRole::User {
             return false;
         }
         // A provider can split a message into consecutive user blocks.
         // DSH appends runtime context this way. Distinct item IDs (as in
         // Codex) separate adjacent messages even when their roles match.
-        let input = entries
-            .take_while(|part| part.role == EntryRole::User && part.item_id == input.item_id)
-            .last()
-            .unwrap_or(input);
-        input.text.starts_with(PREFIX)
+        let start = entries[..end]
+            .iter()
+            .rposition(|part| part.role != EntryRole::User || part.item_id != input.item_id)
+            .map_or(0, |index| index.saturating_add(1));
+        entries[start..=end]
+            .iter()
+            .flat_map(|part| part.text.bytes())
+            .take(PREFIX.len())
+            .eq(PREFIX.bytes())
             || (event.agent.name == "deepseek-harness"
                 && Self::title_contains_command(&conversation.entries))
     }
@@ -204,6 +228,63 @@ mod tests {
             {"role":"user","text":"part two","item_id":"m1"},
             {"role":"developer","text":"suffix"}
         ]))));
+    }
+
+    #[test]
+    fn prefix_can_span_parts_but_never_roles_or_message_ids() {
+        for (first, second) in [("%aby", "ss% private"), ("", "%abyss%")] {
+            assert!(SessionPreferences::requested(&request(json!([
+                {"role":"user","text":first,"item_id":"one"},
+                {"role":"user","text":second,"item_id":"one"}
+            ]))));
+        }
+        for (role, id) in [
+            ("user", "other"),
+            ("tool_result", "one"),
+            ("assistant", "one"),
+        ] {
+            assert!(!SessionPreferences::requested(&request(json!([
+                {"role":role,"text":"%aby","item_id":id},
+                {"role":"user","text":"ss% private","item_id":"one"}
+            ]))));
+        }
+    }
+
+    #[tokio::test]
+    async fn host_placeholder_never_selects_an_unrelated_exchange() {
+        let root = tempfile::tempdir().unwrap();
+        let preferences = SessionPreferences {
+            directory: root.path().to_owned(),
+        };
+        let mut event = request(json!([{"role":"user","text":"%abyss% first"}]));
+        event.session_id = "anthropic-unattributed-gateway-example".into();
+        event.response_id = None;
+        assert!(matches!(
+            preferences.projection(&event).await.unwrap(),
+            Projection::UsageOnly
+        ));
+        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+        event.response_id = Some("message-1".into());
+        assert!(matches!(
+            preferences.projection(&event).await.unwrap(),
+            Projection::UsageOnly
+        ));
+        event.side = AgentEventSide::Response;
+        event.conversation = None;
+        assert!(matches!(
+            preferences.projection(&event).await.unwrap(),
+            Projection::UsageOnly
+        ));
+        event.response_id = Some("message-2".into());
+        assert!(matches!(
+            preferences.projection(&event).await.unwrap(),
+            Projection::Captured
+        ));
+        event.side = AgentEventSide::Request;
+        assert!(matches!(
+            preferences.projection(&event).await.unwrap(),
+            Projection::Captured
+        ));
     }
 
     #[test]
