@@ -9,11 +9,16 @@ import sys
 from tempfile import TemporaryDirectory
 
 from blackbox_model_route_cli import prepare, running_broker
+from connector_oauth_fixture import local_connector_receiver
 
 
 def run(distribution: Path, root: Path):
     binaries, env, _ = prepare(distribution, root)
-    with running_broker(binaries, root, env):
+    env["SSL_CERT_FILE"] = str(root / "ca/abyss-root-ca.pem")
+    with (
+        running_broker(binaries, root, env),
+        local_connector_receiver(root) as receiver,
+    ):
 
         def cli(*args, environment=env):
             return subprocess.run(
@@ -81,8 +86,16 @@ def run(distribution: Path, root: Path):
         finally:
             ready.write_text(json.dumps(trusted))
         assert json.loads(cli("connector", "list").stdout) == []
+        added = cli("connector", "add", receiver + "/codex", "--auth", "none")
+        assert added.returncode == 0, added.stderr
+        (anonymous,) = json.loads(added.stdout)
+        assert not anonymous["authenticated"] and not anonymous["enabled"]
+        assert cli("connector", "delete", anonymous["id"]).returncode == 0
+        unsupported = cli("connector", "add", receiver + "/public", "--auth", "oauth")
+        assert unsupported.returncode != 0
+        assert json.loads(cli("connector", "list").stdout) == []
     print(
-        "PASS personal plugin startup, independent backend startup where applicable, and refusal of an unrelated TLS identity"
+        "PASS personal plugin startup, independent backend startup where applicable, explicit authentication selection and refusal of an unrelated TLS identity"
     )
 
 

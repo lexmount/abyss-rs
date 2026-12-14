@@ -21,7 +21,7 @@ use signal_hook::{
 use crate::{
     broker::ProxyLifecycle, error::CliError, model_route::ModelRouteCommand, paths::CliPaths,
 };
-use abyss_connector_plugin::{ConnectorChange, ConnectorInfo};
+use abyss_connector_plugin::{ConnectorChange, ConnectorInfo, SetupAuthentication};
 use routes::{Picker, RouteMenu};
 use service::{Action, ActionSender, Reply, Sample, Service, Update};
 use settings::{Setting, Toggle};
@@ -49,7 +49,8 @@ impl Page {
 }
 
 enum Input {
-    ConnectorUrl(String),
+    ConnectorAuth,
+    ConnectorUrl(String, SetupAuthentication),
     Catalog(String),
     Model(String),
 }
@@ -92,7 +93,10 @@ impl App {
                     self.generation = self.generation.wrapping_add(1);
                     self.message = None;
                     self.connectors = Box::default();
-                    if matches!(self.input, Some(Input::ConnectorUrl(_))) {
+                    if matches!(
+                        self.input,
+                        Some(Input::ConnectorAuth | Input::ConnectorUrl(..))
+                    ) {
                         self.input = None;
                     }
                     self.settings = Box::default();
@@ -327,7 +331,16 @@ impl App {
             return;
         };
         let text = match input {
-            Input::Model(text) | Input::Catalog(text) | Input::ConnectorUrl(text) => text,
+            Input::ConnectorAuth => {
+                let mode = match key {
+                    KeyCode::Char('n') => SetupAuthentication::None,
+                    KeyCode::Char('o') => SetupAuthentication::OAuth,
+                    _ => return,
+                };
+                self.input = Some(Input::ConnectorUrl(String::new(), mode));
+                return;
+            }
+            Input::Model(text) | Input::Catalog(text) | Input::ConnectorUrl(text, _) => text,
         };
         match key {
             KeyCode::Char(c) if !c.is_control() => text.push(c),
@@ -336,12 +349,13 @@ impl App {
             }
             KeyCode::Enter if self.pending.is_none() => {
                 let command = match input {
-                    Input::ConnectorUrl(url) if !url.trim().is_empty() => {
+                    Input::ConnectorUrl(url, mode) if !url.trim().is_empty() => {
                         let url = url.trim().to_owned();
-                        self.submit(Action::AddConnector(url), actions);
+                        let mode = *mode;
+                        self.submit(Action::AddConnector(url, mode), actions);
                         return;
                     }
-                    Input::ConnectorUrl(_) => None,
+                    Input::ConnectorAuth | Input::ConnectorUrl(..) => None,
                     Input::Catalog(path) if path.trim().is_empty() => None,
                     Input::Model(model) if model.trim().is_empty() => None,
                     Input::Catalog(path) => Some(ModelRouteCommand::ImportFile {
@@ -415,7 +429,7 @@ impl App {
                     .min(self.count().saturating_sub(1));
             }
             KeyCode::Char('a') if self.page == Page::Connectors => {
-                self.input = Some(Input::ConnectorUrl(String::new()));
+                self.input = Some(Input::ConnectorAuth);
             }
             KeyCode::Char('d') if self.page == Page::Connectors => {
                 if let Some(row) = self.connectors.get(self.row) {

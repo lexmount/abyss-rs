@@ -328,7 +328,11 @@ impl ListLabel for abyss_connector_plugin::ConnectorInfo {
 
 fn connectors(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let field = match &app.input {
-        Some(Input::ConnectorUrl(url)) => Some(("HTTPS URL", clean(url))),
+        Some(Input::ConnectorAuth) => Some((
+            "Authentication",
+            "[n] No authentication    [o] OAuth".to_owned(),
+        )),
+        Some(Input::ConnectorUrl(url, _)) => Some(("HTTPS URL", clean(url))),
         _ => None,
     };
     if let Some((title, text)) = field {
@@ -350,7 +354,7 @@ fn routes(frame: &mut Frame<'_>, area: Rect, app: &App) {
         let (title, text) = match input {
             Input::Catalog(s) => ("Catalog file", s),
             Input::Model(s) => ("Model ID", s),
-            Input::ConnectorUrl(_) => return,
+            Input::ConnectorAuth | Input::ConnectorUrl(..) => return,
         };
         frame.render_widget(
             Paragraph::new(format!(" {}▏", clean(text)))

@@ -31,6 +31,7 @@ class OAuthReceiver(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def do_HEAD(self):
+        self.server.head_count = getattr(self.server, "head_count", 0) + 1
         if self.path in ("/post-public", "/post-protected"):
             return self.reply(404)
         if self.path == "/public":
@@ -153,8 +154,12 @@ class OAuthReceiver(BaseHTTPRequestHandler):
                     "expires_in": 0 if n == 0 else 3600,
                 },
             )
+        if self.path == "/public":
+            assert self.headers.get("Authorization") is None
+            self.server.public_events.put(json.loads(data)["event"]["event_id"])
+            return self.reply(204)
         if self.path == "/codex":
-            n = self.server.generation
+            n = getattr(self.server, "generation", 0)
             if (
                 n < 1
                 or self.headers.get("Authorization") != f"Bearer fixture-access-{n}"
@@ -238,6 +243,20 @@ def authorize(plugin, broker, receiver, control):
         (public,) = control(plugin)
         assert not public["authenticated"] and not public["enabled"]
         control(plugin, {"op": "delete", "id": public["id"]})
+    probes = receiver.head_count
+    assert setup("start", url=base + "/codex", authentication="none") == {
+        "status": "ready"
+    }
+    (anonymous,) = control(plugin)
+    assert not anonymous["authenticated"] and receiver.head_count == probes
+    control(plugin, {"op": "delete", "id": anonymous["id"]})
+    control(
+        plugin,
+        {"op": "start", "url": base + "/public", "authentication": "oauth"},
+        path="/v1/connectors/setup",
+        expected=400,
+    )
+    assert not control(plugin)
     protected = setup("start", url=base + "/post-protected")
     assert protected["status"] == "waiting"
     assert setup("cancel", id=protected["id"])["status"] == "failed"
@@ -266,7 +285,7 @@ def authorize(plugin, broker, receiver, control):
             break
         sleep(0.05)
     assert outcome["status"] == "failed" and not control(plugin)
-    flow = setup("start", url=base + "/codex")
+    flow = setup("start", url=base + "/codex", authentication="oauth")
     assert flow["status"] == "waiting" and not control(plugin)
     browser = build_opener(
         ProxyHandler({}),
@@ -289,4 +308,9 @@ def authorize(plugin, broker, receiver, control):
     assert "fixture-refresh" not in json.dumps(
         row
     ) and "fixture-access" not in json.dumps(row)
+    assert setup("start", url=base + "/public", authentication="none") == {
+        "status": "ready"
+    }
+    anonymous = next(item for item in control(plugin) if not item["authenticated"])
+    control(plugin, {"op": "set_enabled", "id": anonymous["id"], "enabled": True})
     return row

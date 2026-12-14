@@ -229,6 +229,8 @@ def verify(distribution, root):
             term.key("4")
             term.wait("a add")
             term.key("a")
+            term.wait("No authentication")
+            term.key("n")
             term.wait("HTTPS URL")
             term.key(receiver + "/public\r")
             term.wait("Off  ")

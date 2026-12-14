@@ -2,7 +2,7 @@
 
 pub mod client;
 use crate::{broker::BrokerEndpoint, error::CliError, paths::CliPaths};
-use abyss_connector_plugin::ConnectorChange;
+use abyss_connector_plugin::{ConnectorChange, SetupAuthentication};
 use clap::Subcommand;
 
 /// Connector commands share the connector plugin registry with the dashboard and TUI.
@@ -12,6 +12,9 @@ pub enum ConnectorCommand {
     /// Add a URL, opening the browser if the service requires OAuth.
     Add {
         url: String,
+        /// Select authentication explicitly. Omitting this option discovers it from the URL.
+        #[arg(long, value_name = "none|oauth")]
+        auth: Option<SetupAuthentication>,
     },
     Enable {
         id: String,
@@ -31,8 +34,8 @@ impl ConnectorCommand {
         let client = client::Client::open(paths, &endpoint)?;
         let change = match self {
             Self::List => None,
-            Self::Add { url } => {
-                client.add(url, || false)?;
+            Self::Add { url, auth } => {
+                client.add(url, auth, || false)?;
                 None
             }
             Self::Enable { id } => Some(ConnectorChange::SetEnabled { id, enabled: true }),

@@ -55,13 +55,41 @@ async fn json_body<T: DeserializeOwned>(mut response: Response) -> Result<T, Err
     serde_json::from_slice(&body).map_err(|_| Error::Invalid("Invalid OAuth service response"))
 }
 
+/// Authentication explicitly selected when adding a destination.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum SetupAuthentication {
+    /// Deliver without credentials and skip authorization discovery.
+    None,
+    /// Require a completed OAuth grant before creating the connector.
+    OAuth,
+}
+
+impl std::str::FromStr for SetupAuthentication {
+    type Err = &'static str;
+
+    fn from_str(mode: &str) -> Result<Self, Self::Err> {
+        match mode {
+            "none" => Ok(Self::None),
+            "oauth" => Ok(Self::OAuth),
+            _ => Err("expected none or oauth"),
+        }
+    }
+}
+
 /// An operation from an authenticated local setup client.
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum SetupRequest {
     /// Discover and add a URL, or begin an interactive authorization.
-    Start { url: String },
+    Start {
+        url: String,
+        /// Older clients omit this field to request automatic discovery.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        authentication: Option<SetupAuthentication>,
+    },
     /// Check the outcome after opening the default browser.
     Status { id: Uuid },
     /// Discard the pending authorization.
@@ -102,11 +130,12 @@ impl Connectors {
         request: SetupRequest,
     ) -> Result<SetupReply, Error> {
         match request {
-            SetupRequest::Start { url } => {
-                tokio::time::timeout(Duration::from_secs(24), self.begin(url))
-                    .await
-                    .map_err(|_| Error::Unavailable("Connector discovery timed out"))?
-            }
+            SetupRequest::Start {
+                url,
+                authentication,
+            } => tokio::time::timeout(Duration::from_secs(24), self.begin(url, authentication))
+                .await
+                .map_err(|_| Error::Unavailable("Connector discovery timed out"))?,
             SetupRequest::Status { id } | SetupRequest::Cancel { id } => {
                 let mut state = self.lock().await?;
                 let Some(attempt) = state.attempts.get(&id) else {
@@ -130,9 +159,12 @@ impl Connectors {
             }
         }
     }
-    async fn begin(self: &Arc<Self>, url: String) -> Result<SetupReply, Error> {
+    async fn begin(
+        self: &Arc<Self>,
+        url: String,
+        authentication: Option<SetupAuthentication>,
+    ) -> Result<SetupReply, Error> {
         let endpoint = https_url(&url)?;
-        let client = client().map_err(network)?;
         let record = Record {
             id: Uuid::new_v4().to_string(),
             url,
@@ -141,7 +173,17 @@ impl Connectors {
             oauth: None,
             callbacks: event_subscription(),
         };
+        if authentication == Some(SetupAuthentication::None) {
+            self.add_record(record).await?;
+            return Ok(SetupReply::Ready);
+        }
+        let client = client().map_err(network)?;
         let Some(discovery) = discovery::discover(&client, &endpoint).await? else {
+            if authentication == Some(SetupAuthentication::OAuth) {
+                return Err(Error::Invalid(
+                    "This URL does not advertise OAuth authorization",
+                ));
+            }
             self.add_record(record).await?;
             return Ok(SetupReply::Ready);
         };

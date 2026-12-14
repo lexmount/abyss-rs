@@ -54,7 +54,7 @@ impl Sample {
 
 pub(super) enum Action {
     Routes(ModelRouteCommand),
-    AddConnector(String),
+    AddConnector(String, abyss_connector_plugin::SetupAuthentication),
     Connectors(Option<abyss_connector_plugin::ConnectorChange>),
     Settings,
     Set(Setting, bool),
@@ -86,7 +86,7 @@ impl Action {
         expected_pid: u32,
         shutting_down: &AtomicBool,
     ) -> Result<Reply, CliError> {
-        let selected = if matches!(self, Self::Connectors(_) | Self::AddConnector(_)) {
+        let selected = if matches!(self, Self::Connectors(_) | Self::AddConnector(..)) {
             BrokerEndpoint::discover_for_dashboard(paths)?
         } else {
             BrokerEndpoint::discover(paths)?
@@ -116,9 +116,9 @@ impl Action {
                     Ok(Reply::Routes(serde_json::from_value(value)?))
                 }
             }
-            Self::AddConnector(url) => {
+            Self::AddConnector(url, mode) => {
                 let client = crate::connectors::client::Client::open(paths, &endpoint)?;
-                client.add(url, || {
+                client.add(url, Some(mode), || {
                     shutting_down.load(std::sync::atomic::Ordering::Relaxed)
                 })?;
                 Ok(Reply::Connectors(endpoint.pid(), client.connectors(None)?))

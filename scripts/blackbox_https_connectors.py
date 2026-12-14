@@ -245,6 +245,8 @@ def main():
         tls.load_cert_chain(broker.origin_cert, directory / "origin.key")
         receiver.socket = tls.wrap_socket(receiver.socket, server_side=True)
         receiver.received = Queue()
+        if oauth:
+            receiver.public_events = Queue()
         Thread(target=receiver.serve_forever, daemon=True).start()
         cleanup.callback(receiver.shutdown)
         name = (
@@ -265,15 +267,21 @@ def main():
         ) as plugin:
             if live:
                 row = authorize(plugin, broker, receiver, control) if oauth else None
-                real_codex(broker, plugin, receiver, control, row)
+                event_ids = real_codex(broker, plugin, receiver, control, row)
                 if oauth:
                     assert receiver.generation == 1
-                    (persisted,) = json.loads(
+                    assert {
+                        receiver.public_events.get(timeout=10) for _ in event_ids
+                    } == event_ids
+                    records = json.loads(
                         (broker.home / "connectors/registry.json").read_text()
+                    )
+                    persisted = next(
+                        record for record in records if record["id"] == row["id"]
                     )
                     assert persisted["oauth"]["refresh_token"] == "fixture-refresh-1"
                     print(
-                        "PASS URL-only setup, browser consent, PKCE, cancel, persisted refresh and protected HTTPS delivery"
+                        "PASS explicit anonymous and OAuth delivery of the same Codex events, no anonymous Authorization header, browser consent, PKCE, cancellation and persisted refresh"
                     )
                 return
             check_backend_isolation(plugin, control)

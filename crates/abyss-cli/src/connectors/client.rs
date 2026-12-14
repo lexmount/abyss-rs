@@ -1,6 +1,8 @@
 //! Discovers the operator API independently of backend delivery.
 use crate::{broker::BrokerEndpoint, error::CliError, paths::CliPaths};
-use abyss_connector_plugin::{CONNECTION_FILE, ConnectionInfo, ConnectorChange, ConnectorInfo};
+use abyss_connector_plugin::{
+    CONNECTION_FILE, ConnectionInfo, ConnectorChange, ConnectorInfo, SetupAuthentication,
+};
 use std::{
     fs, io,
     path::Path,
@@ -131,9 +133,17 @@ impl Client {
             .map_err(CliError::ConnectorRequest)
     }
 
-    pub fn add<F: Fn() -> bool>(&self, url: String, cancelled: F) -> Result<(), CliError> {
+    pub fn add<F: Fn() -> bool>(
+        &self,
+        url: String,
+        authentication: Option<SetupAuthentication>,
+        cancelled: F,
+    ) -> Result<(), CliError> {
         use abyss_connector_plugin::{SetupReply, SetupRequest};
-        let mut result = self.setup(&SetupRequest::Start { url })?;
+        let mut result = self.setup(&SetupRequest::Start {
+            url,
+            authentication,
+        })?;
         loop {
             match result {
                 SetupReply::Ready => return Ok(()),

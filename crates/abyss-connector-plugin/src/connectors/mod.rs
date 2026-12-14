@@ -5,7 +5,7 @@ mod api;
 mod contract;
 mod control;
 mod oauth;
-pub use oauth::{SetupReply, SetupRequest};
+pub use oauth::{SetupAuthentication, SetupReply, SetupRequest};
 mod permissions;
 mod server;
 mod tls;
