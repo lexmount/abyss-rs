@@ -17,7 +17,8 @@ pub struct DeclarationSource<'a> {
     /// upgrade request's. Agents read only connection-wide declarations, such
     /// as their thread, from them; a request's own headers come first.
     pub connection_headers: Option<&'a HeaderMap>,
-    /// The OpenAI request `client_metadata` object.
+    /// The OpenAI request `client_metadata` object, or the Gemini request
+    /// `labels` object.
     pub client_metadata: Option<&'a Value>,
 }
 

@@ -3,7 +3,7 @@
 use abyss_mitm::{CapturedBody, DEFAULT_MAX_HTTP1_BODY_BYTES};
 use serde_json::Value;
 
-use crate::protocol::model::response::ResponseInput;
+use crate::protocol::model::response::{ResponseFraming, ResponseInput};
 
 /// JSON payloads decoded from a Server-Sent Events byte stream.
 ///
@@ -59,6 +59,7 @@ impl SseDocuments {
 pub struct ResponseDocuments {
     /// JSON documents in body order: one JSON body or the decoded SSE events.
     pub values: Vec<Value>,
+    framing: ResponseFraming,
     /// Whether the captured body ended before its normal transport boundary.
     pub capture_truncated: bool,
     /// Whether a document failed to decode, independently of transport EOF.
@@ -72,6 +73,7 @@ impl ResponseDocuments {
         if let Some(value) = body.json() {
             return Self {
                 values: vec![value.clone()],
+                framing: ResponseFraming::Json,
                 capture_truncated: body.truncated(),
                 decode_failed: false,
             };
@@ -79,6 +81,7 @@ impl ResponseDocuments {
         let decoded = SseDocuments::decode(body.bytes());
         Self {
             values: decoded.values,
+            framing: ResponseFraming::Sse,
             capture_truncated: body.truncated(),
             decode_failed: decoded.decode_failed,
         }
@@ -89,6 +92,7 @@ impl ResponseDocuments {
     pub fn as_input(&self) -> ResponseInput<'_> {
         ResponseInput {
             values: &self.values,
+            framing: self.framing,
             capture_truncated: self.capture_truncated,
             decode_failed: self.decode_failed,
             assembly_overflowed: false,

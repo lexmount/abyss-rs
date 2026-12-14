@@ -24,7 +24,7 @@ use crate::{
     event::normalizer::{AgentEventConversionError, normalized_image_attachments},
     harness::{DeclarationSource, HarnessRegistry},
     protocol::{
-        AnthropicProtocol, LlmProtocol, OpenAiProtocol, ProtocolDetector,
+        AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol, ProtocolDetector,
         model::request::{ParsedAgentRequest, RequestContent},
         request::RequestParser,
         shared::http::{flow_server_name, request_host},
@@ -102,7 +102,15 @@ impl AgentRequestParser {
                 (Some(agent), RequestParsingStatus::Parsed)
             }),
         };
-        let harness = Self::harness(request, config, payload);
+        let client_metadata = match parsed.projection.as_ref() {
+            Some((LlmProtocol::Gemini(GeminiProtocol::CodeAssist), content)) => {
+                content.metadata.client_metadata.as_ref()
+            }
+            projection => projection
+                .and_then(|(_, content)| content.metadata.client_metadata.as_ref())
+                .or_else(|| payload.and_then(|value| value.get("client_metadata"))),
+        };
+        let harness = Self::harness(request, config, client_metadata);
         let mut context = AgentRequestContext {
             flow_id: request.flow.flow_id.to_string(),
             request_id,
@@ -170,7 +178,7 @@ impl AgentRequestParser {
     fn harness(
         request: &RequestView<'_>,
         config: &HarnessUsageConfig,
-        payload: Option<&serde_json::Value>,
+        client_metadata: Option<&serde_json::Value>,
     ) -> Option<RequestHarness> {
         HarnessRegistry::recognize_request(request.flow, request.head, config, false).map(
             |detection| {
@@ -181,7 +189,7 @@ impl AgentRequestParser {
                             .then_some(request.head.headers()),
                         connection_headers: (!matches!(request.transport, RequestTransport::Http))
                             .then_some(request.head.headers()),
-                        client_metadata: payload.and_then(|value| value.get("client_metadata")),
+                        client_metadata,
                     },
                 );
                 RequestHarness {
@@ -221,6 +229,7 @@ impl AgentRequestParser {
                 LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
                     "claude_code_session"
                 }
+                LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => "gemini_code_assist",
             }
             .to_owned(),
             provider: ProviderResolver::resolve(host, protocol),

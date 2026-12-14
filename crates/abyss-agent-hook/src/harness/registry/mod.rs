@@ -1,5 +1,6 @@
 //! Built-in and configured Harness detection over generic request metadata.
 
+mod antigravity;
 mod chatgpt;
 mod claude_code;
 mod claude_desktop;
@@ -56,7 +57,7 @@ impl HarnessRegistry {
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
         let request = HarnessRequest::new(flow, request);
-        let detectors: [&dyn HarnessDetector; 10] = [
+        let detectors: [&dyn HarnessDetector; 11] = [
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -67,6 +68,7 @@ impl HarnessRegistry {
             &cursor::CursorDetector,
             &workbuddy::WorkBuddyDetector,
             &opencode::OpenCodeDetector,
+            &antigravity::AntigravityDetector,
         ];
         let enabled = |detection: &HarnessDetection| {
             !apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str())
@@ -129,6 +131,11 @@ impl HarnessRegistry {
             id if id == BuiltInHarness::Cursor.id() => cursor::declare(source),
             id if id == BuiltInHarness::WorkBuddy.id() => workbuddy::declare(source),
             id if id == BuiltInHarness::OpenCode.id() => opencode::declare(source),
+            id if id == BuiltInHarness::AntigravityCli.id()
+                || id == BuiltInHarness::AntigravityDesktop.id() =>
+            {
+                antigravity::declare(source)
+            }
             _ => AgentDeclaration::default(),
         }
     }

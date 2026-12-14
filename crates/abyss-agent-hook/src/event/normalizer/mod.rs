@@ -1,6 +1,7 @@
 //! Internal normalized event model for producing public Agent events.
 
 mod anthropic;
+mod gemini;
 mod openai;
 
 use abyss_plugin_protocol::event::{

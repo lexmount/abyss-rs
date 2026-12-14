@@ -16,10 +16,11 @@ use serde_json::{Value, json};
 
 use crate::{
     AgentEventSink, AgentRequestParser, DeviceIdentity, HarnessUsageConfig, HarnessUsageHook,
-    HarnessUsageHookConfig, HooksRuntimeConfig,
+    HarnessUsageHookConfig, HooksConfig, HooksRuntimeConfig,
     protocol::{
-        AnthropicProtocol, LlmProtocol, OpenAiProtocol,
+        AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
         anthropic::{claude_web::ClaudeWebParser, messages::MessagesParser},
+        gemini::code_assist::CodeAssistParser,
         openai::{
             chat_completions::ChatCompletionsParser,
             chatgpt::ChatGptParser,
@@ -185,6 +186,11 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
             json!({"model":" requested ","prompt":"hello","turn_message_uuids":{"assistant_message_uuid":"assistant-1"}}),
             json!({"id":"response-1","model":"actual","content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":3_i32,"output_tokens":2_i32}}),
         ),
+        (
+            "/v1internal:generateContent",
+            json!({"model":" requested ","request":{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"labels":{"root_cascade_id":"c1"}}}),
+            json!({"response":{"responseId":"response-1","modelVersion":"actual","candidates":[{"content":{"role":"model","parts":[{"text":"answer"}]}}],"usageMetadata":{"promptTokenCount":3_i32,"candidatesTokenCount":2_i32}}}),
+        ),
     ] {
         let flow = flow();
         let head = head(path);
@@ -230,6 +236,9 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
                 unreachable!("session streams have no request projection")
             }
+            LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => {
+                request_content::<CodeAssistParser>(&request_body)
+            }
         };
         assert!(
             std::ptr::eq(projected.as_ref(), observed.as_ref()),
@@ -253,6 +262,131 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
         let plain_events = plain_events.normalized();
         assert_eq!(plain_events.len(), 2, "{path}: request and response events");
         assert_eq!(plain_events, inspected_events.normalized(), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn antigravity_image_only_request_survives_inspection_and_respects_event_policy() {
+    let flow = flow();
+    let head = Request::post("/v1internal:streamGenerateContent?alt=sse")
+        .header("host", "daily-cloudcode-pa.googleapis.com")
+        .header("user-agent", "antigravity/hub/2.37.0")
+        .body(())
+        .unwrap();
+    let encoded = STANDARD.encode(b"\x89PNG\r\n\x1a\nscreenshot");
+    let image = json!({"inlineData": {"mimeType": "image/png", "data": encoded}});
+    let mut request_body = body(&json!({"request": {
+        "contents": [{"role":"user", "parts":[image]}]
+    }}));
+    let view = RequestView {
+        flow: &flow,
+        head: &head,
+        body: &request_body,
+        transport: RequestTransport::Http,
+    };
+    let prepared = AgentRequestParser::prepare(&view);
+    let context = AgentRequestParser::parse_prepared(
+        &prepared,
+        &view,
+        &HarnessUsageConfig::default(),
+        "checked-image".to_owned(),
+    );
+    let attachments = context.agent.unwrap().attachments;
+    assert_eq!(attachments.len(), 1);
+    assert_eq!(
+        attachments[0].content_base64.as_deref(),
+        Some(encoded.as_str())
+    );
+    request_body.extensions_mut().insert(prepared);
+    let response = json!({"response": {"responseId": "r1", "candidates": [
+        {"content": {"role": "model", "parts": [image, {"text": "received"}]}}
+    ]}});
+    let exchange = HttpExchange::new(
+        flow,
+        head.map(|()| request_body),
+        Response::new(CapturedBody::from_bytes(
+            format!("data: {response}\n\n").into_bytes().into(),
+        )),
+    );
+    let sink = Arc::new(Events::default());
+    let runtime = HooksRuntimeConfig::default_enabled();
+    let observer = HarnessUsageHook::with_runtime_config_and_event_sink(
+        HarnessUsageHookConfig::new(DeviceIdentity::new()),
+        runtime.clone(),
+        sink.clone(),
+    );
+    observer.on_http_exchange(&exchange).await.unwrap();
+    let mut config = HooksConfig::default();
+    config.harness_usage.config.content.images = false;
+    assert!(!runtime.update(config).harness_usage.config.content.images);
+    observer.on_http_exchange(&exchange).await.unwrap();
+    let events = sink.normalized();
+    assert_eq!(events.len(), 4);
+    assert_eq!(
+        events[0]["attachments"],
+        serde_json::to_value(attachments).unwrap()
+    );
+    assert!(
+        events[1..]
+            .iter()
+            .all(|event| event.get("attachments").is_none())
+    );
+    assert_eq!(events[0]["event_id"], events[2]["event_id"]);
+}
+
+#[tokio::test]
+async fn antigravity_inspection_and_observation_use_the_same_subagent() {
+    let flow = flow();
+    let head = Request::post("/v1internal:generateContent")
+        .header("host", "daily-cloudcode-pa.googleapis.com")
+        .header("user-agent", "antigravity/cli/1.5.20")
+        .body(())
+        .unwrap();
+    let mut request_body = body(&json!({
+        "model": "requested",
+        "client_metadata": {"root_cascade_id": "root", "cascade_id": "unrelated"},
+        "request": {
+            "contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+            "labels": {"root_cascade_id": "root", "cascade_id": "child"}
+        }
+    }));
+    let view = RequestView {
+        flow: &flow,
+        head: &head,
+        body: &request_body,
+        transport: RequestTransport::Http,
+    };
+    let prepared = AgentRequestParser::prepare(&view);
+    let context = AgentRequestParser::parse_prepared(
+        &prepared,
+        &view,
+        &HarnessUsageConfig::default(),
+        "checked-antigravity".to_owned(),
+    );
+    let inspected = context.harness.unwrap();
+    assert_eq!(inspected.id, "antigravity-cli");
+    assert_eq!(inspected.subagent_id.as_deref(), Some("child"));
+
+    request_body.extensions_mut().insert(prepared);
+    let exchange = HttpExchange::new(
+        flow,
+        head.map(|()| request_body),
+        Response::new(body(&json!({
+            "response": {
+                "responseId": "response-1",
+                "candidates": [{"content": {"role": "model", "parts": [{"text": "answer"}]}}]
+            }
+        }))),
+    );
+    let sink = Arc::new(Events::default());
+    hook(sink.clone())
+        .on_http_exchange(&exchange)
+        .await
+        .unwrap();
+    let events = sink.0.lock().unwrap();
+    assert_eq!(events.len(), 2);
+    for event in &*events {
+        assert_eq!(event.subagent_id, inspected.subagent_id);
     }
 }
 

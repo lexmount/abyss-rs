@@ -143,10 +143,10 @@ mod tests {
                 for decode_failed in [false, true] {
                     for assembly_overflowed in [false, true] {
                         let response = ResponsesParser::parse_response(ResponseInput {
-                            values: &values,
                             capture_truncated,
                             decode_failed,
                             assembly_overflowed,
+                            ..ResponseInput::new(&values)
                         });
                         let expected = if decode_failed
                             || assembly_overflowed

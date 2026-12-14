@@ -1,8 +1,9 @@
 //! Request-only protocol dispatch. Concrete dialects never call back into this module.
 
 use super::{
-    AnthropicProtocol, LlmProtocol, OpenAiProtocol,
+    AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
     anthropic::{claude_code_session, claude_web::ClaudeWebParser, messages::MessagesParser},
+    gemini::code_assist::CodeAssistParser,
     model::request::RequestContent,
     openai::{
         chat_completions::ChatCompletionsParser, chatgpt::ChatGptParser, responses::ResponsesParser,
@@ -36,6 +37,9 @@ impl RequestParser {
             }
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
                 return claude_code_session::parse_input(payload, truncated);
+            }
+            LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => {
+                CodeAssistParser::parse_request(payload, truncated)
             }
         })
     }

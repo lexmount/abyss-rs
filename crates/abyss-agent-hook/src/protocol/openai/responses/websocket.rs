@@ -328,10 +328,9 @@ impl PendingTurn {
     fn assemble_exchange(self) -> Option<ParsedOpenAiExchange> {
         let mut exchange = self.exchange?;
         let response = ResponsesParser::parse_response(ResponseInput {
-            values: &self.response_documents,
-            capture_truncated: false,
             decode_failed: self.response_decode_failed,
             assembly_overflowed: self.response_overflowed,
+            ..ResponseInput::new(&self.response_documents)
         });
         exchange.response_conversation = response.conversation;
         exchange.request_conversation = self.request_conversation.unwrap_or_else(|| {
