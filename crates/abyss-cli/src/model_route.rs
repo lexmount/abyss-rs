@@ -15,7 +15,6 @@ use std::{
 
 use clap::Subcommand;
 use hyper::Method;
-use serde::Serialize;
 use serde_json::json;
 
 use crate::{broker::BrokerEndpoint, error::CliError, paths::CliPaths};
@@ -52,15 +51,6 @@ pub enum ModelRouteCommand {
     Disable { harness: String },
     /// Clear the catalog and all selections.
     Clear,
-}
-
-/// Mirrors the worker's selection contract: an absent model follows the client.
-#[derive(Serialize)]
-struct Selection {
-    provider: String,
-    credential: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    model: Option<String>,
 }
 
 pub struct Worker {
@@ -217,7 +207,10 @@ impl Worker {
             } => (
                 Method::PUT,
                 "/v1/model-route/selection",
-                Some(json!({"harness":harness, "selection":Selection{provider,credential,model}})),
+                // A null model follows the client; the worker stores it without a model.
+                Some(
+                    json!({"harness":harness, "selection":{"provider":provider,"credential":credential,"model":model}}),
+                ),
             ),
             ModelRouteCommand::Disable { harness } => (
                 Method::PUT,

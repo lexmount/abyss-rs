@@ -360,7 +360,11 @@ mod tests {
             .is_err(),
             "a blank model is rejected instead of silently following the client"
         );
-        assert_eq!(state["selections"]["claude-code"], follow);
+        assert_eq!(
+            routes.snapshot().unwrap()["selections"]["claude-code"],
+            follow,
+            "the rejected update leaves the previous route in place"
+        );
 
         // Established Responses sockets need no frame edits without a pinned model.
         select(&mut routes, "codex", &follow).unwrap();

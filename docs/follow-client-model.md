@@ -22,7 +22,7 @@ Saved routes from earlier releases always contain a model and therefore stay fix
 
 `Catalog::resolve` returns `SelectedRoute.model` as `Option<&str>`. `Routes::decision` builds the same host, path, credential and proxy actions as before and appends `SetModel` only when the route pins a model. The existing gate that only routes POST calls whose body exposes a writable model is unchanged; it identifies model calls, not whether the model will be edited. An established Responses WebSocket already received its destination on the upgrade, so frames of a follow-client route need no edit and are allowed unchanged.
 
-The CLI keeps one command for both states: `abyss model-route select <harness> <provider> <credential> [model]`. Without the positional model it sends a selection without a `model` key. The terminal UI lists `Follow client` as the first row of the model step and shows the saved state as `provider / credential / Follow client` on the route list. Manual model entry still pins the typed model.
+The CLI keeps one command for both states: `abyss model-route select <harness> <provider> <credential> [model]`. Without the positional model it sends `"model": null`, which the worker stores as a selection without a model. The terminal UI lists `Follow client` as the first row of the model step and shows the saved state as `provider / credential / Follow client` on the route list. Manual model entry still pins the typed model.
 
 No broker, plugin protocol or provider credential handling changes. The broker still verifies that the credential is writable before routing.
 
@@ -30,10 +30,10 @@ No broker, plugin protocol or provider credential handling changes. The broker s
 
 - Durable profiles written by earlier workers deserialize unchanged as fixed routes.
 - A worker from this change writes follow-client selections without a `model` key. An older worker cannot parse such a profile and does not start. Before downgrading, pin a model or disable the route, or clear the catalog.
-- The desktop application consumes `abyss-model-route` as a pinned release artifact. Its dashboard change ([AbyssApp companion design](https://github.com/lexmount/AbyssApp/blob/task/follow-client-model/docs/follow-client-model.md)) needs an endpoint release containing this change before its pin can advance. Merge and release this repository first.
+- The desktop application consumes `abyss-model-route` as a pinned release artifact. Its dashboard change ([lexmount/AbyssApp#124](https://github.com/lexmount/AbyssApp/pull/124)) needs an endpoint release containing this change before its pin can advance. Merge and release this repository first.
 
 ## Validation
 
 - Unit tests in `routing.rs` cover follow-client HTTP routing, pinning a model again, `null` and blank models, WebSocket frames and round-tripping the durable state. TUI tests cover the follow-client row and the three state labels.
 - `scripts/blackbox_model_route_cli.py` selects a follow-client route and then a fixed route through the real CLI, broker and worker. `scripts/blackbox_tui.py` selects both states in a pseudoterminal.
-- Live verification routes a real Claude Code session through `abyss run -- claude`, switches between `claude-sonnet-4-6` and `claude-opus-5-5` with `/model` and confirms the model each upstream request carried. The task report records the results.
+- Live verification routes a real Claude Code session through the task broker and worker with the same proxy and CA environment that `abyss run -- claude` sets, switches between `claude-sonnet-4-6` and `claude-opus-5-5` with `/model` and confirms the model each upstream request carried. The task report records the results.

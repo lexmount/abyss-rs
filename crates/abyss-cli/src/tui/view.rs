@@ -373,8 +373,9 @@ fn routes(frame: &mut Frame<'_>, area: Rect, app: &App) {
         match app.routes.picker {
             Picker::Harness => "No routes",
             Picker::Credential { .. } => "No configured credentials",
-            Picker::Model { .. } => "No models",
-            Picker::Provider { .. } => "No assigned providers",
+            // Both lists open with a fixed choice (Original model, Follow client),
+            // so they always have rows.
+            Picker::Provider { .. } | Picker::Model { .. } => "",
         }
     };
     list(
