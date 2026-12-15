@@ -331,10 +331,23 @@ def verify(distribution, root):
             term.wait("team")
             term.key("\r")
             term.wait("Model")
-            # Wait for model discovery to complete before selecting its first result.
+            # Wait for model discovery to complete. The first row follows the client.
             term.wait("m type model")
+            term.wait("Follow client")
             term.key("\r")
-            term.wait("Model routes")
+            term.wait("test / team / Follow client")
+            state = subprocess.check_output([binary, "model-route", "state"], env=env)
+            assert json.loads(state)["selections"] == {
+                "codex": {"provider": "test", "credential": "team"}
+            }
+            term.key("\r")
+            term.wait("Provider")
+            term.key("j\r")
+            term.wait("Credential")
+            term.key("\r")
+            term.wait("m type model")
+            term.key("j\r")
+            term.wait("test / team / a")
             state = subprocess.check_output([binary, "model-route", "state"], env=env)
             assert json.loads(state)["selections"] == {
                 "codex": {"provider": "test", "credential": "team", "model": "a"}
@@ -384,7 +397,7 @@ def verify(distribution, root):
 
     print(
         "PASS interactive terminal, offline/reconnect, four-page navigation, homepage palette, live rates, resize, hidden controls, mixed capture update, "
-        "catalog import, offline draft retention, model selection, disable, SIGTERM restoration, quit during read and contended import"
+        "catalog import, offline draft retention, follow-client and fixed model selection, disable, SIGTERM restoration, quit during read and contended import"
     )
 
 

@@ -216,11 +216,16 @@ impl Catalog {
 }
 
 /// Stable public IDs are the only selection data sent by the dashboard.
+///
+/// An absent `model` keeps the model chosen by the client on every request,
+/// while the provider destination and credential are still replaced. Saved
+/// routes from earlier releases always carry a model and stay fixed.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Selection {
     pub provider: String,
     pub credential: String,
-    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 pub struct SelectedRoute<'a> {
@@ -228,7 +233,8 @@ pub struct SelectedRoute<'a> {
     pub authentication: &'a str,
     pub auth_scheme: AuthTokenScheme,
     pub proxy: Option<&'a ProxySettings>,
-    pub model: &'a str,
+    /// `None` forwards the model requested by the client.
+    pub model: Option<&'a str>,
 }
 
 impl Catalog {
@@ -266,7 +272,12 @@ impl Catalog {
             .value
             .authentication(&selection.provider)
             .ok_or("This credential cannot authenticate model requests.")?;
-        if selection.model.trim().is_empty() {
+        // Omitting the model follows the client; an explicit blank is a typing error.
+        if selection
+            .model
+            .as_deref()
+            .is_some_and(|model| model.trim().is_empty())
+        {
             return Err("Enter a model name.");
         }
         Ok(SelectedRoute {
@@ -279,7 +290,7 @@ impl Catalog {
                 _ => AuthTokenScheme::Existing,
             },
             proxy: credential.proxy.as_ref(),
-            model: &selection.model,
+            model: selection.model.as_deref(),
         })
     }
 }

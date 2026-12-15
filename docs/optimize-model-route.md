@@ -15,10 +15,13 @@ abyss model-route import-file ./providers.json
 abyss model-route import-url https://config.example.org/catalog --sso
 abyss model-route state
 abyss model-route models example team
+abyss model-route select claude-code example team
 abyss model-route select codex example team model-a
 abyss model-route disable codex
 abyss model-route clear
 ```
+
+Omit the model to keep the model each client request names, such as a Claude Code `/model` choice. The route still replaces the destination and credential. Naming a model pins it on every request. See [Following the client's model](follow-client-model.md).
 
 Each import reads the selected source again. The optional SSO flag requires a current terminal login at the catalog URL's origin. The worker lists the catalog's configured models or makes an asynchronous request to the provider using the selected credential. Remote pagination runs within the local request lifetime and never holds the snapshot lock across a network wait. The CLI starts the worker on first use and reconnects it to subsequent CLI-owned broker processes.
 
@@ -34,7 +37,7 @@ The CLI, macOS Host and Windows Host each send HTTP/1.1 directly to the running 
 | POST /models | List models for the caller's provider and credential |
 | GET /status | Return the connected broker's process ID |
 
-All request and response bodies are JSON. The body of a catalog update is the catalog object itself, with `harness_providers` and `providers` at the top level. Each import retains selections whose assignments and credentials still resolve to the same provider endpoint. File paths and import URLs stay with the caller. A selection takes `{harness, selection}`, where selection is null to disable or contains provider, credential and model. Model discovery takes `{provider, credential, include_metadata?}` and returns an array of IDs or objects with an ID and optional creation time. Mutations return the redacted state. Errors return a non-success status and an `error` string. Clients cap imported catalogs at 2 MiB and REST messages at 4 MiB. The service returns fixed-length JSON responses and closes the HTTP/1.1 connection. The Unix system socket is `model-route.sock` beside the broker startup file. On Windows the system pipe is `\\.\pipe\abyss-model-route-v1`. Clients verify the connected service identity before sending credentials.
+All request and response bodies are JSON. The body of a catalog update is the catalog object itself, with `harness_providers` and `providers` at the top level. Each import retains selections whose assignments and credentials still resolve to the same provider endpoint. File paths and import URLs stay with the caller. A selection takes `{harness, selection}`, where selection is null to disable or contains provider, credential and an optional model. Without a model the route follows the client. Model discovery takes `{provider, credential, include_metadata?}` and returns an array of IDs or objects with an ID and optional creation time. Mutations return the redacted state. Errors return a non-success status and an `error` string. Clients cap imported catalogs at 2 MiB and REST messages at 4 MiB. The service returns fixed-length JSON responses and closes the HTTP/1.1 connection. The Unix system socket is `model-route.sock` beside the broker startup file. On Windows the system pipe is `\\.\pipe\abyss-model-route-v1`. Clients verify the connected service identity before sending credentials.
 
 The worker serializes updates, writes a private temporary file, flushes it, atomically replaces the durable profile and then publishes the new snapshot. Failed updates leave the previous selection active. The worker selects a user's snapshot using the broker-supplied source PID. For an inspected loopback explicit-proxy request the broker can resolve the client PID from both endpoints of the established OS TCP socket. Remote or unattributable connections retain the original model and destination.
 

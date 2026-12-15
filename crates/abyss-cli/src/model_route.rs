@@ -15,6 +15,7 @@ use std::{
 
 use clap::Subcommand;
 use hyper::Method;
+use serde::Serialize;
 use serde_json::json;
 
 use crate::{broker::BrokerEndpoint, error::CliError, paths::CliPaths};
@@ -37,17 +38,29 @@ pub enum ModelRouteCommand {
         provider: String,
         credential: String,
     },
-    /// Set the provider, credential and model for one harness.
+    /// Route one harness through a provider credential.
+    ///
+    /// Without a model, each request keeps the model chosen in the client.
     Select {
         harness: String,
         provider: String,
         credential: String,
-        model: String,
+        /// Replace the client's model on every request.
+        model: Option<String>,
     },
     /// Disable routing for one harness.
     Disable { harness: String },
     /// Clear the catalog and all selections.
     Clear,
+}
+
+/// Mirrors the worker's selection contract: an absent model follows the client.
+#[derive(Serialize)]
+struct Selection {
+    provider: String,
+    credential: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
 }
 
 pub struct Worker {
@@ -204,9 +217,7 @@ impl Worker {
             } => (
                 Method::PUT,
                 "/v1/model-route/selection",
-                Some(
-                    json!({"harness":harness, "selection":{"provider":provider,"credential":credential,"model":model}}),
-                ),
+                Some(json!({"harness":harness, "selection":Selection{provider,credential,model}})),
             ),
             ModelRouteCommand::Disable { harness } => (
                 Method::PUT,

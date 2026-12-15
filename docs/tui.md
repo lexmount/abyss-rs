@@ -1,6 +1,6 @@
 # Abyss terminal dashboard
 
-Run `abyss tui` in an interactive terminal on Linux or macOS. Home lists the Agent identities the local broker observed in the last minute alongside upload and download rates, transferred bytes and, on wider screens, rate histories. Routes selects a provider, credential and model for each assigned harness. Settings changes the broker's capture policy. Tab and Shift+Tab cycle through Home, Routes and Settings. Keys 1 through 3 open them directly. All three pages use English and the fixed dark palette of the [Abyss homepage](https://abyss.lexmount.com/), with its near-black violet background (#08050F) and lavender accent (#C4B5FD).
+Run `abyss tui` in an interactive terminal on Linux or macOS. Home lists the Agent identities the local broker observed in the last minute alongside upload and download rates, transferred bytes and, on wider screens, rate histories. Routes selects a provider, credential and model for each assigned harness. The first model row, Follow client, keeps the model each request names. Settings changes the broker's capture policy. Tab and Shift+Tab cycle through Home, Routes and Settings. Keys 1 through 3 open them directly. All three pages use English and the fixed dark palette of the [Abyss homepage](https://abyss.lexmount.com/), with its near-black violet background (#08050F) and lavender accent (#C4B5FD).
 
 ## Runtime boundaries
 

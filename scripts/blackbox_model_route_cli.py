@@ -111,6 +111,10 @@ def verify(distribution, root):
         bad = subprocess.run([binaries / "abyss", "model-route", "import-file", bad_file], env=env, capture_output=True)
         assert bad.returncode and b"fixture-private" not in bad.stderr
         assert cli("models", "test", "team") == [{"id": "a"}]
+        # Omitting the model keeps each client request's model; naming one pins it.
+        follow = cli("select", "codex", "test", "team")["selections"]
+        assert follow == {"codex": {"provider": "test", "credential": "team"}}
+        assert cli("state")["selections"] == follow
         selected = cli("select", "codex", "test", "team", "a")["selections"]
         assert selected == {"codex": {"provider": "test", "credential": "team", "model": "a"}}
         renamed = path.with_name("renamed.json")
@@ -141,7 +145,7 @@ def verify(distribution, root):
         assert cli("state")["selections"] == selected
         assert cli("disable", "codex")["selections"] == {}
         assert cli("clear")["catalog"]["providers"] == {}
-    print("PASS: real CLI and broker, file and HTTP import, model listing, selection, restart, disable, clear, secret redaction")
+    print("PASS: real CLI and broker, file and HTTP import, model listing, follow-client and fixed selection, restart, disable, clear, secret redaction")
 
 
 if __name__ == "__main__":

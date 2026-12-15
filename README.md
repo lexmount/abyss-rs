@@ -65,6 +65,12 @@ abyss model-route import-file ./providers.json
 abyss model-route select codex deepseek team deepseek-v4-pro
 ```
 
+Leave out the model to keep switching models in the agent itself, for example with Claude Code's `/model`:
+
+```bash
+abyss model-route select claude-code anthropic team
+```
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/codex-model-route-dark.svg" />

@@ -84,6 +84,7 @@ impl Routes {
 
     /// Each selected model call gets its provider destination and credential.
     /// Connection-bound authentication is sent on the upgrade, then frames can edit the model.
+    /// A route without a model leaves the client's model untouched on every call.
     pub fn inspect(&self, context: &AgentRequestContext) -> RequestDecision {
         self.decision(context).unwrap_or(RequestDecision::Allow)
     }
@@ -100,11 +101,13 @@ impl Routes {
         let path = context.path.split('?').next()?;
         if context.websocket {
             // An established Responses socket stays on the host selected during its upgrade.
+            // Frames only need edits when the route pins a model.
+            let model = route.model?;
             return (authority.eq_ignore_ascii_case(host)
                 && context.model_writable
                 && path.ends_with("/responses"))
             .then(|| {
-                RequestDecision::Modify(Box::new([ModifyAction::SetModel(route.model.to_owned())]))
+                RequestDecision::Modify(Box::new([ModifyAction::SetModel(model.to_owned())]))
             });
         }
         let operation = http_operation(context, authority, path)?;
@@ -130,8 +133,8 @@ impl Routes {
         if let Some(proxy) = route.proxy {
             actions.push(ModifyAction::SetUpstreamProxy(proxy.clone()));
         }
-        if context.model_writable {
-            actions.push(ModifyAction::SetModel(route.model.to_owned()));
+        if let Some(model) = route.model.filter(|_| context.model_writable) {
+            actions.push(ModifyAction::SetModel(model.to_owned()));
         }
         Some(RequestDecision::Modify(actions.into_boxed_slice()))
     }
@@ -258,6 +261,122 @@ mod tests {
         let state = routes.load(serde_json::from_value(empty).unwrap()).unwrap();
         assert_eq!(state["selections"], json!({}));
         assert_eq!(routes.inspect(&codex_call()), RequestDecision::Allow);
+    }
+
+    fn anthropic_call(model_writable: bool) -> AgentRequestContext {
+        serde_json::from_value(json!({
+            "flow_id": "flow", "request_id": "test", "ingress": "test",
+            "destination": "127.0.0.1:443", "harness": {"id":"claude-code"},
+            "path": "/v1/messages?beta=true", "authority": "placeholder.invalid",
+            "server_name": "placeholder.invalid", "method": "POST", "headers": [],
+            "websocket": false, "sequence": 1,
+            "body": {"encoding":"utf8","content":"{}"}, "parsing_status": "parsed",
+            "auth_token_writable": true, "model_writable": model_writable
+        }))
+        .unwrap()
+    }
+
+    /// Applies a selection written as JSON, as the dashboard and CLI send it.
+    fn select(
+        routes: &mut Routes,
+        harness: &str,
+        selection: &Value,
+    ) -> Result<Value, &'static str> {
+        routes.select(Select {
+            harness: harness.to_owned(),
+            selection: Option::<Selection>::deserialize(selection)
+                .map_err(|_| "Invalid selection fixture.")?,
+        })
+    }
+
+    #[test]
+    fn routes_without_a_model_keep_the_client_model_and_replace_destination() {
+        let mut routes = Routes::default();
+        routes
+            .load(
+                serde_json::from_value(json!({
+                    "harness_providers": {"claude-code": ["relay"], "codex": ["relay"]},
+                    "providers": {"relay": {"base_url": "https://relay.example/anthropic", "credentials": {
+                        "team": {"kind": "api_key", "api_key": "fixture-team"}
+                    }}}
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        let follow = json!({"provider":"relay","credential":"team"});
+        let state = select(&mut routes, "claude-code", &follow).unwrap();
+        assert_eq!(
+            state["selections"]["claude-code"], follow,
+            "no model key is stored"
+        );
+        let expected = |model: Option<&str>| {
+            let mut actions = vec![
+                ModifyAction::SetUpstreamHost("relay.example".into()),
+                ModifyAction::SetRequestPath("/anthropic/v1/messages".into()),
+                ModifyAction::SetAuthToken {
+                    value: "fixture-team".into(),
+                    scheme: AuthTokenScheme::Existing,
+                },
+            ];
+            actions.extend(model.map(|m| ModifyAction::SetModel(m.into())));
+            RequestDecision::Modify(actions.into_boxed_slice())
+        };
+        assert_eq!(
+            routes.inspect(&anthropic_call(true)),
+            expected(None),
+            "the client model is kept while the destination and credential change"
+        );
+        assert_eq!(
+            routes.inspect(&anthropic_call(false)),
+            RequestDecision::Allow,
+            "only parsed model calls are routed"
+        );
+
+        // Pinning a model again overrides the client, and an explicit null
+        // model is the same follow-client route as an omitted one.
+        select(
+            &mut routes,
+            "claude-code",
+            &json!({"provider":"relay","credential":"team","model":"claude-sonnet-4-6"}),
+        )
+        .unwrap();
+        assert_eq!(
+            routes.inspect(&anthropic_call(true)),
+            expected(Some("claude-sonnet-4-6"))
+        );
+        let state = select(
+            &mut routes,
+            "claude-code",
+            &json!({"provider":"relay","credential":"team","model":null}),
+        )
+        .unwrap();
+        assert_eq!(state["selections"]["claude-code"], follow);
+        assert!(
+            select(
+                &mut routes,
+                "claude-code",
+                &json!({"provider":"relay","credential":"team","model":" "})
+            )
+            .is_err(),
+            "a blank model is rejected instead of silently following the client"
+        );
+        assert_eq!(state["selections"]["claude-code"], follow);
+
+        // Established Responses sockets need no frame edits without a pinned model.
+        select(&mut routes, "codex", &follow).unwrap();
+        let mut frame = codex_call();
+        frame.websocket = true;
+        frame.authority = Some("relay.example".into());
+        assert_eq!(routes.inspect(&frame), RequestDecision::Allow);
+
+        let restored: Routes =
+            serde_json::from_slice(&serde_json::to_vec(&routes).unwrap()).unwrap();
+        assert_eq!(restored.snapshot().unwrap(), routes.snapshot().unwrap());
+        select(&mut routes, "claude-code", &Value::Null).unwrap();
+        assert_eq!(
+            routes.inspect(&anthropic_call(true)),
+            RequestDecision::Allow
+        );
     }
 
     #[test]
