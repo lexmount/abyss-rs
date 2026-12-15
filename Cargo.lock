@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "abyss-agent-hook"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-mitm",
  "abyss-plugin-protocol",
@@ -26,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-broker"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-agent-hook",
  "abyss-broker-config",
@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-broker-config"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-agent-hook",
  "abyss-mitm",
@@ -80,7 +80,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-cli"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-agent-hook",
  "abyss-broker-config",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-connector-plugin"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-sdk",
  "axum",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-data-client"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "jiff",
  "rcgen",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-delivery-plugin"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-sdk",
  "axum",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-mitm"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-plugin-protocol",
  "arc-swap",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-model-route"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-sdk",
  "bytes",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-plugin-protocol"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "jiff",
  "serde",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-query-cli"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-data-client",
  "abyss-terminal-auth",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-sdk"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "abyss-plugin-protocol",
  "futures-core",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-storage"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "diesel",
  "libsqlite3-sys",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-terminal-auth"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "base64",
  "jiff",
