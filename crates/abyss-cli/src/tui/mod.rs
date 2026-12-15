@@ -361,7 +361,7 @@ impl App {
                     Input::Catalog(path) => Some(ModelRouteCommand::ImportFile {
                         file: path.as_str().into(),
                     }),
-                    Input::Model(model) => self.routes.picker.selection(model.clone()),
+                    Input::Model(model) => self.routes.picker.selection(Some(model.clone())),
                 };
                 if let Some(command) = command {
                     self.submit(Action::Routes(command), actions);

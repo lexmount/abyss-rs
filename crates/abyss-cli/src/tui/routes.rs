@@ -32,8 +32,12 @@ struct Credential {
 struct Selection {
     provider: String,
     credential: String,
-    model: String,
+    /// Absent when requests keep the model chosen in the client.
+    model: Option<String>,
 }
+
+/// The first model row routes the credential without pinning a model.
+const FOLLOW_CLIENT: &str = "Follow client";
 
 #[derive(Deserialize)]
 pub(super) struct Model {
@@ -88,7 +92,9 @@ impl Picker {
                         |s| {
                             format!(
                                 "{harness}    {} / {} / {}",
-                                s.provider, s.credential, s.model
+                                s.provider,
+                                s.credential,
+                                s.model.as_deref().unwrap_or(FOLLOW_CLIENT)
                             )
                         },
                     )
@@ -106,7 +112,9 @@ impl Picker {
                 )
                 .collect(),
             Self::Credential { provider, .. } => routes.credentials(provider).cloned().collect(),
-            Self::Model { models, .. } => models.iter().map(|m| m.id.clone()).collect(),
+            Self::Model { models, .. } => std::iter::once(FOLLOW_CLIENT.into())
+                .chain(models.iter().map(|m| m.id.clone()))
+                .collect(),
         }
     }
 
@@ -149,14 +157,18 @@ impl Picker {
                 return Some(cmd);
             }
             Self::Model { models, .. } => {
-                let model = models.get(row)?.id.clone();
+                let model = match row.checked_sub(1) {
+                    None => None,
+                    Some(index) => Some(models.get(index)?.id.clone()),
+                };
                 return self.selection(model);
             }
         }
         None
     }
 
-    pub(super) fn selection(&self, model: String) -> Option<ModelRouteCommand> {
+    /// `None` routes the credential while keeping the client's model.
+    pub(super) fn selection(&self, model: Option<String>) -> Option<ModelRouteCommand> {
         if let Self::Model {
             harness,
             provider,
@@ -242,6 +254,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn harness_labels_distinguish_disabled_fixed_and_follow_client_routes() {
+        let routes: Routes = serde_json::from_value(serde_json::json!({
+            "catalog":{"harness_providers":{"claude-code":["relay"],"codex":["relay"],"gemini":["relay"]},
+                "providers":{"relay":{"credentials":{"team":{"configured":true}}}}},
+            "selections":{
+                "claude-code":{"provider":"relay","credential":"team"},
+                "codex":{"provider":"relay","credential":"team","model":"gpt-5.5"}
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            &*Picker::Harness.labels(&routes),
+            &[
+                "claude-code    relay / team / Follow client",
+                "codex    relay / team / gpt-5.5",
+                "gemini    Original model",
+            ]
+        );
+    }
+
+    #[test]
     fn selection_follows_assignments_and_skips_unusable_credentials() {
         let routes = serde_json::from_value(serde_json::json!({
             "catalog":{"harness_providers":{"codex":["local"]},
@@ -261,9 +294,30 @@ mod tests {
             Some(ModelRouteCommand::Models { .. })
         ));
         assert!(
-            matches!(picker.selection("private-model".into()),Some(ModelRouteCommand::Select { harness,provider,credential,model }) if (harness.as_str(),provider.as_str(),credential.as_str(),model.as_str())==("codex","local","team","private-model"))
+            matches!(picker.selection(Some("private-model".into())),Some(ModelRouteCommand::Select { harness,provider,credential,model }) if (harness.as_str(),provider.as_str(),credential.as_str(),model.as_deref())==("codex","local","team",Some("private-model")))
         );
+        let mut menu = RouteMenu {
+            catalog: routes,
+            picker,
+            rows: Box::default(),
+        };
+        menu.models(Box::new([Model {
+            id: "listed-model".into(),
+        }]));
+        assert_eq!(&*menu.rows, &[FOLLOW_CLIENT, "listed-model"]);
+        assert!(
+            matches!(
+                menu.picker.choose(&menu.catalog, 0),
+                Some(ModelRouteCommand::Select { model: None, .. })
+            ),
+            "the first row follows the client"
+        );
+        assert!(
+            matches!(menu.picker.choose(&menu.catalog, 1), Some(ModelRouteCommand::Select { model: Some(model), .. }) if model == "listed-model")
+        );
+        assert!(menu.picker.choose(&menu.catalog, 2).is_none());
+        let mut picker = std::mem::take(&mut menu.picker);
         picker.back();
-        assert_eq!(&*picker.labels(&routes), &["team"]);
+        assert_eq!(&*picker.labels(&menu.catalog), &["team"]);
     }
 }

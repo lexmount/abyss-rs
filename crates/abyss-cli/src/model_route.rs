@@ -37,12 +37,15 @@ pub enum ModelRouteCommand {
         provider: String,
         credential: String,
     },
-    /// Set the provider, credential and model for one harness.
+    /// Route one harness through a provider credential.
+    ///
+    /// Without a model, each request keeps the model chosen in the client.
     Select {
         harness: String,
         provider: String,
         credential: String,
-        model: String,
+        /// Replace the client's model on every request.
+        model: Option<String>,
     },
     /// Disable routing for one harness.
     Disable { harness: String },
@@ -204,6 +207,7 @@ impl Worker {
             } => (
                 Method::PUT,
                 "/v1/model-route/selection",
+                // A null model follows the client; the worker stores it without a model.
                 Some(
                     json!({"harness":harness, "selection":{"provider":provider,"credential":credential,"model":model}}),
                 ),
