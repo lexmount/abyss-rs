@@ -69,6 +69,64 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/network/session:
+    put:
+      operationId: installNetworkSession
+      description: >-
+        Replace the in-memory loopback SOCKS5 route for new explicit, macOS
+        and TUN flows. Matching connections use username abyss and the supplied
+        password. Refresh within 150 seconds. Unmatched hosts retain the
+        configured upstream. The session is excluded from GET and persistence.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, port, password, networks, domains]
+              properties:
+                id: {type: string, format: uuid}
+                port: {type: integer, minimum: 1, maximum: 65535}
+                password: {type: string, writeOnly: true, pattern: "^[0-9a-fA-F]{64}$"}
+                networks:
+                  type: array
+                  description: Canonical non-default IPv4 prefixes.
+                  items: {type: string}
+                domains:
+                  type: array
+                  description: Host names and their subdomains on label boundaries.
+                  items: {type: string}
+      responses:
+        "200":
+          description: Session installed.
+          content:
+            application/json:
+              schema: {type: boolean}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: removeNetworkSession
+      description: Remove the local route if it still belongs to this session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Session no longer active.
+          content:
+            application/json:
+              schema: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /v1/mitm/config:
     get:
       operationId: getMitmConfig

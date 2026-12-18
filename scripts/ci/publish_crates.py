@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = (
     "abyss-plugin-protocol",
     "abyss-storage",
+    "abyss-wireguard",
     "abyss-mitm",
     "abyss-agent-hook",
     "abyss-broker-config",

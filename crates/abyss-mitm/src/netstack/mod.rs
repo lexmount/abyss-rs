@@ -3,10 +3,9 @@
 //! This layer owns transport plumbing only. TUN admission, `WireGuard` keys,
 //! destination selection, and MITM policy belong to their respective callers.
 
-mod device;
 mod stream;
 
-pub use device::PacketDevice;
+pub use abyss_wireguard::PacketDevice;
 pub use stream::OwnedStream;
 
 #[cfg(test)]

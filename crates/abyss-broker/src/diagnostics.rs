@@ -285,7 +285,8 @@ impl FlowRecord {
                 }
             }
             TransparentFlowOutcome::Passthrough(outcome) => {
-                let (protocol, server_name) = passthrough_protocol_snapshot(&outcome.protocol);
+                let (protocol, server_name, miss_reason) =
+                    passthrough_protocol_snapshot(&outcome.protocol);
                 let host = server_name
                     .clone()
                     .or_else(|| platform_destination_host.clone())
@@ -294,7 +295,7 @@ impl FlowRecord {
                     observed_at_unix_ms,
                     ingress: IngressSnapshot::from_ingress(ingress),
                     decision: FlowDecision::Passthrough,
-                    miss_reason: Some("tls_decryption_policy_passthrough".to_owned()),
+                    miss_reason,
                     peer_addr: outcome.peer_addr.map(|addr| addr.to_string()),
                     local_addr: outcome.local_addr.map(|addr| addr.to_string()),
                     original_destination: destination_label(original_destination),
@@ -823,12 +824,15 @@ fn transparent_protocol_snapshot(protocol: &TransparentProtocol) -> (String, Opt
 
 fn passthrough_protocol_snapshot(
     protocol: &TransparentPassthroughProtocol,
-) -> (String, Option<String>) {
+) -> (String, Option<String>, Option<String>) {
     match protocol {
-        TransparentPassthroughProtocol::Tls { server_name } => {
-            ("tls_passthrough".to_owned(), server_name.clone())
-        }
-        _ => ("unknown_passthrough".to_owned(), None),
+        TransparentPassthroughProtocol::DnsTcp => ("dns_tcp".to_owned(), None, None),
+        TransparentPassthroughProtocol::Tls { server_name } => (
+            "tls_passthrough".to_owned(),
+            server_name.clone(),
+            Some("tls_decryption_policy_passthrough".to_owned()),
+        ),
+        _ => ("unknown_passthrough".to_owned(), None, None),
     }
 }
 

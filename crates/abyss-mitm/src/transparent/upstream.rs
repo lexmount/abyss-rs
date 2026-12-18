@@ -72,6 +72,9 @@ impl RequestConnector {
                     |addr| proxy.clone().excluding_endpoint(addr),
                 ),
             },
+            (NextHop::Proxy(original), Some(_)) if original.is_pinned() => {
+                return Err(invalid("cannot replace a pinned next hop"));
+            }
             (NextHop::Proxy(original), Some((proxy, hop))) => UpstreamConnection::Proxied {
                 request_hop: Some(hop.clone()),
                 target,

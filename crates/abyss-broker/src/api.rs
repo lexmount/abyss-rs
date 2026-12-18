@@ -245,6 +245,10 @@ fn router(state: AppState) -> Router {
             "/v1/network/config",
             get(network_config).put(update_network_config),
         )
+        .route(
+            "/v1/network/session",
+            axum::routing::put(install_session).delete(remove_session),
+        )
         .route("/v1/mitm/config", get(mitm_config).put(update_mitm_config))
         .route(
             "/v1/hooks/config",
@@ -297,6 +301,27 @@ async fn network_config(
     State(state): State<AppState>,
 ) -> Json<crate::network_config::NetworkConfig> {
     Json(state.runtime_config.network_config())
+}
+
+async fn install_session(
+    State(state): State<AppState>,
+    Json(config): Json<crate::network_config::SessionConfig>,
+) -> Result<Json<bool>, BrokerError> {
+    state.runtime_config.network_runtime().install(config)?;
+    Ok(Json(true))
+}
+
+#[derive(serde::Deserialize)]
+struct ReleaseSession {
+    id: uuid::Uuid,
+}
+
+async fn remove_session(
+    State(state): State<AppState>,
+    Json(session): Json<ReleaseSession>,
+) -> Json<bool> {
+    state.runtime_config.network_runtime().remove(session.id);
+    Json(true)
 }
 
 async fn update_network_config(

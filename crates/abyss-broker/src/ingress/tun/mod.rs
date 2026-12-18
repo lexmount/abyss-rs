@@ -142,12 +142,10 @@ impl TunIngressFactory {
         );
         let flow = PlatformFlow::new(accepted.stream, metadata)
             .with_ingress(FlowIngress::transparent(platform::FLOW_SOURCE));
-        match network.snapshot().proxy() {
-            Some(proxy) => flow.with_upstream_proxy(
-                proxy.clone(),
-                TargetAuthority::parse(&key.destination.to_string())
-                    .expect("socket address is an authority"),
-            ),
+        let target = TargetAuthority::parse(&key.destination.to_string())
+            .expect("socket address is an authority");
+        match network.selection().proxy_for(&target) {
+            Some(proxy) => flow.with_upstream_proxy(proxy, target),
             None => flow,
         }
     }

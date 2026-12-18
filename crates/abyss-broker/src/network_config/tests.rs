@@ -97,3 +97,56 @@ fn independent_managers_have_independent_identity_ownership() {
         "an independent manager must not replace the first manager's identity"
     );
 }
+
+fn session(id: uuid::Uuid, network: &str, domain: &str) -> super::SessionConfig {
+    serde_json::from_value(json!({
+        "id":id,
+        "networks":[network],
+        "domains":[domain],
+        "port":1080,
+        "password":"a".repeat(64)
+    }))
+    .unwrap()
+}
+
+#[test]
+fn local_session_is_scoped_volatile_and_owned() {
+    let runtime = NetworkRuntime::new(None, None).unwrap();
+    let id = uuid::Uuid::new_v4();
+    let selected = |name: &str| {
+        runtime
+            .selection()
+            .proxy_for(&abyss_mitm::TargetAuthority::from_host_port(name, 443).unwrap())
+            .is_some()
+    };
+    runtime
+        .install(session(id, "10.7.1.0/24", "Corp.Example."))
+        .unwrap();
+    for host in ["corp.example", "host.corp.example", "10.7.1.200"] {
+        assert!(selected(host));
+    }
+    for host in ["evilcorp.example", "corp.example.invalid", "10.7.2.1"] {
+        assert!(!selected(host));
+    }
+    assert!(runtime.config().upstream.is_none());
+    assert!(runtime.persisted_config().is_none());
+    assert!(
+        runtime
+            .install(session(id, "0.0.0.0/0", "corp.example"))
+            .is_err()
+    );
+    assert!(
+        runtime
+            .install(session(id, "10.7.1.0/24", "*.example"))
+            .is_err()
+    );
+    let new_id = uuid::Uuid::new_v4();
+    runtime
+        .install(session(new_id, "10.7.2.0/24", "staff.example"))
+        .unwrap();
+    runtime.remove(id);
+    assert!(selected("10.7.2.1"));
+    assert!(!selected("corp.example"));
+    runtime.remove(new_id);
+    assert!(!selected("staff.example"));
+}
