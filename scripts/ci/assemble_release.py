@@ -8,7 +8,7 @@ import hashlib
 import shutil
 from pathlib import Path
 
-from package_cli import TARGETS, WINDOWS_TARGET
+from package_cli import TARGETS, WINDOWS_TARGET, runtime_binaries
 from verify_release import read_artifact
 
 
@@ -36,16 +36,11 @@ def assemble(artifacts: Path, output: Path, revision: str) -> None:
         if identity[0] != WINDOWS_TARGET:
             runtime = {
                 name: metadata["files"][name]
-                for name in (
-                    "abyss-broker",
-                    "abyss-delivery-plugin",
-                    "abyss-connector-plugin",
-                    "abyss-model-route",
-                )
+                for name in runtime_binaries(identity[0])
             }
             if identity[0] in runtimes and runtimes[identity[0]] != runtime:
                 raise ValueError(
-                    "CLI variants must share identical broker and delivery binaries"
+                    "CLI variants must share identical runtime binaries"
                 )
             runtimes[identity[0]] = runtime
         checksum_suffix = "" if identity[1] == "default" else f".{identity[1]}"

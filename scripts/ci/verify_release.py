@@ -13,7 +13,13 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from package_cli import ABI_HEADER, BINARIES, METADATA_FILE, TARGETS, WINDOWS_TARGET
+from package_cli import (
+    ABI_HEADER,
+    METADATA_FILE,
+    TARGETS,
+    WINDOWS_TARGET,
+    runtime_binaries,
+)
 
 
 def check_promotion(tag: str, published_tags: list[str]) -> None:
@@ -54,21 +60,17 @@ def read_artifact(archive: Path) -> tuple[dict, dict[str, bytes]]:
     version = metadata["version"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("endpoint version must be a stable version")
-    features = {
-        "abyss-broker": [],
-        "abyss-delivery-plugin": [],
-        "abyss-connector-plugin": [],
-        "abyss-model-route": [],
-    }
+    runtime = runtime_binaries(target)
+    features = {name: [] for name in runtime}
     if target == WINDOWS_TARGET:
         if variant != "runtime":
             raise ValueError("Windows requires a runtime artifact")
-        expected = {name + ".exe" for name in BINARIES[1:]} | {ABI_HEADER}
+        expected = {name + ".exe" for name in runtime} | {ABI_HEADER}
         archive_name = f"abyss-runtime-v{version}-{target}.zip"
     else:
         if variant not in ("default", "no-local"):
             raise ValueError("Unix requires a CLI artifact")
-        expected = set(BINARIES) | {"abyss-broker@.service"}
+        expected = {"abyss", *runtime, "abyss-broker@.service"}
         features["abyss-cli"] = ["local"] if variant == "default" else []
         suffix = "-no-local" if variant == "no-local" else ""
         archive_name = f"abyss-cli-v{version}-{target}{suffix}.tar.gz"
@@ -93,7 +95,8 @@ def read_artifact(archive: Path) -> tuple[dict, dict[str, bytes]]:
 def smoke(archive: Path) -> None:
     metadata, files = read_artifact(archive)
     windows = metadata["target"] == WINDOWS_TARGET
-    names = tuple(name + ".exe" for name in BINARIES[1:]) if windows else BINARIES
+    runtime = runtime_binaries(metadata["target"])
+    names = tuple(name + ".exe" for name in runtime) if windows else ("abyss", *runtime)
     with tempfile.TemporaryDirectory(prefix="abyss-artifact-smoke-") as directory:
         root = Path(directory)
         for name in names:

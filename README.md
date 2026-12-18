@@ -112,6 +112,13 @@ and diagnostics for CLI and application integrations.
 See the [broker setup guide](https://abyss.lexmount.com/docs/development/basics/start-abyss-broker)
 to install, configure, and start it independently.
 
+## NetBird
+
+The [NetBird client](crates/abyss-netbird) can serve as the Broker's single
+authenticated SOCKS5 upstream. It handles Management, Signal, ICE, name
+resolution and access checks. The [WireGuard driver](crates/abyss-wireguard)
+runs over the selected direct UDP channel.
+
 ## Plugin
 
 Broker plugins are separate processes that subscribe to normalized `AgentEvent`

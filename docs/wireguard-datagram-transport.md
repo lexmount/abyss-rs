@@ -39,7 +39,7 @@ signaling and access policy remain with the adapter.
 - Run `cargo test --locked -p abyss-wireguard -p abyss-mitm -p abyss-broker`.
   The [fixed UDP exercise](../scripts/blackbox_abyss_broker_wireguard.py)
   covers IPv4, IPv6, TLS, transfer, restart and macOS framed ingress.
-- The desktop adapter exercise tests the same authenticated SOCKS5 upstream
+- The [NetBird exercise](../scripts/blackbox_netbird.py) tests the same authenticated SOCKS5 upstream
   with explicit CONNECT and macOS frames. It checks independent HTTP
   receipts, rejection without fallback, and restoration of both a previous
   HTTP proxy and direct mode.
@@ -47,7 +47,7 @@ signaling and access policy remain with the adapter.
 ## Integration order
 
 Publish `abyss-wireguard` before `abyss-mitm` in the next endpoint release.
-The desktop consumer needs the shared crate and a Broker that preserves
-the configured upstream. See [desktop PR #139](https://github.com/lexmount/AbyssApp/pull/139)
-and its [adapter design](https://github.com/lexmount/AbyssApp/blob/task/netbird-sso-wireguard/docs/netbird-p2p-socks.md)
-(access required). The runtime has no dependency on the desktop application.
+The [NetBird client](../crates/abyss-netbird) is an independent executable
+built against the workspace driver. Both macOS release variants carry the
+same client binary. The Broker needs no NetBird dependency. The caller
+starts the client and installs the verified listener as the single upstream.
