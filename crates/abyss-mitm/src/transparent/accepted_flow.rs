@@ -105,9 +105,7 @@ impl UpstreamConnection {
         } = self
         {
             let target = match server_name {
-                // A scoped route may have selected the numeric destination specifically.
-                // Keep HTTP Host and TLS SNI separate from that dial target.
-                Some(name) if !proxy.is_pinned() && target.host().as_ip_addr().is_some() => {
+                Some(name) if target.host().as_ip_addr().is_some() => {
                     crate::TargetAuthority::from_host_port(name, target.port()).map_err(|_| {
                         TransparentFlowError::Io {
                             operation: super::FlowOperation::ProxyConnectHandshake,

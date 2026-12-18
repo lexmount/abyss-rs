@@ -43,7 +43,6 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
- "ipnet",
  "libc",
  "netstat2",
  "nix 0.30.1",

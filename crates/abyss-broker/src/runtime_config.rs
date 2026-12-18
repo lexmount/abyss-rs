@@ -154,10 +154,6 @@ impl RuntimeConfigService {
         }
     }
 
-    pub(crate) const fn network_runtime(&self) -> &NetworkRuntime {
-        &self.network
-    }
-
     /// Returns the effective outbound route for new connections.
     pub fn network_config(&self) -> NetworkConfig {
         self.network.config()

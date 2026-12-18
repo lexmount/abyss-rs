@@ -47,7 +47,6 @@ impl NetworkSnapshot {
 /// Only the runtime configuration transaction writes the active snapshot.
 #[derive(Clone)]
 pub struct NetworkRuntime {
-    session: Arc<RwLock<Option<Arc<Session>>>>,
     current: Arc<RwLock<Arc<NetworkSnapshot>>>,
     routes: Arc<UpstreamProxyFactory>,
     persisted: Option<NetworkConfig>,
@@ -65,7 +64,6 @@ impl NetworkRuntime {
         let routes = Arc::new(UpstreamProxyFactory::default());
         let snapshot = NetworkSnapshot::new(config, &routes)?;
         Ok(Self {
-            session: Arc::default(),
             current: Arc::new(RwLock::new(snapshot)),
             routes,
             persisted,
@@ -92,141 +90,5 @@ impl NetworkRuntime {
     /// Infallible publication after the durable configuration commit.
     pub fn publish(&self, snapshot: Arc<NetworkSnapshot>) {
         *self.current.write() = snapshot;
-    }
-}
-
-/// Temporary, authenticated local SOCKS service. Never included in `NetworkConfig`.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SessionConfig {
-    id: uuid::Uuid,
-    port: u16,
-    password: String,
-    networks: Box<[ipnet::Ipv4Net]>,
-    domains: Box<[String]>,
-}
-
-struct Session {
-    id: uuid::Uuid,
-    expires: std::time::Instant,
-    proxy: UpstreamProxy,
-    networks: Box<[ipnet::Ipv4Net]>,
-    domains: Box<[String]>,
-}
-
-pub struct Selection {
-    default: Arc<NetworkSnapshot>,
-    session: Option<Arc<Session>>,
-}
-
-impl Selection {
-    pub(crate) fn proxy_for(&self, target: &abyss_mitm::TargetAuthority) -> Option<UpstreamProxy> {
-        self.scoped_proxy(target)
-            .or_else(|| self.default.proxy().cloned())
-    }
-
-    pub(crate) fn scoped_proxy(
-        &self,
-        target: &abyss_mitm::TargetAuthority,
-    ) -> Option<UpstreamProxy> {
-        if let Some(session) = &self.session {
-            let host = target.host();
-            let matches = match host.as_ip_addr() {
-                Some(std::net::IpAddr::V4(ip)) => {
-                    session.networks.iter().any(|net| net.contains(&ip))
-                }
-                Some(_) => false,
-                None => host.as_dns_name().is_some_and(|name| {
-                    let name = name.trim_end_matches('.').to_ascii_lowercase();
-                    session.domains.iter().any(|domain| {
-                        name == *domain
-                            || name
-                                .strip_suffix(domain)
-                                .is_some_and(|prefix| prefix.ends_with('.'))
-                    })
-                }),
-            };
-            if matches {
-                return Some(session.proxy.clone());
-            }
-        }
-        None
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn has_routes(&self) -> bool {
-        self.default.proxy().is_some() || self.session.is_some()
-    }
-}
-
-impl NetworkRuntime {
-    pub(crate) fn selection(&self) -> Selection {
-        Selection {
-            default: self.snapshot(),
-            session: self
-                .session
-                .read()
-                .as_ref()
-                .filter(|s| s.expires > std::time::Instant::now())
-                .cloned(),
-        }
-    }
-
-    pub(crate) fn install(&self, mut config: SessionConfig) -> Result<(), BrokerError> {
-        let invalid = || BrokerError::invalid_config("invalid local SOCKS session");
-        if config.port == 0
-            || config.id.is_nil()
-            || config.password.len() != 64
-            || !config.password.bytes().all(|byte| byte.is_ascii_hexdigit())
-            || (config.networks.is_empty() && config.domains.is_empty())
-            || config.networks.iter().any(|net| {
-                net.prefix_len() == 0
-                    || net.addr() != net.network()
-                    || net.addr().is_loopback()
-                    || net.addr().is_multicast()
-                    || net.addr().is_unspecified()
-            })
-        {
-            return Err(invalid());
-        }
-        for name in &mut config.domains {
-            *name = name.trim_end_matches('.').to_ascii_lowercase();
-            if name.len() > 253
-                || !name.contains('.')
-                || name.split('.').any(|label| {
-                    label.is_empty()
-                        || label.len() > 63
-                        || label.starts_with('-')
-                        || label.ends_with('-')
-                        || !label
-                            .bytes()
-                            .all(|ch| ch.is_ascii_alphanumeric() || ch == b'-')
-                })
-            {
-                return Err(invalid());
-            }
-        }
-        let proxy = UpstreamProxy::from_endpoint(
-            format!("socks5://127.0.0.1:{}", config.port),
-            Some(("abyss".into(), config.password)),
-        )
-        .map_err(|_| invalid())?;
-        *self.session.write() = Some(Arc::new(Session {
-            id: config.id,
-            expires: std::time::Instant::now()
-                .checked_add(std::time::Duration::from_secs(150))
-                .ok_or_else(invalid)?,
-            proxy: proxy.pinned(std::time::Duration::from_secs(30)),
-            networks: config.networks,
-            domains: config.domains,
-        }));
-        Ok(())
-    }
-
-    pub(crate) fn remove(&self, id: uuid::Uuid) {
-        let mut current = self.session.write();
-        if current.as_ref().is_some_and(|session| session.id == id) {
-            *current = None;
-        }
     }
 }

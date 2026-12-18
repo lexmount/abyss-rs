@@ -27,7 +27,6 @@ pub struct UpstreamProxy {
     handshake: ProxyHandshake,
     connect_timeout: Duration,
     handshake_timeout: Duration,
-    pinned: bool,
     socket_initializer: Option<Arc<dyn ProxySocketInitializer>>,
     excluded_endpoints: Vec<SocketAddr>,
 }
@@ -90,7 +89,6 @@ impl UpstreamProxyFactory {
             handshake,
             connect_timeout: config.connect_timeout(),
             handshake_timeout: config.handshake_timeout(),
-            pinned: false,
             socket_initializer: None,
             excluded_endpoints: Vec::new(),
         })
@@ -137,19 +135,6 @@ impl UpstreamProxy {
         UpstreamProxyFactory::default().prepare_with_credentials(&config, credentials.as_ref())
     }
 
-    /// Require this next hop even when an inspected request proposes another proxy.
-    /// The handshake budget includes on-demand tunnel negotiation by the local adapter.
-    #[must_use]
-    pub const fn pinned(mut self, handshake_timeout: Duration) -> Self {
-        self.pinned = true;
-        self.handshake_timeout = handshake_timeout;
-        self
-    }
-
-    pub(crate) const fn is_pinned(&self) -> bool {
-        self.pinned
-    }
-
     pub(crate) fn with_flow_constraints(mut self, original: &Self) -> Self {
         self.socket_initializer
             .clone_from(&original.socket_initializer);
@@ -170,6 +155,12 @@ impl UpstreamProxy {
     pub fn excluding_endpoint(mut self, endpoint: SocketAddr) -> Self {
         self.excluded_endpoints.push(endpoint);
         self
+    }
+
+    /// A local authenticated adapter may carry a framed DNS query.
+    pub(crate) const fn is_authenticated_loopback_socks(&self) -> bool {
+        matches!(&self.handshake, ProxyHandshake::Socks5(socks) if socks.has_authentication())
+            && matches!(self.endpoint.host().as_ip_addr(), Some(ip) if ip.is_loopback())
     }
 
     /// Returns the configured proxy authority without credentials or URL details.

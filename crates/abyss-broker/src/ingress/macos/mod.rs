@@ -345,7 +345,7 @@ impl Ingress for FramedUnixIngress {
     async fn accept(&mut self) -> Result<Self::Accepted, IngressError> {
         let stream = self.accept_stream().await?;
         Ok(FramedUnixConnection {
-            selection: self.network.selection(),
+            proxy: self.network.snapshot().proxy().cloned(),
             stream,
             socket_path: self.socket_path.clone(),
             process_context_resolver: self.process_context_resolver.clone(),
@@ -359,7 +359,7 @@ impl Ingress for FramedUnixIngress {
 
 /// Accepted framed Unix connection awaiting its initial `FlowOpen`.
 pub struct FramedUnixConnection {
-    selection: crate::network_config::Selection,
+    proxy: Option<abyss_mitm::outbound::UpstreamProxy>,
     stream: UnixStream,
     socket_path: PathBuf,
     process_context_resolver: SharedProcessContextResolver,
@@ -368,36 +368,20 @@ pub struct FramedUnixConnection {
 impl IngressConnection for FramedUnixConnection {
     async fn into_flow(self) -> Result<PlatformFlow, IngressError> {
         let Self {
-            selection,
+            proxy,
             mut stream,
             socket_path,
             process_context_resolver,
         } = self;
         let (flow_id, payload) = FramedUnixIngress::read_open_frame(&mut stream).await?;
-        let route = if selection.has_routes() {
-            let mut target = configured_target(&payload)?;
-            // An application can supply a hostname and an already resolved private IP.
-            // Preserve a scoped name for remote DNS, otherwise honor a scoped IP.
-            if selection.scoped_proxy(&target).is_none()
-                && let Some(ip) = payload.destination_ip
-            {
-                let resolved =
-                    abyss_mitm::TargetAuthority::from_host_port(&ip.to_string(), target.port())
-                        .map_err(|_| {
-                            IngressError::invalid_framed_flow("invalid destination address")
-                        })?;
-                if selection.scoped_proxy(&resolved).is_some() {
-                    target = resolved;
-                }
-            }
-            selection.proxy_for(&target).map(|proxy| (proxy, target))
-        } else {
-            None
-        };
+        let target = proxy
+            .as_ref()
+            .map(|_| configured_target(&payload))
+            .transpose()?;
         let metadata = FramedUnixIngress::metadata_from_open(
             payload,
             process_context_resolver,
-            if route.is_some() {
+            if proxy.is_some() {
                 DnsResolution::UpstreamProxy
             } else {
                 DnsResolution::Local
@@ -418,7 +402,7 @@ impl IngressConnection for FramedUnixConnection {
                 abyss_mitm::TransparentFlowSource::MacosNetworkExtension,
             ),
         );
-        Ok(match route {
+        Ok(match proxy.zip(target) {
             Some((proxy, target)) => flow.with_upstream_proxy(proxy, target),
             None => flow,
         })

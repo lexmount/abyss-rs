@@ -21,7 +21,7 @@ use super::{
     Ingress, IngressConnection, IngressError, IngressFactory, IngressRuntimeStatus, PlatformFlow,
     PlatformFlowMetadata, StartedIngress,
 };
-use abyss_mitm::outbound::ListenerEndpoint;
+use abyss_mitm::outbound::{ListenerEndpoint, UpstreamProxy};
 
 use crate::network_config::NetworkRuntime;
 
@@ -114,7 +114,7 @@ impl Ingress for ExplicitIngress {
             client,
             peer_addr,
             listen_addr: self.listen_addr,
-            selection: self.network.selection(),
+            upstream: self.network.snapshot().proxy().cloned(),
         })
     }
 }
@@ -124,7 +124,7 @@ pub struct ExplicitConnection {
     client: TcpStream,
     peer_addr: SocketAddr,
     listen_addr: SocketAddr,
-    selection: crate::network_config::Selection,
+    upstream: Option<UpstreamProxy>,
 }
 
 impl IngressConnection for ExplicitConnection {
@@ -157,12 +157,14 @@ impl IngressConnection for ExplicitConnection {
             });
         let destination_host = Some(target.host().to_string());
         let route_target = target.clone();
-        let upstream = self.selection.proxy_for(&target);
         let ingress = FlowIngress::ExplicitProxy {
             protocol,
             target,
             upstream_proxy: None,
-            proxy_endpoint: upstream.as_ref().map(|proxy| proxy.endpoint().authority()),
+            proxy_endpoint: self
+                .upstream
+                .as_ref()
+                .map(|proxy| proxy.endpoint().authority()),
         };
         let metadata = PlatformFlowMetadata::from_destination_parts(
             Some(self.peer_addr),
@@ -172,7 +174,7 @@ impl IngressConnection for ExplicitConnection {
             None,
         );
         let mut flow = PlatformFlow::new(self.client, metadata).with_ingress(ingress);
-        if let Some(proxy) = upstream {
+        if let Some(proxy) = self.upstream {
             flow =
                 flow.with_upstream_proxy(proxy.excluding_endpoint(self.listen_addr), route_target);
         }

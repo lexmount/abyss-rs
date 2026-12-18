@@ -1,4 +1,4 @@
-//! One bounded DNS address lookup on an explicitly scoped numeric proxy route.
+//! One bounded DNS address lookup through an authenticated local SOCKS5 upstream.
 //! Validate before dialing and close after one reply. No opaque binary forwarding.
 
 use super::{
@@ -14,7 +14,7 @@ use tokio::{
 pub(super) const fn eligible(flow: &AcceptedTcpFlow, prefix: &[u8]) -> bool {
     matches!(prefix.first(), Some(0 | 1))
         && matches!(&flow.upstream, UpstreamConnection::Proxied{proxy, target,..}
-            if proxy.is_pinned() && target.host().as_ip_addr().is_some() && matches!(target.port(),53 | 5353))
+            if proxy.is_authenticated_loopback_socks() && target.host().as_ip_addr().is_some() && matches!(target.port(),53 | 5353))
 }
 
 // Standard QUERY, optional RD, one uncompressed question, no other sections.
@@ -123,6 +123,21 @@ pub(super) async fn exchange(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_authenticated_loopback_socks_can_carry_dns() {
+        let credentials = || Some(("client".into(), "password".into()));
+        for (endpoint, auth, allowed) in [
+            ("socks5://127.0.0.1:1080", credentials(), true),
+            ("socks5://127.0.0.1:1080", None, false),
+            ("socks5://192.0.2.2:1080", credentials(), false),
+            ("http://127.0.0.1:1080", credentials(), false),
+        ] {
+            let proxy =
+                crate::outbound::UpstreamProxy::from_endpoint(endpoint.into(), auth).unwrap();
+            assert_eq!(proxy.is_authenticated_loopback_socks(), allowed);
+        }
+    }
+
     #[test]
     fn validates_request_and_matches_response() {
         let mut query =

@@ -2,7 +2,7 @@
 //!
 //! The broker receives all redirected traffic as raw TCP. Before a flow can be
 //! decoded, the MITM pipeline peeks a few bytes without consuming them and
-//! identifies HTTP/1, TLS or a scoped DNS address query.
+//! identifies HTTP/1, TLS or a framed DNS address query.
 
 use std::{net::SocketAddr, time::Duration};
 

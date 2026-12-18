@@ -7,12 +7,14 @@ use abyss_agent_hook::{AgentRequestParser, HooksRuntimeConfig, RequestActions};
 use abyss_mitm::{
     LocalRejection, RequestEditor, RequestForwardingControl, RequestForwardingResult, RequestView,
 };
+use abyss_plugin_protocol::inspection::ModifyAction;
 use axum::http::StatusCode;
 
 use crate::plugin::{InspectionDecision, InspectionError, InspectionPlan, PluginClient};
 
 #[derive(Clone)]
 pub(super) struct RequestControl {
+    configured_upstream: bool,
     plugins: PluginClient,
     hooks: HooksRuntimeConfig,
     parser: Arc<abyss_agent_hook::AgentResponseParser>,
@@ -25,11 +27,28 @@ impl RequestControl {
         parser: Arc<abyss_agent_hook::AgentResponseParser>,
     ) -> Self {
         Self {
+            configured_upstream: false,
             plugins,
             hooks,
             parser,
         }
     }
+
+    pub(super) const fn for_flow(mut self, configured_upstream: bool) -> Self {
+        self.configured_upstream = configured_upstream;
+        self
+    }
+}
+
+// Keep the upstream captured at accept time, including on redirected HTTP/2
+// streams. A plugin may still edit the destination and the rest of the request.
+fn flow_actions(list: Box<[ModifyAction]>, configured_upstream: bool) -> Box<[ModifyAction]> {
+    if configured_upstream {
+        let mut actions = list.into_vec();
+        actions.retain(|a| !matches!(a, ModifyAction::SetUpstreamProxy(_)));
+        return actions.into_boxed_slice();
+    }
+    list
 }
 
 impl RequestForwardingControl for RequestControl {
@@ -105,6 +124,7 @@ impl RequestForwardingControl for RequestControl {
             match self.plugins.inspect(participant, context.clone()).await {
                 Ok(InspectionDecision::Allow) => {}
                 Ok(InspectionDecision::Modify(list)) => {
+                    let list = flow_actions(list, self.configured_upstream);
                     if list.is_empty() {
                         continue;
                     }
@@ -169,4 +189,22 @@ impl RequestForwardingControl for RequestControl {
             .finish(parsed)
             .with_annotation(super::response_control::RequestId(request_id)))
     }
+}
+
+#[test]
+fn configured_upstream_takes_precedence_over_request_proxy() {
+    use abyss_plugin_protocol::upstream_proxy::{ProxyProtocol, ProxySettings};
+    let proxy = || {
+        ModifyAction::SetUpstreamProxy(ProxySettings {
+            protocol: ProxyProtocol::Http,
+            host: "other.test".into(),
+            port: 3128,
+            username: None,
+            password: None,
+        })
+    };
+    let host = || ModifyAction::SetUpstreamHost("provider.test".into());
+    let edits = || vec![proxy(), host(), proxy()].into_boxed_slice();
+    assert_eq!(flow_actions(edits(), false), edits());
+    assert_eq!(&*flow_actions(edits(), true), &[host()]);
 }
