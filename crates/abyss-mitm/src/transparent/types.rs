@@ -374,8 +374,6 @@ pub struct TransparentPassthroughOutcome {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum TransparentPassthroughProtocol {
-    /// One DNS address query over a scoped TCP route.
-    DnsTcp,
     /// TLS was relayed as opaque bytes.
     Tls {
         /// SNI observed from `ClientHello` when available.

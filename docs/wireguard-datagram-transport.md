@@ -32,33 +32,22 @@ UDP socket and retains its route registry. An adapter can supply an already
 negotiated channel. Both use the same driver. Discovery, user identity,
 signaling and access policy remain with the adapter.
 
-## DNS over TCP
-
-An authenticated loopback SOCKS5 upstream can carry one length-prefixed
-IN A or AAAA question to a numeric address on port 53 or 5353. No extra
-sections are allowed. The parser validates the request before dialing, checks
-the reply ID and question, and closes after one response. This leaves HTTP
-and TLS handling intact and rejects arbitrary binary passthrough. Resolver
-selection and conversion to UDP belong to the adapter.
-
 ## Validation
 
 - [Broker tests](../crates/abyss-broker/src/proxy/request_control.rs) cover
-  plugin edits with and without a configured upstream. The
-  [DNS tests](../crates/abyss-mitm/src/transparent/dns_tcp.rs) cover upstream
-  eligibility, malformed requests and response correlation.
+  plugin edits with and without a configured upstream.
 - Run `cargo test --locked -p abyss-wireguard -p abyss-mitm -p abyss-broker`.
   The [fixed UDP exercise](../scripts/blackbox_abyss_broker_wireguard.py)
   covers IPv4, IPv6, TLS, transfer, restart and macOS framed ingress.
 - The desktop adapter exercise tests the same authenticated SOCKS5 upstream
-  with explicit CONNECT and macOS frames. It checks DNS, independent HTTP
+  with explicit CONNECT and macOS frames. It checks independent HTTP
   receipts, rejection without fallback, and restoration of both a previous
   HTTP proxy and direct mode.
 
 ## Integration order
 
 Publish `abyss-wireguard` before `abyss-mitm` in the next endpoint release.
-The desktop consumer needs the shared crate and a Broker containing DNS
-framing and upstream precedence. See [desktop PR #139](https://github.com/lexmount/AbyssApp/pull/139)
+The desktop consumer needs the shared crate and a Broker that preserves
+the configured upstream. See [desktop PR #139](https://github.com/lexmount/AbyssApp/pull/139)
 and its [adapter design](https://github.com/lexmount/AbyssApp/blob/task/netbird-sso-wireguard/docs/netbird-p2p-socks.md)
 (access required). The runtime has no dependency on the desktop application.

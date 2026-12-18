@@ -199,10 +199,6 @@ impl MitmEngine {
         // passthrough.
         let (protocol, flow) = detected.into_parts();
         match protocol {
-            DetectedProtocol::DnsTcp => {
-                let outcome = super::dns_tcp::exchange(flow, &self.timeouts).await?;
-                Ok(TransparentFlowOutcome::Passthrough(outcome))
-            }
             DetectedProtocol::PlainHttp => {
                 Box::pin(PlainHttpFlow::from(flow).handle(self, control)).await
             }

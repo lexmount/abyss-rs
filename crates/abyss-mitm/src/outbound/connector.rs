@@ -157,12 +157,6 @@ impl UpstreamProxy {
         self
     }
 
-    /// A local authenticated adapter may carry a framed DNS query.
-    pub(crate) const fn is_authenticated_loopback_socks(&self) -> bool {
-        matches!(&self.handshake, ProxyHandshake::Socks5(socks) if socks.has_authentication())
-            && matches!(self.endpoint.host().as_ip_addr(), Some(ip) if ip.is_loopback())
-    }
-
     /// Returns the configured proxy authority without credentials or URL details.
     #[must_use]
     pub const fn endpoint(&self) -> &TargetAuthority {

@@ -14,10 +14,6 @@ pub(super) struct Socks5Handshake {
 }
 
 impl Socks5Handshake {
-    pub(super) const fn has_authentication(&self) -> bool {
-        self.authentication.is_some()
-    }
-
     pub(super) fn new(
         credentials: Option<&ProxyCredentials>,
     ) -> Result<Self, UpstreamProxyConfigError> {

@@ -13,7 +13,6 @@ mod content_encoding;
 mod decrypt_policy;
 mod destination;
 mod display;
-mod dns_tcp;
 mod engine;
 mod flow_id;
 mod forwarding;

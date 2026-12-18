@@ -2,7 +2,7 @@
 //!
 //! The broker receives all redirected traffic as raw TCP. Before a flow can be
 //! decoded, the MITM pipeline peeks a few bytes without consuming them and
-//! identifies HTTP/1, TLS or a framed DNS address query.
+//! decides whether the client is speaking plain HTTP/1 or starting TLS.
 
 use std::{net::SocketAddr, time::Duration};
 
@@ -16,7 +16,6 @@ const TLS_MAJOR_VERSION: u8 = 0x03;
 
 #[derive(Debug)]
 pub(super) enum DetectedProtocol {
-    DnsTcp,
     PlainHttp,
     Tls,
 }
@@ -31,9 +30,6 @@ impl DetectedProtocol {
             loop {
                 match ProtocolPrefix::classify(&prefix) {
                     ProtocolPrefix::Detected(protocol) => return Ok(protocol),
-                    ProtocolPrefix::Unsupported if super::dns_tcp::eligible(&flow, &prefix) => {
-                        return Ok(Self::DnsTcp);
-                    }
                     ProtocolPrefix::Unsupported => {
                         return Err(TransparentFlowError::UnsupportedProtocol);
                     }
