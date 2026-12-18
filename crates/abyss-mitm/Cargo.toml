@@ -12,6 +12,7 @@ categories = ["network-programming"]
 publish = ["crates-io"]
 
 [dependencies]
+abyss-wireguard.workspace = true
 abyss-plugin-protocol.workspace = true
 arc-swap = "1"
 base64 = "0.22"

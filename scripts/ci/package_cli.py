@@ -15,10 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
-TARGETS = ("aarch64-apple-darwin", "x86_64-unknown-linux-musl", WINDOWS_TARGET)
+MACOS_TARGET = "aarch64-apple-darwin"
+TARGETS = (MACOS_TARGET, "x86_64-unknown-linux-musl", WINDOWS_TARGET)
 VARIANTS = ("default", "no-local", "runtime")
-BINARIES = (
-    "abyss",
+COMMON_RUNTIME = (
     "abyss-broker",
     "abyss-delivery-plugin",
     "abyss-connector-plugin",
@@ -26,6 +26,11 @@ BINARIES = (
 )
 METADATA_FILE = "endpoint-artifact.json"
 ABI_HEADER = "abyss_callout_abi.h"
+
+
+def runtime_binaries(target: str) -> tuple[str, ...]:
+    # Both macOS variants carry the same optional desktop helper.
+    return (*COMMON_RUNTIME, "abyss-netbird") if target == MACOS_TARGET else COMMON_RUNTIME
 
 
 def package(
@@ -52,7 +57,8 @@ def package(
             text=True,
         )
     )
-    names = BINARIES[1:] if variant == "runtime" else ("abyss-cli", *BINARIES[1:])
+    runtime = runtime_binaries(target)
+    names = runtime if variant == "runtime" else ("abyss-cli", *runtime)
     versions = {
         name: next(
             item["version"] for item in metadata["packages"] if item["name"] == name
@@ -67,9 +73,8 @@ def package(
     if tag is not None and tag != f"v{version}":
         raise ValueError(f"tag {tag!r} does not match workspace version v{version}")
     suffix = ".exe" if target == WINDOWS_TARGET else ""
-    binary_names = tuple(
-        name + suffix for name in (BINARIES[1:] if variant == "runtime" else BINARIES)
-    )
+    binaries_for_target = runtime if variant == "runtime" else ("abyss", *runtime)
+    binary_names = tuple(name + suffix for name in binaries_for_target)
     files = {name: (binaries / name).read_bytes() for name in binary_names}
     if any(not content for content in files.values()):
         raise ValueError("release binaries must not be empty")
@@ -94,12 +99,7 @@ def package(
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()
-    features = {
-        "abyss-broker": [],
-        "abyss-delivery-plugin": [],
-        "abyss-connector-plugin": [],
-        "abyss-model-route": [],
-    }
+    features = {name: [] for name in runtime}
     if variant != "runtime":
         features["abyss-cli"] = ["local"] if variant == "default" else []
     files[METADATA_FILE] = (

@@ -54,7 +54,7 @@ jobs:
       - name: Test broker, SDK, query CLI and libraries
         run: >-
           cargo test --locked
-          -p abyss-plugin-protocol -p abyss-storage -p abyss-mitm
+          -p abyss-plugin-protocol -p abyss-storage -p abyss-wireguard -p abyss-mitm
           -p abyss-agent-hook -p abyss-broker-config -p abyss-broker -p abyss-sdk
           -p abyss-terminal-auth -p abyss-data-client -p abyss-query-cli
           -- --skip broker_loads_current_toml_config_with_relative_paths_and_devtools_controls
@@ -68,7 +68,7 @@ jobs:
       - name: Lint broker, SDK, query CLI and libraries
         run: >-
           cargo clippy --locked --all-targets
-          -p abyss-plugin-protocol -p abyss-storage -p abyss-mitm
+          -p abyss-plugin-protocol -p abyss-storage -p abyss-wireguard -p abyss-mitm
           -p abyss-agent-hook -p abyss-broker-config -p abyss-broker -p abyss-sdk
           -p abyss-terminal-auth -p abyss-data-client -p abyss-query-cli -- -D warnings
 

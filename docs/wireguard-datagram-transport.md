@@ -1,0 +1,53 @@
+# WireGuard datagram transport and one Broker upstream
+
+## Data path
+
+```text
+explicit / framed macOS / TUN / Windows ingress
+    -> configured network.upstream
+    -> destination
+```
+
+Each connection uses the upstream snapshot it received at accept time. All
+ingresses use the existing [network configuration](../crates/abyss-broker/src/network_config.rs).
+The Broker has no address selectors, domain lists or adapter session API.
+While an upstream is configured, a plugin may edit the request destination
+but cannot replace that connection's proxy. Without a configured upstream,
+existing request-level proxy behavior is unchanged. A failed proxy connection
+is returned to the caller without retrying through another proxy or directly.
+
+A local adapter can act as the only upstream using an ordinary authenticated
+SOCKS5 listener. Its owner uses the existing authenticated
+[`GET` and `PUT /v1/network/config`](../specs/broker-rest-api/openapi.yaml)
+and manages credential files, replacement and restoration. Configuration
+updates are durable. Existing connections keep their original snapshot.
+
+## Shared WireGuard driver
+
+The [WireGuard crate](../crates/abyss-wireguard) owns the packet device,
+BoringTun driver, timers, address filters and userspace IP stacks.
+Its caller supplies a connected datagram transport and keeps the tunnel
+alive while streams need it. The existing MITM upstream opens a connected
+UDP socket and retains its route registry. An adapter can supply an already
+negotiated channel. Both use the same driver. Discovery, user identity,
+signaling and access policy remain with the adapter.
+
+## Validation
+
+- [Broker tests](../crates/abyss-broker/src/proxy/request_control.rs) cover
+  plugin edits with and without a configured upstream.
+- Run `cargo test --locked -p abyss-wireguard -p abyss-mitm -p abyss-broker`.
+  The [fixed UDP exercise](../scripts/blackbox_abyss_broker_wireguard.py)
+  covers IPv4, IPv6, TLS, transfer, restart and macOS framed ingress.
+- The [NetBird exercise](../scripts/blackbox_netbird.py) tests the same authenticated SOCKS5 upstream
+  with explicit CONNECT and macOS frames. It checks independent HTTP
+  receipts, rejection without fallback, and restoration of both a previous
+  HTTP proxy and direct mode.
+
+## Integration order
+
+Publish `abyss-wireguard` before `abyss-mitm` in the next endpoint release.
+The [NetBird client](../crates/abyss-netbird) is an independent executable
+built against the workspace driver. Both macOS release variants carry the
+same client binary. The Broker needs no NetBird dependency. The caller
+starts the client and installs the verified listener as the single upstream.

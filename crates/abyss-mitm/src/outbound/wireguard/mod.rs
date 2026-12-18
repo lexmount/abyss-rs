@@ -3,7 +3,6 @@
 mod config;
 #[cfg(test)]
 mod tests;
-mod tunnel;
 
 use std::{
     io,
@@ -21,8 +20,8 @@ use super::{
     UpstreamProxyError,
 };
 use crate::{TargetAuthority, netstack::OwnedStream};
+use abyss_wireguard::Tunnel;
 use config::Settings;
-use tunnel::Tunnel;
 
 // The owning route manager shares this registry across configuration snapshots.
 // Weak entries leave key, socket and task lifetimes to active routes and streams.
@@ -108,7 +107,27 @@ impl WireguardRoute {
                 "WireGuard peer resolved to no addresses",
             )
         })?;
-        let tunnel = Tunnel::start(&self.settings, peer).await?;
+        let local = if peer.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        };
+        let socket = tokio::net::UdpSocket::bind(local).await?;
+        socket.connect(peer).await?;
+        let settings = &self.settings;
+        let tunnel = Tunnel::start(
+            abyss_wireguard::Settings {
+                private: settings.keys.private.into(),
+                peer: settings.keys.peer.into(),
+                preshared: settings.keys.preshared,
+                addresses: &settings.addresses,
+                allowed_ips: &settings.allowed_ips,
+                mtu: settings.mtu,
+                keepalive: settings.keepalive,
+            },
+            peer,
+            socket,
+        )?;
         *current = Some(Arc::clone(&tunnel));
         drop(current);
         Ok(tunnel)

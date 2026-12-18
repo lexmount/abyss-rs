@@ -514,6 +514,10 @@ impl PlatformFlow {
         self
     }
 
+    pub(crate) const fn has_configured_upstream(&self) -> bool {
+        self.configured_upstream.is_some()
+    }
+
     /// Replays bytes consumed while preparing the ingress connection.
     #[must_use]
     pub fn with_read_prefix(mut self, prefix: Box<[u8]>) -> Self {

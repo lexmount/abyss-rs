@@ -1,5 +1,10 @@
 //! One encrypted peer and owned TCP/IP stacks; no operating-system route changes.
 
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "BoringTun and smoltcp depend on incompatible transitive bitflags versions."
+)]
+
 use std::{
     io,
     net::{IpAddr, SocketAddr},
@@ -11,7 +16,12 @@ use boringtun::{
     noise::{Tunn, TunnResult},
     x25519::{PublicKey, StaticSecret},
 };
-use tokio::{net::UdpSocket, sync::mpsc, task::AbortHandle, time};
+use tokio::{
+    net::UdpSocket,
+    sync::{mpsc, watch},
+    task::AbortHandle,
+    time,
+};
 use tokio_smoltcp::{
     Net, NetConfig, TcpStream,
     smoltcp::{
@@ -20,31 +30,83 @@ use tokio_smoltcp::{
     },
 };
 
-use super::config::Settings;
-use crate::netstack::PacketDevice;
+mod device;
+pub use device::PacketDevice;
+
+/// A connected, message-preserving transport. Receiving must be cancel-safe.
+pub trait Datagram: Send + Sync + 'static {
+    /// Send exactly one encrypted datagram.
+    fn send(&self, data: &[u8]) -> impl Future<Output = io::Result<usize>> + Send;
+    /// Read one encrypted datagram into the supplied buffer.
+    fn recv(&self, data: &mut [u8]) -> impl Future<Output = io::Result<usize>> + Send;
+}
+
+impl Datagram for UdpSocket {
+    async fn send(&self, data: &[u8]) -> io::Result<usize> {
+        self.send(data).await
+    }
+    async fn recv(&self, data: &mut [u8]) -> io::Result<usize> {
+        self.recv(data).await
+    }
+}
+
+/// Inputs are supplied by the authenticated owner of this peer.
+pub struct Settings<'a> {
+    pub private: StaticSecret,
+    pub peer: PublicKey,
+    pub preshared: Option<[u8; 32]>,
+    pub addresses: &'a [IpAddr],
+    pub allowed_ips: &'a [ipnet::IpNet],
+    pub mtu: usize,
+    pub keepalive: Option<u16>,
+}
+
+/// Authenticated tunnel traffic, excluding handshake packets.
+#[derive(Clone, Default)]
+pub struct Traffic {
+    pub established: bool,
+    pub sent: usize,
+    pub received: usize,
+}
 
 /// The route and every target stream retain this owner; dropping it stops the driver.
-pub(super) struct Tunnel {
-    pub(super) peer: SocketAddr,
+pub struct Tunnel {
+    pub peer: SocketAddr,
+    traffic: watch::Receiver<Traffic>,
     stacks: Box<[(IpAddr, Net)]>,
     driver: AbortHandle,
 }
 
 impl Tunnel {
-    pub(super) fn is_running(&self) -> bool {
+    #[must_use]
+    pub fn is_running(&self) -> bool {
         !self.driver.is_finished()
     }
 
-    pub(super) async fn start(settings: &Settings, peer: SocketAddr) -> io::Result<Arc<Self>> {
-        let local = if peer.is_ipv4() {
-            "0.0.0.0:0"
-        } else {
-            "[::]:0"
-        };
-        let socket = UdpSocket::bind(local).await?;
-        // A connected UDP socket accepts only this configured peer. Endpoint roaming
-        // is intentionally not enabled for a fixed outbound route.
-        socket.connect(peer).await?;
+    /// Start a single peer on an already connected transport.
+    /// # Errors
+    /// Rejects invalid address sets, MTUs or a non-contributory peer key.
+    /// # Panics
+    /// Requires a running Tokio runtime.
+    pub fn start<D: Datagram>(
+        settings: Settings<'_>,
+        peer: SocketAddr,
+        socket: D,
+    ) -> io::Result<Arc<Self>> {
+        if settings.addresses.is_empty()
+            || settings.allowed_ips.is_empty()
+            || !(1280..=1420).contains(&settings.mtu)
+            || !settings
+                .private
+                .diffie_hellman(&settings.peer)
+                .was_contributory()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid WireGuard peer",
+            ));
+        }
+        let (updates, traffic) = watch::channel(Traffic::default());
         let (outgoing, packets) = mpsc::channel(64);
         let (stacks, incoming): (Vec<_>, Vec<_>) = settings
             .addresses
@@ -73,9 +135,9 @@ impl Tunnel {
             .unzip();
         drop(outgoing);
         let tunn = Tunn::new(
-            StaticSecret::from(settings.keys.private),
-            PublicKey::from(settings.keys.peer),
-            settings.keys.preshared,
+            settings.private,
+            settings.peer,
+            settings.preshared,
             settings.keepalive,
             1,
             None,
@@ -85,7 +147,8 @@ impl Tunnel {
             tunn,
             packets,
             incoming: incoming.into_boxed_slice(),
-            allowed_ips: settings.allowed_ips.clone(),
+            allowed_ips: settings.allowed_ips.into(),
+            updates,
             peer,
         };
         let handle = tokio::spawn(driver.run());
@@ -93,10 +156,20 @@ impl Tunnel {
             peer,
             stacks: stacks.into_boxed_slice(),
             driver: handle.abort_handle(),
+            traffic,
         }))
     }
 
-    pub(super) async fn connect(&self, address: SocketAddr) -> io::Result<TcpStream> {
+    /// Current counters for this session only.
+    #[must_use]
+    pub fn traffic(&self) -> Traffic {
+        self.traffic.borrow().clone()
+    }
+
+    /// Borrow the stack for a specific address family. The caller enforces outbound policy.
+    /// # Errors
+    /// Fails when the requested family was not configured.
+    pub fn stack(&self, address: IpAddr) -> io::Result<&Net> {
         let net = self
             .stacks
             .iter()
@@ -107,7 +180,14 @@ impl Tunnel {
                     "no WireGuard address for target family",
                 )
             })?;
-        net.1.tcp_connect(address).await
+        Ok(&net.1)
+    }
+
+    /// Open a TCP connection after the caller has authorized its target.
+    /// # Errors
+    /// Returns socket and address family failures.
+    pub async fn connect(&self, address: SocketAddr) -> io::Result<TcpStream> {
+        self.stack(address.ip())?.tcp_connect(address).await
     }
 }
 
@@ -123,8 +203,9 @@ struct StackInput {
     sender: mpsc::Sender<io::Result<Vec<u8>>>,
 }
 
-struct Driver {
-    socket: UdpSocket,
+struct Driver<D> {
+    socket: D,
+    updates: watch::Sender<Traffic>,
     tunn: Tunn,
     packets: mpsc::Receiver<Vec<u8>>,
     incoming: Box<[StackInput]>,
@@ -132,7 +213,7 @@ struct Driver {
     peer: SocketAddr,
 }
 
-impl Driver {
+impl<D: Datagram> Driver<D> {
     async fn run(mut self) {
         if self.pump().await.is_err() {
             // Wake stack readers with a generic error, without logging decrypted
@@ -140,7 +221,7 @@ impl Driver {
             self.incoming.iter().for_each(|input| {
                 let _result = input.sender.try_send(Err(io::Error::new(
                     io::ErrorKind::BrokenPipe,
-                    "WireGuard UDP transport failed",
+                    "WireGuard datagram transport failed",
                 )));
             });
         }
@@ -164,12 +245,17 @@ impl Driver {
                 }
                 received = self.socket.recv(&mut receive) => {
                     let length = received?;
+                    if length == 0 { return Err(io::ErrorKind::UnexpectedEof.into()); }
                     let mut result = self.tunn.decapsulate(Some(self.peer.ip()), &receive[..length], &mut output);
                     // Only a network result requests draining queued datagrams.
                     // Follow that variant directly instead of mirroring it in a flag.
                     while let TunnResult::WriteToNetwork(packet) = result {
                         self.socket.send(packet).await?;
                         result = self.tunn.decapsulate(None, &[], &mut output);
+                    }
+                    if matches!(result, TunnResult::WriteToTunnelV4(..) | TunnResult::WriteToTunnelV6(..)) {
+                        let (age, sent, received, _, _) = self.tunn.stats();
+                        self.updates.send_replace(Traffic { established: age.is_some(), sent, received });
                     }
                     Self::dispatch(&self.socket, &self.incoming, &self.allowed_ips, result).await?;
                 }
@@ -182,7 +268,7 @@ impl Driver {
     }
 
     async fn dispatch(
-        socket: &UdpSocket,
+        socket: &D,
         incoming: &[StackInput],
         allowed_ips: &[ipnet::IpNet],
         result: TunnResult<'_>,

@@ -58,6 +58,11 @@ test-blackbox-broker-upstream:
 	python3 scripts/blackbox_abyss_broker_socks5_upstream.py
 	python3 scripts/blackbox_chatgpt_web_activity.py
 
+.PHONY: test-blackbox-netbird
+test-blackbox-netbird:
+	cargo build --locked -p abyss-broker
+	python3 scripts/blackbox_netbird.py --broker "$${CARGO_TARGET_DIR:-target}/debug/abyss-broker"
+
 .PHONY: test-blackbox-broker-wireguard
 test-blackbox-broker-wireguard:
 	cargo build --locked --package abyss-broker

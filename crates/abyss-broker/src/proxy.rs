@@ -659,10 +659,12 @@ where
         let flow_id = traffic_flow.id();
         let flow_started_at_unix_ms = traffic_flow.started_at_unix_ms();
         let traffic_finish_guard = TrafficFlowFinishGuard(traffic_flow.clone());
+        let configured_upstream = flow.has_configured_upstream();
         let mitm_flow = flow
             .into_mitm_flow()
             .with_traffic_observer(traffic_flow.observer());
         let result = if let Some(control) = request_control {
+            let control = control.for_flow(configured_upstream);
             mitm.handle_flow_with_control(mitm_flow, &control).await
         } else {
             mitm.handle_flow(mitm_flow).await

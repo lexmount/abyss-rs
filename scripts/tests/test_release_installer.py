@@ -56,7 +56,7 @@ class ReleaseInstallerTests(unittest.TestCase):
         self.commands.mkdir()
         self.binaries = self.root / "binaries"
         self.binaries.mkdir()
-        for binary in BINARIES:
+        for binary in (*BINARIES, "abyss-netbird"):
             path = self.binaries / binary
             path.write_text(
                 f'#!/bin/sh\nif [ "$1" = version ]; then echo {self.version}; fi\n'
@@ -213,6 +213,7 @@ shutil.copyfile(Path(os.environ['TEST_RELEASE']) / args[-1].rsplit('/', 1)[1],
         result = self.run_installer(TEST_OS="Darwin", TEST_ARCH="arm64")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.stage / "usr/local/bin/abyss").exists())
+        self.assertFalse((self.stage / "usr/local/bin/abyss-netbird").exists())
         self.assertFalse((self.stage / "etc").exists())
         self.assertIn(MACOS, self.download_log.read_text())
         self.assert_cleaned()

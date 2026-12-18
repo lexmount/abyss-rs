@@ -39,6 +39,7 @@ class ReleaseArtifactTests(unittest.TestCase):
             "abyss-delivery-plugin",
             "abyss-connector-plugin",
             "abyss-model-route",
+            "abyss-netbird",
             "abyss-broker.exe",
             "abyss-delivery-plugin.exe",
             "abyss-connector-plugin.exe",
@@ -151,6 +152,25 @@ class ReleaseArtifactTests(unittest.TestCase):
             with tarfile.open(self.archives[target, "no-local"]) as bundle:
                 self.assertEqual(bundle.getmember("abyss").mode, 0o755)
 
+    def test_netbird_is_paired_with_the_macos_runtime(self) -> None:
+        for (target, _), archive in self.archives.items():
+            metadata, payload = read_artifact(archive)
+            self.assertEqual("abyss-netbird" in payload, target == MACOS)
+            self.assertEqual("abyss-netbird" in metadata["features"], target == MACOS)
+            if target == MACOS:
+                with tarfile.open(archive) as bundle:
+                    self.assertEqual(bundle.getmember("abyss-netbird").mode, 0o755)
+
+        def change_helper(metadata, files):
+            files["abyss-netbird"] = b"mismatched helper"
+            metadata["files"]["abyss-netbird"] = hashlib.sha256(
+                files["abyss-netbird"]
+            ).hexdigest()
+
+        self.rewrite((MACOS, "no-local"), change_helper)
+        with self.assertRaisesRegex(ValueError, "identical"):
+            assemble(self.artifacts, self.output, self.revision)
+
     def test_missing_platform_blocks_assembly(self) -> None:
         self.archives[WINDOWS, "runtime"].unlink()
         with self.assertRaisesRegex(ValueError, "all five"):
@@ -196,7 +216,7 @@ class ReleaseArtifactTests(unittest.TestCase):
             ).hexdigest()
 
         self.rewrite((MACOS, "no-local"), change)
-        with self.assertRaisesRegex(ValueError, "identical broker"):
+        with self.assertRaisesRegex(ValueError, "identical runtime"):
             assemble(self.artifacts, self.output, self.revision)
 
     def test_duplicate_variant_blocks_assembly(self) -> None:
