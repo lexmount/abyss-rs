@@ -76,6 +76,12 @@ enabled = true
 action = "intercept"
 destination_hosts = ["cli-chat-proxy.grok.com", "api.x.ai"]
 
+[[mitm.tls_decryption.rules]]
+id = "decrypt-cline-api"
+enabled = true
+action = "intercept"
+destination_hosts = ["api.cline.bot"]
+
 [hooks.harness_usage]
 enabled = true
 
@@ -123,6 +129,9 @@ enabled = true
 enabled = true
 
 [hooks.harness_usage.config.harnesses.cursor]
+enabled = true
+
+[hooks.harness_usage.config.harnesses.cline-cli]
 enabled = true
 
 [hooks.harness_usage.config.harnesses.opencode]

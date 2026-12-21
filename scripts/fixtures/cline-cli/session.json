@@ -1,0 +1,96 @@
+{
+  "headers": {
+    "user-agent": "Cline/3.0.77 ai-sdk-openai-compatible/3.0.67 ai-sdk-provider-utils/5.0.58 bun/1.4.2",
+    "x-client-type": "cline-cli",
+    "x-client-version": "3.0.77",
+    "x-task-id": "cline-task-fixture"
+  },
+  "model": "qwen3-local",
+  "tool": "read_files",
+  "file": "marker.txt",
+  "marker": "cedar-cobalt-784",
+  "prompt": "Read marker.txt",
+  "exchanges": [
+    {
+      "request": {
+        "model": "qwen3-local",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "messages": [
+          {
+            "role": "user",
+            "content": "Read marker.txt using read_files with files=[{\"path\":\"marker.txt\"}]. Then call submit_and_exit with verified=true and the line you actually read as the summary."
+          }
+        ]
+      },
+      "response": "call.sse",
+      "id": "reply-call",
+      "prompt_tokens": 2162,
+      "completion_tokens": 26,
+      "cached_tokens": 2158
+    },
+    {
+      "request": {
+        "model": "qwen3-local",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "messages": [
+          {
+            "role": "user",
+            "content": "Read marker.txt using read_files with files=[{\"path\":\"marker.txt\"}]. Then call submit_and_exit with verified=true and the line you actually read as the summary."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call-read",
+                "type": "function",
+                "function": {
+                  "name": "read_files",
+                  "arguments": "{\"files\":[{\"path\":\"marker.txt\"}]}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call-read",
+            "content": "[{\"query\":\"marker.txt\",\"result\":\"1 | cedar-cobalt-784\",\"success\":true}]"
+          }
+        ]
+      },
+      "response": "answer.sse",
+      "id": "reply-answer",
+      "prompt_tokens": 2224,
+      "completion_tokens": 35,
+      "cached_tokens": 2158
+    },
+    {
+      "request": {
+        "model": "anthropic/claude-sonnet-4.6",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "messages": [
+          {
+            "role": "user",
+            "content": "Run the date command."
+          }
+        ]
+      },
+      "response": "gateway.sse",
+      "id": "gen_01KKVW44QHYR1BEZAHWAFBAC4S",
+      "model": "anthropic/claude-sonnet-4.6",
+      "prompt_tokens": 10194,
+      "completion_tokens": 73,
+      "cached_tokens": 7318,
+      "cache_write_tokens": 2873
+    }
+  ]
+}

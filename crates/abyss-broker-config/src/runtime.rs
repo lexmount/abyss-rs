@@ -196,6 +196,13 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
                     "*.cn-hongkong.maas.aliyuncs.com",
                 ],
             ),
+            // Cline's own model gateway carries the CLI identity and task headers.
+            tls_rule(
+                "decrypt-cline-api",
+                TlsDecryptionAction::Intercept,
+                true,
+                &["api.cline.bot"],
+            ),
         ],
     }
 }

@@ -21,4 +21,10 @@ pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
             (agent.starts_with("opencode/") || crate::crush::version(agent).is_some())
                 .then_some(session)
         })
+        .or_else(|| {
+            // X-Task-ID is a session only in the Cline CLI client contract.
+            (header(headers, "x-client-type")? == "cline-cli")
+                .then(|| header(headers, "x-task-id"))
+                .flatten()
+        })
 }
