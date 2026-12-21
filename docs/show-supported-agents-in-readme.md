@@ -1,4 +1,4 @@
-# Finding a supported agent by client
+# Finding supported agents and model vendors
 
 The old matrix grouped ChatGPT with Codex and Claude Desktop with Claude Code.
 It also predates browser chat capture and several built-in clients. Someone
@@ -11,7 +11,14 @@ The [English](../README.md#supported-harnesses-and-models),
 desktop, CLI and web. A client can appear in several groups. Each link wraps
 a single keyboard-style label so its icon and text stay together when the
 line wraps. A visible name also keeps the link usable if the icon is
-unavailable. The images use the same pinned icon package as the model table.
+unavailable. The section starts directly with the desktop group.
+
+The vendor group replaces the model table. All seven rows previously had
+the same support status. Each label pairs the vendor with the familiar
+model family when their names differ. The GLM, Kimi, Qwen and MiniMax links
+keep their Abyss setup guides. OpenAI, Anthropic and DeepSeek link to their
+model or API documentation. All groups share the same pinned package for
+light and dark icons.
 
 The [built-in identities](../crates/abyss-agent-hook/src/harness/id.rs)
 and [detectors](../crates/abyss-agent-hook/src/harness/registry) determine
@@ -23,7 +30,7 @@ The lists describe observation only. Capture defaults, model routing,
 storage, published interfaces and other repositories are unchanged.
 
 Compare each group and destination across the translations, including the
-existing OpenCode, DSH and Hermes links. Verify that the model tables are
-unchanged. Open all three GitHub previews at desktop and phone widths, check
+existing OpenCode, DSH, Hermes and model guides. Verify all seven vendors
+appear in each translation. Open the GitHub previews at desktop and phone widths, check
 both themes, and follow the links. The [pull request and checks](https://github.com/lexmount/abyss-rs/pulls?q=is%3Apr+head%3Atask%2Fshow-supported-agents-in-readme)
 record the tested revision and rendered previews.
