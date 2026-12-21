@@ -1,4 +1,4 @@
-# Finding supported agents and model vendors
+# Finding supported harnesses and model vendors
 
 The old matrix grouped ChatGPT with Codex and Claude Desktop with Claude Code.
 It also predates browser chat capture and several built-in clients. Someone
@@ -6,12 +6,15 @@ starting from a terminal or a browser needs the name of the client they run
 and a direct path to its setup instructions.
 
 The [English](../README.md#supported-harnesses-and-models),
-[Chinese](../README.zh-CN.md#%E6%94%AF%E6%8C%81%E7%9A%84-agent-%E4%B8%8E%E6%A8%A1%E5%9E%8B) and
-[Japanese](../README.ja.md#%E5%AF%BE%E5%BF%9C%E3%81%99%E3%82%8B%E3%82%A8%E3%83%BC%E3%82%B8%E3%82%A7%E3%83%B3%E3%83%88%E3%81%A8%E3%83%A2%E3%83%87%E3%83%AB) lists group links by
-desktop, CLI and web. A client can appear in several groups. Each link wraps
-a single keyboard-style label so its icon and text stay together when the
-line wraps. A visible name also keeps the link usable if the icon is
-unavailable. The section starts directly with the desktop group.
+[Chinese](../README.zh-CN.md#%E6%94%AF%E6%8C%81%E7%9A%84-harness-%E4%B8%8E%E6%A8%A1%E5%9E%8B) and
+[Japanese](../README.ja.md#%E5%AF%BE%E5%BF%9C%E3%81%99%E3%82%8B-harness-%E3%81%A8%E3%83%A2%E3%83%87%E3%83%AB) READMEs list each
+harness once in alphabetical order. The link title lists the supported
+interfaces in the reader's language. ChatGPT links to a single guide that
+covers both desktop and web. Claude Code and Claude Desktop have separate
+names and setup guides.
+
+Each link wraps a keyboard-style label so its icon and text stay together
+when the line wraps. The name remains visible if the icon fails to load.
 
 The vendor group replaces the model table. All seven rows previously had
 the same support status. Each label pairs the vendor with the familiar
@@ -29,8 +32,9 @@ requires an explicit proxy and [separate opt-in](chatgpt-desktop-conversations.m
 The lists describe observation only. Capture defaults, model routing,
 storage, published interfaces and other repositories are unchanged.
 
-Compare each group and destination across the translations, including the
-existing OpenCode, DSH, Hermes and model guides. Verify all seven vendors
-appear in each translation. Open the GitHub previews at desktop and phone widths, check
-both themes, and follow the links. The [pull request and checks](https://github.com/lexmount/abyss-rs/pulls?q=is%3Apr+head%3Atask%2Fshow-supported-agents-in-readme)
+Check all ten harness names, their supported interfaces and all seven
+vendors in each translation. Compare the link destinations with the
+existing OpenCode, DSH, Hermes and model guides. Open the GitHub previews
+at desktop and phone widths, check both themes, and follow the links.
+The [pull request and checks](https://github.com/lexmount/abyss-rs/pulls?q=is%3Apr+head%3Atask%2Fshow-supported-agents-in-readme)
 record the tested revision and rendered previews.
