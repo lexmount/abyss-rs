@@ -361,7 +361,7 @@ class TranscriptTests(unittest.TestCase):
         self.assertTrue(trace.completed)
 
     def test_messages_compatible_details_do_not_double_count_input(self):
-        usage = Transcript._messages_usage(
+        usage = Transcript.messages_usage(
             {
                 "input_tokens": 100,
                 "output_tokens": 7,
