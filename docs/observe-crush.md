@@ -61,3 +61,23 @@ capture behavior.
 - Verify live calls using Crush and DSH on the same provider, then check
   Codex separately. Match the marked inputs and visible replies to the
   persisted events. The PR records the tested revision and results.
+
+## Harness and model matrix
+
+A separate [Crush workflow](../.github/workflows/crush-model-matrix.yml)
+selects the shared matrix's Responses, Chat Completions and Messages routes.
+Each cell runs a pinned, local-only Crush CLI in its own home and data
+directory. Only the built-in view tool is available. Both model roles point
+at the selected provider and model. The prompt asks for a random code from
+a file and a separate audit marker. A bounded PreToolUse hook waits for
+the title attempt or its retry to finish before the read. Otherwise a fast
+main reply can cancel a still-streaming title during CLI shutdown.
+
+Crush's session counters describe the most recent step. To include title
+generation, retries and every tool step, read the completed usage from
+each response in the isolated CLI's [native HTTP log](https://github.com/charmbracelet/crush/blob/v1.1.0/internal/log/http.go).
+Read the tool results and session UUID from the same run's database and
+apply [Crush's session ID encoding](https://github.com/charmbracelet/crush/blob/v1.1.0/internal/session/session.go).
+Compare these observations and the printed reply with the backend's events.
+Reject missing or incomplete evidence. Keep the database, configuration
+and raw logs outside uploaded artifacts.

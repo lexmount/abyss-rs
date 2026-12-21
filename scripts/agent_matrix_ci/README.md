@@ -1,7 +1,7 @@
 # Headless harness × model CI
 
-Four independent Actions workflows run real Codex CLI, Claude Code `--print`,
-DSH headless, and Hermes CLI clients through the current checkout's broker and
+Five independent Actions workflows run real Codex CLI, Claude Code `--print`,
+DSH headless, Hermes CLI and Crush CLI clients through the current checkout's broker and
 delivery plugin into a fresh, digest-pinned Backend and PostgreSQL. They share
 `scripts.agent_e2e_ci`'s stack lifecycle and subprocess handling.
 
@@ -10,28 +10,29 @@ delivery plugin into a fresh, digest-pinned Backend and PostgreSQL. They share
 | [Codex Model Matrix](../../.github/workflows/codex-model-matrix.yml) | 6 |
 | [Claude Code Model Matrix](../../.github/workflows/claude-code-model-matrix.yml) | 4 |
 | [DSH Model Matrix](../../.github/workflows/dsh-model-matrix.yml) | 15 |
+| [Crush Model Matrix](../../.github/workflows/crush-model-matrix.yml) | 15 |
 | [Hermes Model Matrix](../../.github/workflows/hermes-model-matrix.yml) | 15 |
 
 Each group has its own run, per-cell checks, artifacts and required aggregation.
 Select the harness's workflow in Actions to inspect or rerun only that group.
-All four call [the shared execution workflow](../../.github/workflows/agent-model-matrix.yml)
+All five call [the shared execution workflow](../../.github/workflows/agent-model-matrix.yml)
 so client installation, assertions and credential handling stay consistent.
 
 The shared workflow excludes every cell that uses the DMX relay credential
 (`CLAUDE_CODE_API_KEY`). This removes the Anthropic Messages cell from Claude
-Code, DSH, and Hermes. The temporary GLM pause excludes another eight cells,
-leaving **40 default CI cells**. A manual dispatch selecting only excluded
+Code, Crush, DSH and Hermes. The temporary GLM pause excludes another 11 cells,
+leaving **55 default CI cells**. A manual dispatch selecting only excluded
 cells records a skip before scheduling and aggregation.
 
 Automatic PR runs are limited to changes under `crates/abyss-broker/`,
 `crates/abyss-broker-config/`, `crates/abyss-agent-hook/`, and `crates/abyss-mitm/`. A matching PR targeting
-`main` triggers all four groups. Keep the four entry workflows' path filters
+`main` triggers all five groups. Keep the five entry workflows' path filters
 aligned.
 Changes confined to other crates (including `abyss-plugin-protocol` and
 `abyss-storage`), root `Cargo.toml`/`Cargo.lock`, `.cargo/`, Rust toolchain files,
 top-level docs, SDKs, integrations, or CI scripts/workflows do not start the
 matrix automatically. Use manual dispatch to validate changes outside the
-three selected directories.
+four selected directories.
 [PR path filters](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons)
 evaluate the entire PR diff, not just its latest commit.
 
@@ -52,19 +53,19 @@ existing workflow-level cancellation still supersedes older commits on the
 same PR. Serialization controls CI job overlap; it does not retry or hide
 provider errors, or coordinate callers outside this repository's workflows.
 
-The full local catalog has **51 cells, 22 harness/provider combinations, and 40
+The full local catalog has **70 cells, 28 harness/provider combinations, and 55
 harness/provider/protocol routes**. Each model in a route is tested separately.
 
-| Provider | Default models | Codex CLI | Claude Code | DSH headless / Hermes CLI |
+| Provider | Default models | Codex CLI | Claude Code | DSH headless / Hermes CLI / Crush CLI |
 | --- | --- | --- | --- | --- |
-| OpenAI | `gpt-5`, `gpt-5.3-codex` | Responses, both models | Not a native Messages service | Responses, both models; Chat Completions, `gpt-5` |
+| OpenAI | `gpt-5.4-mini`, `gpt-5.3-codex` | Responses, both models | Not a native Messages service | Responses, both models; Chat Completions, `gpt-5.4-mini` |
 | Anthropic | `claude-sonnet-5` | Not a native Responses service | Messages | Messages |
 | DeepSeek | `deepseek-flash`, `deepseek-v4-pro` | Responses, both models | Messages, both models | Responses, Chat Completions, Messages; both models |
 | GLM | `glm-4.7` | Responses | Messages | All three protocols |
 | Kimi | `kimi-k3` | Responses | Messages | All three protocols |
 | Qwen | `qwen3.8-flash` | Responses | Messages | All three protocols |
 
-The local catalog includes 7 Codex, 6 Claude Code, 19 DSH, and
+The local catalog includes 7 Codex, 6 Claude Code, 19 Crush, 19 DSH and
 19 Hermes cells. Desktop, TUI and Web UI
 clients are excluded. This tests the actual clients, not hand-written API
 requests bearing spoofed harness headers. Incompatible direct combinations are
@@ -150,6 +151,17 @@ it with the audit marker. Every cell asserts:
 - native session attribution, or DSH pi Chat Completions' documented per-request
   `flow-*` fallback. Response IDs are never substituted for session IDs.
 
+Crush cells run `crush run --quiet --debug` with an isolated home, local
+data directory and only the built-in `view` tool. Both the main model and
+the title model use the selected route. A bounded PreToolUse hook waits
+for title generation before the file read so CLI shutdown cannot interrupt
+an outstanding title stream. The test reads the native tool
+results from the local database and derives the wire session ID from its
+UUID with `xxhsum -H3`. It checks the API path and sums final stream usage
+from Crush's private debug log, including title attempts. A missing response,
+truncated log entry or missing input/output counter fails the check. Only
+the standard sanitized comparison goes into the artifact.
+
 Hermes cells run **three separate user turns** using `hermes chat --oneshot`
 and native `--resume`, with machine-readable `--format stream-json` output.
 The first turn reads the hidden code. The fixture is moved outside the workspace
@@ -183,7 +195,7 @@ that also works for text-only models, without requiring an extra judge API call
 for each cell. Both workflows use API keys in GitHub, not a runner subscription
 login. Local legacy Codex runs without the key environment retain login support.
 
-All four workflows run on matching same-repository PRs and manual dispatch.
+All five workflows run on matching same-repository PRs and manual dispatch.
 Select the harness's workflow, then optionally filter provider, protocol or
 exact model. Unmatched filters fail. A selection containing only DMX-key or GLM
 cells skips. `fail-fast: false` preserves remaining results. The repository-wide
@@ -200,7 +212,11 @@ All jobs run on GitHub-hosted `ubuntu-latest` runners. Each live cell uses a
 fresh VM with Docker, OpenSSL and Python; the workflow sets up stable Rust
 through the repository's shared action and restores cached Cargo build outputs.
 The matrix and randomized Codex E2E jobs share the `agent-e2e` Rust cache key.
-The workflow selects Node.js 24 and installs only the cell's client into
+Crush jobs install `xxhash` for session verification and check the SHA-256
+digest of the [Crush 1.1.0 Linux release](../ci/install_crush.sh) before
+extraction. Local Crush runs require this version and `xxhsum` with XXH3
+support.
+For Node clients the workflow selects Node.js 24 and installs only the cell's client into
 its temporary job directory: Codex `0.163.0`, Claude Code `2.1.206`, or DSH
 `0.2.0-rc.2`. Hermes is fetched from the immutable upstream commit in
 [`scripts/ci/hermes-revision.txt`](../ci/hermes-revision.txt) and installed using
@@ -227,10 +243,12 @@ Local Linux runs need the same bubblewrap/AppArmor prerequisites.
 
 ```bash
 python3 -m scripts.agent_matrix_ci plan
+python3 -m scripts.agent_matrix_ci plan --harness crush
+python3 -m unittest scripts.tests.test_agent_crush_matrix
 python3 -m scripts.agent_matrix_ci plan --harness codex --provider deepseek
 python3 -m unittest discover -s scripts/tests -p 'test_agent_*py'
-python3 -m ruff check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py
-python3 -m ruff format --check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py
+python3 -m ruff check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py scripts/tests/test_agent_crush_matrix.py
+python3 -m ruff format --check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py scripts/tests/test_agent_crush_matrix.py
 ```
 
 For a real local run, select an `id` from `plan`, provide the corresponding raw

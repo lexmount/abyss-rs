@@ -13,6 +13,7 @@ from scripts.agent_e2e_ci.process import CommandRunner, OrchestrationError
 from scripts.agent_e2e_ci.stack import TestStack
 
 from .catalog import MatrixCase
+from .crush import CrushClient
 from .hermes import HermesClient
 
 
@@ -27,19 +28,25 @@ class HeadlessClient:
             "codex": "codex",
             "claude-code": "claude",
             "deepseek-harness": "dsh",
+            "crush": "crush",
             "hermes": "hermes",
         }[self.case.harness]
 
     def preflight(self) -> dict[str, str]:
-        if self.case.harness != "hermes":
+        if self.case.harness not in ("hermes", "crush"):
             return self._preflight(None)
         with tempfile.TemporaryDirectory(prefix="abyss-matrix-preflight-") as home:
             environment = self.base_environment()
-            environment.update(HERMES_HOME=home, HERMES_DISABLE_LAZY_INSTALLS="1")
+            if self.case.harness == "crush":
+                environment.update(HOME=home, CRUSH_CLIENT_SERVER="false")
+            else:
+                environment.update(HERMES_HOME=home, HERMES_DISABLE_LAZY_INSTALLS="1")
             return self._preflight(environment)
 
     def _preflight(self, environment: dict[str, str] | None) -> dict[str, str]:
         required = (self.executable, "cargo", "docker", "openssl")
+        if self.executable == "crush":
+            required += ("xxhsum",)
         missing = [name for name in required if not shutil.which(name)]
         if missing:
             raise OrchestrationError(
@@ -63,6 +70,7 @@ class HeadlessClient:
             ),
             "claude": ("--bare", "--setting-sources", "--include-partial-messages"),
             "dsh": ("--profile", "--patch"),
+            "crush": ("--quiet", "--debug", "--data-dir"),
             "hermes": (
                 "--format",
                 "--resume",
@@ -79,6 +87,8 @@ class HeadlessClient:
         )
         if self.executable == "hermes":
             command = ["hermes", "chat", "--help"]
+        if self.executable == "crush":
+            command = ["crush", "run", "--help"]
         help_text = self.commands.run(command, env=environment, timeout=30).stdout
         if any(option not in help_text for option in options[self.executable]):
             raise OrchestrationError(
@@ -188,6 +198,8 @@ class HeadlessClient:
                 "--print",
             ], environment
         environment["MATRIX_PROVIDER_KEY"] = key
+        if case.harness == "crush":
+            return CrushClient(case).invocation(workspace, environment)
         if case.harness == "hermes":
             return HermesClient(case).invocation(workspace, stack, environment)
         environment["DSH_HOME"] = str(workspace.parent / "dsh-home")

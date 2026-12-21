@@ -24,6 +24,7 @@ from scripts.agent_e2e_ci.stack import TestStack
 
 from .catalog import MatrixCase, MatrixCatalog
 from .clients import HeadlessClient
+from .crush import CrushClient
 from .transcript import Transcript
 from .verification import MatrixVerifier, SecretRedactor
 
@@ -82,13 +83,22 @@ class MatrixApplication:
                 "Do not edit any files, use the network, or read anything outside this workspace."
             )
             result = self._run_client(client, workspace, stack, prompt)
+            # Crush may echo a provider's partially masked key on auth errors.
+            # Keep diagnostics private even when the full secret was redacted.
+            if self.case.harness == "crush":
+                result = replace(
+                    result, stderr="", stdout="" if result.returncode else result.stdout
+                )
             report["process"] = {
                 "exit_code": result.returncode,
                 "timed_out": result.timed_out,
                 "stdout": result.stdout[-16000:],
                 "stderr": result.stderr[-8000:],
             }
-            native = Transcript.parse(self.case.harness, result.stdout)
+            if self.case.harness == "crush":
+                native = CrushClient(self.case).transcript(workspace, result.stdout)
+            else:
+                native = Transcript.parse(self.case.harness, result.stdout)
             events = self._collect(stack)
             health = stack.health_snapshot()
             healthy = (
