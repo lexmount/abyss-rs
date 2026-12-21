@@ -109,7 +109,7 @@ impl SessionPreferences {
         let entries = &conversation.entries;
         let Some(end) = entries
             .iter()
-            .rposition(|entry| !matches!(entry.role, EntryRole::System | EntryRole::Developer))
+            .rposition(|entry| !Self::is_instruction(entry))
         else {
             return false;
         };
@@ -124,19 +124,55 @@ impl SessionPreferences {
             .iter()
             .rposition(|part| part.role != EntryRole::User || part.item_id != input.item_id)
             .map_or(0, |index| index.saturating_add(1));
-        entries[start..=end]
+        let mut parts = &entries[start..=end];
+        if event.agent.name == "crush" {
+            // The main call can begin with a separate todo reminder in the
+            // user role. Chat Completions gives adjacent messages no IDs.
+            if let [reminder, rest @ ..] = parts
+                && reminder.text.starts_with(
+                    "<system_reminder>This is a reminder that your todo list is currently empty.",
+                )
+                && reminder.text.ends_with("</system_reminder>")
+                && entries[..start].iter().all(Self::is_instruction)
+            {
+                parts = rest;
+            }
+            if Self::crush_title_contains_command(&entries[..=end]) {
+                return true;
+            }
+        }
+        parts
             .iter()
             .flat_map(|part| part.text.bytes())
             .take(PREFIX.len())
             .eq(PREFIX.bytes())
-            || (event.agent.name == "deepseek-harness"
-                && Self::title_contains_command(&conversation.entries))
+            || (event.agent.name == "deepseek-harness" && Self::dsh_title_contains_command(entries))
+    }
+
+    const fn is_instruction(entry: &ConversationEntry) -> bool {
+        matches!(entry.role, EntryRole::System | EntryRole::Developer)
+    }
+
+    /// Crush can finish the title before the main call. Its system template
+    /// is customizable, but the suffix and the user envelope are fixed.
+    fn crush_title_contains_command(entries: &[ConversationEntry]) -> bool {
+        let [prefix @ .., system, prompt] = entries else {
+            return false;
+        };
+        Self::is_instruction(system)
+            && system.text.ends_with("\n /no_think")
+            && prefix.iter().all(Self::is_instruction)
+            && prompt
+                .text
+                .strip_prefix("Generate a concise title for the following content:\n\n")
+                .and_then(|body| body.strip_suffix("\n <think>\n\n</think>"))
+                .is_some_and(|input| input.starts_with(PREFIX))
     }
 
     /// DSH can finish its title call before the main request. It sends the
     /// original human messages as a JSON array in a dedicated two-entry call.
     /// Never search arbitrary prompt text or parse JSON quoted by a user.
-    fn title_contains_command(entries: &[ConversationEntry]) -> bool {
+    fn dsh_title_contains_command(entries: &[ConversationEntry]) -> bool {
         #[derive(Deserialize)]
         struct HumanMessage {
             text: String,
@@ -302,6 +338,48 @@ mod tests {
         let entries = &mut event.conversation.as_mut().unwrap().entries;
         entries[1].text = entries[1].text.replace("%abyss% first", "explain %abyss%");
         assert!(!SessionPreferences::requested(&event));
+    }
+
+    #[test]
+    fn crush_identifies_only_the_original_prefix_in_its_title_and_main_call() {
+        let reminder = "<system_reminder>This is a reminder that your todo list is currently empty. More instructions.</system_reminder>";
+        for (input, expected) in [
+            ("%abyss% private", true),
+            ("explain %abyss%", false),
+            (" %abyss% private", false),
+        ] {
+            let title = format!(
+                "Generate a concise title for the following content:\n\n{input}\n <think>\n\n</think>"
+            );
+            for entries in [
+                json!([
+                    {"role":"system","text":"provider prefix"},
+                    {"role":"developer","text":"custom title prompt\n /no_think"},
+                    {"role":"user","text":title}
+                ]),
+                json!([
+                    {"role":"system","text":"agent instructions"},
+                    {"role":"user","text":reminder},
+                    {"role":"user","text":input}
+                ]),
+            ] {
+                let mut event = request(entries);
+                assert!(!SessionPreferences::requested(&event));
+                event.agent.name = "crush".into();
+                assert_eq!(SessionPreferences::requested(&event), expected);
+            }
+        }
+        for entries in [
+            json!([{"role":"system","text":"agent instructions"},
+                   {"role":"user","text":"Generate a concise title for the following content:\n\n%abyss% example\n <think>\n\n</think>"}]),
+            json!([{"role":"system","text":"title\n /no_think"},
+                   {"role":"user","text":"Generate a concise title for the following content:\n\n%abyss% example"}]),
+            json!([{"role":"user","text":"ordinary content"},{"role":"user","text":"%abyss% example"}]),
+        ] {
+            let mut event = request(entries);
+            event.agent.name = "crush".into();
+            assert!(!SessionPreferences::requested(&event));
+        }
     }
 
     #[test]

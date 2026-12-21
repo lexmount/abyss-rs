@@ -32,7 +32,15 @@ the first block in the final user run is the boundary there. This accounts
 for runtime context appended by DSH. DSH can send a title request first.
 For its dedicated title prompt, read only the structured human messages
 in the JSON array and apply the same prefix rule. Otherwise a derived
-title can disclose the first prompt before the main exchange arrives. A stable session ID is necessary for
+title can disclose the first prompt before the main exchange arrives.
+
+[Crush](observe-crush.md) also sends a title concurrently. For its dedicated
+title call, check the beginning of the wrapped user text. Its main call can
+begin with an empty-todo reminder in a separate user block. Skip just that
+leading reminder before checking the first input. Both calls carry the same
+session hash.
+
+A stable session ID is necessary for
 cross-turn behavior. For the Messages parser's host-wide unattributed
 placeholder, scope a choice to the provider response ID shared by both sides.
 If neither identity exists, only the command itself can be identified.

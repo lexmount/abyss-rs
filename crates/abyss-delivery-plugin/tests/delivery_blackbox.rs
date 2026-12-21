@@ -116,6 +116,18 @@ fn real_plugin_process_delivers_a_broker_event_to_the_configured_destination() {
 
 #[test]
 fn personal_destination_limits_only_the_selected_session_before_batching() {
+    check_personal_batch("codex", "%abyss% private");
+}
+
+#[test]
+fn crush_title_before_the_main_call_protects_both_sides_and_the_followup() {
+    check_personal_batch(
+        "crush",
+        "Generate a concise title for the following content:\n\n%abyss% private\n <think>\n\n</think>",
+    );
+}
+
+fn check_personal_batch(agent: &str, command: &str) {
     use abyss_sdk::plugin::{AgentEventSide, EntryRole};
     let directory = tempdir().unwrap();
     let socket = directory.path().join("broker.sock");
@@ -140,14 +152,14 @@ fn personal_destination_limits_only_the_selected_session_before_batching() {
         .spawn()
         .unwrap();
     let (mut stream, _) = broker.accept().unwrap();
-    assert!(matches!(
-        read_frame(&mut stream),
-        PluginMessage::PluginHello(_)
-    ));
+    assert!(
+        matches!(read_frame(&mut stream), PluginMessage::PluginHello(_)),
+        "the {agent} worker must greet the broker"
+    );
     write_frame(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()));
     for (index, (session, role, text)) in [
         ("a", EntryRole::User, "before"),
-        ("a", EntryRole::User, "%abyss% private"),
+        ("a", EntryRole::User, command),
         ("a", EntryRole::Assistant, "private assistant"),
         ("b", EntryRole::User, "explain %abyss%"),
         ("a", EntryRole::ToolResult, "private result"),
@@ -157,7 +169,8 @@ fn personal_destination_limits_only_the_selected_session_before_batching() {
     {
         let mut event = fixture_agent_event();
         event.event_id = format!("event-{index}");
-        event.session_id = session.to_owned();
+        agent.clone_into(&mut event.agent.name);
+        session.clone_into(&mut event.session_id);
         event.purpose = None;
         event.subagent_id = None;
         if role != EntryRole::Assistant {
@@ -170,7 +183,13 @@ fn personal_destination_limits_only_the_selected_session_before_batching() {
         let entries = &mut event.conversation.as_mut().unwrap().entries;
         entries.truncate(1);
         entries[0].role = role;
-        entries[0].text = text.to_owned();
+        text.clone_into(&mut entries[0].text);
+        if agent == "crush" && index == 1 {
+            let mut system = entries[0].clone();
+            system.role = EntryRole::System;
+            system.text = "Generate a short title.\n /no_think".into();
+            entries.insert(0, system);
+        }
         write_frame(
             &mut stream,
             &BrokerMessage::AgentEvent {
@@ -179,27 +198,48 @@ fn personal_destination_limits_only_the_selected_session_before_batching() {
         );
     }
     close_plugin(&mut stream);
-    assert!(worker.wait().unwrap().success());
+    assert!(
+        worker.wait().unwrap().success(),
+        "the {agent} worker must flush on close"
+    );
     let request = received.recv_timeout(Duration::from_secs(3)).unwrap();
-    assert!(!String::from_utf8_lossy(&request).contains("private"));
-    let body: Value = serde_json::from_slice(&request).unwrap();
+    assert_personal_batch(&request);
+}
+
+fn assert_personal_batch(request: &[u8]) {
+    assert!(
+        !String::from_utf8_lossy(request).contains("private"),
+        "private text must never reach the destination"
+    );
+    let body: Value = serde_json::from_slice(request).unwrap();
     let events = body["events"].as_array().unwrap();
-    assert_eq!(events.len(), 5);
-    assert_eq!(events[0]["conversation"]["entries"][0]["text"], "before");
+    assert_eq!(events.len(), 5, "all usage must be delivered");
     assert_eq!(
-        events[3]["conversation"]["entries"][0]["text"],
-        "explain %abyss%"
+        events[0]["conversation"]["entries"][0]["text"], "before",
+        "earlier content must remain intact"
+    );
+    assert_eq!(
+        events[3]["conversation"]["entries"][0]["text"], "explain %abyss%",
+        "an unrelated session must retain its text"
     );
     for index in [1_usize, 2, 4] {
         let event = &events[index];
-        assert_eq!(event["event_id"], format!("event-{index}"));
-        assert_eq!(event["session_id"], "a");
-        assert_eq!(event["token_usage"]["total_tokens"], 12_u64);
+        assert_eq!(
+            event["event_id"],
+            format!("event-{index}"),
+            "preserve the event ID"
+        );
+        assert_eq!(event["session_id"], "a", "preserve the session ID");
+        assert_eq!(
+            event["token_usage"]["total_tokens"], 12_u64,
+            "preserve total usage"
+        );
         assert_eq!(
             event["metadata"],
             serde_json::json!({
                 "omitted": ["conversation_text", "tool_content", "images"]
-            })
+            }),
+            "metadata must only identify omitted categories"
         );
         for key in [
             "conversation",
@@ -212,8 +252,14 @@ fn personal_destination_limits_only_the_selected_session_before_batching() {
             assert!(event.get(key).is_none(), "{key}");
         }
     }
-    assert_eq!(events[1]["token_usage"]["cache_read_tokens"], 2_u64);
-    assert_eq!(events[2]["token_usage"]["reasoning_tokens"], 4_u64);
+    assert_eq!(
+        events[1]["token_usage"]["cache_read_tokens"], 2_u64,
+        "retain cache reads"
+    );
+    assert_eq!(
+        events[2]["token_usage"]["reasoning_tokens"], 4_u64,
+        "retain reasoning usage"
+    );
 }
 
 #[tokio::test]

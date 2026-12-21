@@ -34,6 +34,19 @@ directory with `abyss run -- crush run 'Reply with the word amber.'`.
 Use a unique prompt to locate the request and response in your own store.
 Configure trust for the broker CA in the test process if needed.
 
+## Personal delivery
+
+Crush v1.1.0 sends the first user input concurrently in two calls. The
+[title call](https://github.com/charmbracelet/crush/blob/v1.1.0/internal/agent/agent.go#L2832)
+wraps the input in a fixed instruction. The main call may put a
+[todo reminder](https://github.com/charmbracelet/crush/blob/v1.1.0/internal/agent/agent.go#L2319)
+in a separate user block first. Either call can finish first. A delegated
+[personal store](session-usage-only.md) checks the original input prefix in
+both forms before batching. Only the Crush identity admits these wrappers.
+The title template can be customized, so its fixed system suffix and user
+envelope identify the dedicated call. Other destinations keep their existing
+capture behavior.
+
 ## Verification
 
 - [Detector tests](../crates/abyss-agent-hook/src/harness/registry/crush.rs)
@@ -42,6 +55,9 @@ Configure trust for the broker CA in the test process if needed.
   check session attribution, competing clients and retention.
 - [Broker black box](../scripts/blackbox_agent_parsing.py) checks published
   events against a local provider. Run `make test-blackbox-request-blocking`.
+- [Delivery tests](../crates/abyss-delivery-plugin/tests/delivery_blackbox.rs)
+  send the title first and verify that the request and response retain only
+  usage in the selected session.
 - Verify live calls using Crush and DSH on the same provider, then check
   Codex separately. Match the marked inputs and visible replies to the
   persisted events. The PR records the tested revision and results.
