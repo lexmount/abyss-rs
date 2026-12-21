@@ -1,5 +1,5 @@
 //! Kiro CLI uses the AWS SDK's legacy Amazon Q application identifier.
-//! The current message's origin confirms the client once its body is decoded.
+//! The decoded origin confirms the client for both wire formats.
 
 use crate::harness::{BuiltInHarness, HarnessDetection};
 
@@ -9,13 +9,25 @@ pub(super) struct KiroCliDetector;
 
 impl HarnessDetector for KiroCliDetector {
     fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection> {
-        if !crate::kiro::is_generation(request.flow, request.method, request.uri, request.headers)
-            || request
-                .payload?
-                .pointer("/conversationState/currentMessage/userInputMessage/origin")?
-                .as_str()?
-                != "KIRO_CLI"
-        {
+        let payload = request.payload?;
+        let origin = if crate::kiro::is_generation(
+            request.flow,
+            request.method,
+            request.uri,
+            request.headers,
+        ) {
+            payload.pointer("/conversationState/currentMessage/userInputMessage/origin")
+        } else if crate::kiro::is_responses(
+            request.flow,
+            request.method,
+            request.uri,
+            request.headers,
+        ) {
+            payload.get("origin")
+        } else {
+            return None;
+        };
+        if origin?.as_str()? != "KIRO_CLI" {
             return None;
         }
         let agents = ["user-agent", "x-amz-user-agent"]

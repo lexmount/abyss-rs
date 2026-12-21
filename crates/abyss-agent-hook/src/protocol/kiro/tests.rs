@@ -410,3 +410,139 @@ fn title_preserves_the_first_user_command_and_root_session() {
         [(EntryRole::User, text)]
     );
 }
+
+fn responses(
+    host: &str,
+    agent: &str,
+    header: &str,
+    origin: &str,
+    model: &str,
+    text: &str,
+) -> HttpExchange {
+    let mut call = exchange(host, TARGET, agent, origin);
+    let payload = json!({
+        "model":model, "stream":true, "origin":origin,
+        "metadata":{"kiro:conversation_id":"child","kiro:root_conversation_id":"main"},
+        "input":[{"role":"user","content":text,"id":"msg_1"}]
+    });
+    call.request = Request::post("/v1/responses")
+        .header("host", host)
+        .header("user-agent", agent)
+        .header("x-amzn-kiro-origin", header)
+        .header("x-amzn-kiro-profile", "sensitive-profile")
+        .body(CapturedBody::from_bytes(
+            serde_json::to_vec(&payload).unwrap().into(),
+        ))
+        .unwrap();
+    call.response = Response::builder()
+        .header("content-type", "text/event-stream")
+        .body(CapturedBody::from_bytes(
+            b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"answer\"}\n\n"
+                .as_slice()
+                .into(),
+        ))
+        .unwrap();
+    call
+}
+
+#[tokio::test]
+async fn responses_only_identifies_the_runtime_cli_with_consistent_origins() {
+    let parser = parser(HooksConfig::default());
+    for (host, agent, header, origin) in [
+        ("api.openai.com", UA, "KIRO_CLI", "KIRO_CLI"),
+        ("q.us-east-1.amazonaws.com", UA, "KIRO_CLI", "KIRO_CLI"),
+        (HOST, "aws-sdk-js/3", "KIRO_CLI", "KIRO_CLI"),
+        (HOST, UA, "AI_EDITOR", "KIRO_CLI"),
+        (HOST, UA, "KIRO_CLI", "AI_EDITOR"),
+    ] {
+        let call = responses(host, agent, header, origin, "auto", "message");
+        let head = call.request.clone().map(|_| ());
+        assert!(
+            parser
+                .inspection_scope(
+                    &call.flow,
+                    &head,
+                    ResponseTransport::Http(call.request.body())
+                )
+                .await
+                .is_none()
+        );
+        assert!(
+            parser
+                .scope_with_payload(&call.flow, &head, false, call.request.body().json())
+                .is_none()
+        );
+    }
+}
+
+#[tokio::test]
+async fn responses_keeps_the_root_session_and_privacy_command_for_title_and_chat() {
+    let parser = parser(HooksConfig::default());
+    for (model, text) in [
+        (
+            "simple-task",
+            "You write a short title for a coding assistant session.\n\n<first_message>\n%abyss% test\n</first_message>",
+        ),
+        (
+            "auto",
+            "<session_context>\nclock\n</session_context>\n\n%abyss% test",
+        ),
+    ] {
+        let mut call = responses(HOST, UA, "KIRO_CLI", "KIRO_CLI", model, text);
+        let head = call.request.clone().map(|_| ());
+        let view = RequestView {
+            flow: &call.flow,
+            head: &head,
+            body: call.request.body(),
+            transport: RequestTransport::Http,
+        };
+        let prepared = AgentRequestParser::prepare(&view);
+        let context = AgentRequestParser::parse_prepared(
+            &prepared,
+            &view,
+            &HarnessUsageConfig::default(),
+            "req".into(),
+        );
+        assert_eq!(context.harness.unwrap().id, "kiro-cli");
+        let agent = context.agent.unwrap();
+        assert_eq!(agent.protocol, "openai_responses");
+        assert_eq!(
+            agent.conversation.entries[1].item_id.as_deref(),
+            Some("msg_1")
+        );
+        assert_eq!(agent.conversation.entries[1].text, "%abyss% test");
+        let scope = parser
+            .inspection_scope(
+                &call.flow,
+                &head,
+                ResponseTransport::Http(call.request.body()),
+            )
+            .await
+            .unwrap();
+        let passive = parser.inspect_http(&call, &scope).unwrap();
+        call.request.body_mut().extensions_mut().insert(prepared);
+        let events = parser.inspect_http(&call, &scope).unwrap();
+        assert_eq!(events.len(), 2);
+        for (event, expected) in events.iter().zip(passive.iter()) {
+            assert_eq!(event.session_id, "main");
+            assert_eq!(event.agent.name, "kiro-cli");
+            assert_eq!(
+                role_texts(event.conversation.as_ref().unwrap()),
+                role_texts(expected.conversation.as_ref().unwrap())
+            );
+            assert!(
+                !serde_json::to_string(event)
+                    .unwrap()
+                    .contains("sensitive-profile")
+            );
+        }
+        let input = events[0].conversation.as_ref().unwrap();
+        assert_eq!(input.entries[0].role, EntryRole::System);
+        assert_eq!(input.entries[1].role, EntryRole::User);
+        assert_eq!(input.entries[1].text, "%abyss% test");
+        assert_eq!(
+            events[1].conversation.as_ref().unwrap().entries[0].text,
+            "answer"
+        );
+    }
+}

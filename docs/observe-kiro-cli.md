@@ -17,7 +17,7 @@ child process.
 ```sh
 abyss config harness enable kiro-cli
 SSL_CERT_FILE=/path/to/combined.pem NODE_EXTRA_CA_CERTS=/path/to/abyss-root-ca.pem \
-  abyss run -- kiro-cli chat --no-interactive 'Reply with just KIRO-CHECK-42'
+  abyss run -- kiro-cli chat --v3 --no-interactive --workspace-trust=untrusted 'Reply with just KIRO-CHECK-42'
 ```
 
 With conversation capture enabled, look for `KIRO-CHECK-42` in the dashboard.
@@ -45,16 +45,24 @@ Interception applies to the selected hosts. Event attribution is narrower.
 
 ## Detection and parsing
 
-Both Kiro CLI 3.13 engines send an AWS JSON POST to the root path with an
-`X-Amz-Target` ending in `GenerateAssistantResponse`. The parser accepts the
-specific `AmazonCodeWhispererStreamingService` and `KiroRuntimeService`
-operations. The harness registry checks for the exact SDK product token
-`app/AmazonQ-For-CLI` in either user-agent header. Once the body is available,
-the current message must also declare `origin: KIRO_CLI` before observation
-or response inspection selects this client. This excludes IDE requests and
-older Q clients with a shared SDK tag. An existing custom `kiro-cli` policy
-with explicit process matchers continues to use those matchers in place of
-the built-in detector.
+Kiro CLI 3.13 can send two different wire formats. Both require a POST to
+a listed service host and the exact SDK product token `app/AmazonQ-For-CLI`
+in either user-agent header. The client origin is validated before selecting
+a response plugin or publishing events.
+
+* AWS JSON calls use the root path and an `X-Amz-Target` of
+  `AmazonCodeWhispererStreamingService.GenerateAssistantResponse` or
+  `KiroRuntimeService.GenerateAssistantResponse`. The current user message
+  must declare `origin: KIRO_CLI`.
+* A signed-in V3 session can use `/v1/responses` on the Kiro runtime hosts.
+  Both `x-amzn-kiro-origin` and the top-level JSON origin must identify
+  `KIRO_CLI`. The existing Responses parser handles input items and SSE.
+  Only the detected Kiro client gets the CLI envelope and session handling.
+  The profile header is redacted alongside other account identifiers.
+
+This excludes IDE requests and older Q clients with a shared SDK tag.
+A custom `kiro-cli` policy with explicit process matchers continues to use
+those matchers in place of the built-in detector.
 
 The parser reuses a prepared request when available. It reads history in
 order, then the current message, separating CLI context from user input.
@@ -62,7 +70,8 @@ V3 may send the first message to a title model before the main call returns.
 The parser splits the dedicated title envelope into instructions and user
 input and uses `rootConversationId` when present. This preserves the personal
 delivery worker's [usage-only prefix](../crates/abyss-delivery-plugin/README.md#personal-session-privacy)
-on either arrival order. Other requests use `conversationId`.
+in either arrival order. AWS JSON falls back to `conversationId`. Responses
+uses `metadata["kiro:root_conversation_id"]` or `metadata["kiro:conversation_id"]`.
 
 The Smithy decoder validates lengths and both checksums for each
 [Amazon Event Stream](https://smithy.io/2.0/aws/amazon-eventstream.html)

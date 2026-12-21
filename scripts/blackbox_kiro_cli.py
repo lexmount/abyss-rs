@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Kiro's binary response framing through a real broker and plugin."""
+"""Exercise Kiro's binary and Responses dialects through a real broker and plugin."""
 
 import concurrent.futures
 import gzip
@@ -43,6 +43,13 @@ REPLY = (
 )
 
 
+RESPONSES_REPLY = (
+    b'data: {"type":"response.output_text.delta","delta":"kiro "}\n\n'
+    b'data: {"type":"response.output_text.delta","delta":"answer"}\n\n'
+    b'data: {"type":"response.completed","response":{"id":"turn-2"}}\n\n'
+)
+
+
 class Provider(socketserver.BaseRequestHandler):
     def handle(self):
         head = read_head(self.request)
@@ -52,30 +59,63 @@ class Provider(socketserver.BaseRequestHandler):
             if line.startswith(b"content-length:")
         )
         self.server.bodies.append(exact(self.request, size))
+        if b"/v1/responses" in head.split(b"\r\n", 1)[0]:
+            reply, media_type = RESPONSES_REPLY, "text/event-stream"
+        else:
+            reply, media_type = REPLY, "application/vnd.amazon.eventstream"
         self.request.sendall(
-            b"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.amazon.eventstream\r\n"
-            + f"Content-Length: {len(REPLY)}\r\nConnection: close\r\n\r\n".encode()
-            + REPLY
+            f"HTTP/1.1 200 OK\r\nContent-Type: {media_type}\r\n".encode()
+            + f"Content-Length: {len(reply)}\r\nConnection: close\r\n\r\n".encode()
+            + reply
         )
 
 
-def send(broker, origin, source="KIRO_CLI", compressed=False):
-    message = {"origin": source, "modelId": "auto", "content": "kiro prompt"}
-    state = {"currentMessage": {"userInputMessage": message}, "conversationId": "c1"}
-    body = json.dumps({"conversationState": state}).encode()
+def send(broker, origin, source="KIRO_CLI", compressed=False, responses=False):
+    if responses:
+        path = "/v1/responses"
+        headers = b"X-Amzn-Kiro-Origin: KIRO_CLI\r\nContent-Type: application/json\r\n"
+        payload = {
+            "origin": source,
+            "model": "auto",
+            "metadata": {
+                "kiro:conversation_id": "child",
+                "kiro:root_conversation_id": "c1",
+            },
+            "input": [
+                {
+                    "role": "user",
+                    "content": "<session_context>\nclock\n</session_context>\n\nkiro prompt",
+                }
+            ],
+        }
+    else:
+        path = "/"
+        headers = (
+            b"X-Amz-Target: AmazonCodeWhispererStreamingService.GenerateAssistantResponse\r\n"
+            b"Content-Type: application/x-amz-json-1.0\r\n"
+        )
+        message = {"origin": source, "modelId": "auto", "content": "kiro prompt"}
+        state = {
+            "currentMessage": {"userInputMessage": message},
+            "conversationId": "c1",
+        }
+        payload = {"conversationState": state}
+    body = json.dumps(payload).encode()
     if compressed:
         body = gzip.compress(body)
     with socket.create_connection(broker.address, timeout=10) as stream:
         stream.sendall(
-            f"POST http://{HOST}/ HTTP/1.1\r\nHost: {HOST}\r\n".encode()
+            f"POST http://{HOST}{path} HTTP/1.1\r\nHost: {HOST}\r\n".encode()
             + b"User-Agent: aws-sdk-rust/1.6.0 md/appVersion-3.13.0 app/AmazonQ-For-CLI\r\n"
-            + b"X-Amz-Target: AmazonCodeWhispererStreamingService.GenerateAssistantResponse\r\n"
-            + b"Content-Type: application/x-amz-json-1.0\r\nAuthorization: Bearer fixture\r\n"
+            + headers
+            + b"Authorization: Bearer fixture\r\n"
             + (b"Content-Encoding: gzip\r\n" if compressed else b"")
             + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
             + body
         )
-        assert read_all(stream).split(b"\r\n\r\n", 1)[1] == REPLY
+        assert read_all(stream).split(b"\r\n\r\n", 1)[1] == (
+            RESPONSES_REPLY if responses else REPLY
+        )
         assert origin.bodies[-1] == body
 
 
@@ -85,6 +125,7 @@ def response_selection(broker, origin, endpoint):
         # These requests must pass without waiting for a response decision.
         for source in ["CLI", "AI_EDITOR"]:
             send(broker, origin, source)
+            send(broker, origin, source, responses=True)
         with concurrent.futures.ThreadPoolExecutor() as pool:
             client = pool.submit(send, broker, origin, compressed=True)
             frame = read_frame(plugin.stream)
@@ -101,7 +142,7 @@ def response_selection(broker, origin, endpoint):
         plugin.close()
 
 
-def checks(broker, origin, endpoint):
+def checks(broker, origin, endpoint, responses):
     policy = broker.request("GET", "/v1/hooks/config")
     usage = policy["harness_usage"]
     usage["enabled"] = True
@@ -112,16 +153,24 @@ def checks(broker, origin, endpoint):
         broker.request("PUT", "/v1/hooks/config", policy)
         plugin = Plugin(endpoint, inspect)
         try:
-            events = plugin.observe(lambda: send(broker, origin), 2)
+            events = plugin.observe(
+                lambda: send(broker, origin, responses=responses), 2
+            )
             assert [event["side"] for event in events] == ["request", "response"]
             for event, role, text in zip(
                 events, ["user", "assistant"], ["kiro prompt", "kiro answer"]
             ):
                 assert event["agent"]["name"] == "kiro-cli"
                 assert event["agent"]["version"] == "3.13.0"
-                assert event["session_id"] == "c1" and event["response_id"] == "turn-1"
+                assert event["session_id"] == "c1" and event["response_id"] == (
+                    "turn-2" if responses else "turn-1"
+                )
                 assert "Bearer fixture" not in json.dumps(event)
-                (entry,) = event["conversation"]["entries"]
+                entries = event["conversation"]["entries"]
+                if responses and role == "user":
+                    assert entries[0]["role"] == "system"
+                    assert entries[0]["text"] == ("clock" if retain else "")
+                entry = entries[-1]
                 assert entry["role"] == role
                 assert entry["text"] == (text if retain else "")
                 assert ("conversation_text" in event.get("omitted", [])) != retain
@@ -143,7 +192,8 @@ def main():
             broker = Broker(directory, proxy)
             try:
                 startup = json.loads((directory / "startup.json").read_text())
-                checks(broker, origin, startup["plugin_endpoint"])
+                for responses in [False, True]:
+                    checks(broker, origin, startup["plugin_endpoint"], responses)
                 response_selection(broker, origin, startup["plugin_endpoint"])
             finally:
                 broker.close()

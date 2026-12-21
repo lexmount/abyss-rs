@@ -100,6 +100,34 @@ impl Input {
     }
 }
 
+/// A Kiro Responses request identifies its conversation in namespaced
+/// metadata. Title and model calls have distinct conversation IDs.
+pub fn responses_session_id(payload: &Value) -> Option<&str> {
+    let metadata = payload.get("metadata")?;
+    string_field(metadata, "kiro:root_conversation_id")
+        .or_else(|| string_field(metadata, "kiro:conversation_id"))
+}
+
+/// Keep the standard Responses item IDs, tool calls and images. Split only
+/// user entries that carry the same envelopes as the AWS JSON protocol.
+pub fn split_responses_prompts(entries: &mut Vec<ConversationEntry>, model: Option<&str>) {
+    let original = std::mem::take(entries);
+    entries.reserve(original.len());
+    for entry in original {
+        if entry.role == EntryRole::User
+            && let (Some(context), prompt) = split_prompt(&entry.text, model)
+        {
+            entries.push(Projection::text(EntryRole::System, context));
+            entries.push(ConversationEntry {
+                text: prompt.to_owned(),
+                ..entry
+            });
+            continue;
+        }
+        entries.push(entry);
+    }
+}
+
 /// Split only complete, leading CLI envelopes. Preserve whitespace and literal
 /// delimiter text inside the user's prompt, including a second context block.
 fn split_prompt<'a>(text: &'a str, model: Option<&str>) -> (Option<&'a str>, &'a str) {

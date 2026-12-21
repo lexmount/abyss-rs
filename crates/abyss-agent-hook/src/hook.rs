@@ -149,7 +149,9 @@ impl AgentResponseParser {
     ) -> Option<ResponseScope> {
         // Q and Kiro share headers. Read the bounded body only on their
         // generation route, before publishing a harness to a response plugin.
-        if crate::kiro::is_generation(flow, head.method(), head.uri(), head.headers()) {
+        if crate::kiro::is_generation(flow, head.method(), head.uri(), head.headers())
+            || crate::kiro::is_responses(flow, head.method(), head.uri(), head.headers())
+        {
             let body = Self::request_body(head, transport).await?;
             return self.scope_with_payload(flow, head, true, body.json());
         }
@@ -232,7 +234,10 @@ impl AgentResponseParser {
 
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
-                parse_openai_exchange(exchange, protocol).map(|parsed| {
+                parse_openai_exchange(exchange, protocol).map(|mut parsed| {
+                    if detection.harness_id.as_str() == crate::BuiltInHarness::KiroCli.id() {
+                        crate::protocol::kiro::project_responses_exchange(exchange, &mut parsed);
+                    }
                     let declaration =
                         http_declaration(detection, exchange, parsed.client_metadata.as_ref());
                     self.normalize(

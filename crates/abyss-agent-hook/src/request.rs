@@ -90,7 +90,7 @@ impl AgentRequestParser {
         };
         let authority = request_host(request.head.headers(), request.head.uri())
             .or_else(|| flow_server_name(request.flow));
-        let (agent, parsing_status) = match (parsed.projection.as_ref(), payload) {
+        let (mut agent, parsing_status) = match (parsed.projection.as_ref(), payload) {
             (None, _) => (None, RequestParsingStatus::UnknownProtocol),
             (Some(_), None) => (None, RequestParsingStatus::InvalidPayload),
             (Some((protocol, content)), Some(_)) => Self::project(
@@ -111,6 +111,20 @@ impl AgentRequestParser {
                 .or_else(|| payload.and_then(|value| value.get("client_metadata"))),
         };
         let harness = Self::harness(request, config, client_metadata);
+        if let (Some(client), Some(agent)) = (&harness, &mut agent)
+            && client.id == crate::BuiltInHarness::KiroCli.id()
+            && crate::kiro::is_responses(
+                request.flow,
+                request.head.method(),
+                request.head.uri(),
+                request.head.headers(),
+            )
+        {
+            crate::protocol::kiro::split_responses_prompts(
+                &mut agent.conversation.entries,
+                agent.model.as_deref(),
+            );
+        }
         let mut context = AgentRequestContext {
             flow_id: request.flow.flow_id.to_string(),
             request_id,

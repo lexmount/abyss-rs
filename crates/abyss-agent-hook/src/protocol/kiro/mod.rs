@@ -1,4 +1,4 @@
-//! Kiro `GenerateAssistantResponse` joins JSON input and binary event frames.
+//! Kiro conversation envelopes for AWS JSON and Responses model operations.
 
 mod request;
 mod response;
@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use abyss_mitm::HttpExchange;
 use abyss_plugin_protocol::event::Conversation;
-pub use request::parse_request;
+pub use request::{parse_request, split_responses_prompts};
 
 use super::{
     LlmProtocol,
@@ -15,6 +15,26 @@ use super::{
     parser::prepared_for,
     shared::{digest::sha256_bytes_hex, http::header, json::string_field},
 };
+
+/// Apply Kiro envelopes after shared Responses parsing. Other clients on
+/// the same wire protocol keep their own session and input conventions.
+pub fn project_responses_exchange(
+    exchange: &HttpExchange,
+    parsed: &mut super::openai::ParsedOpenAiExchange,
+) {
+    let head = &exchange.request;
+    if crate::kiro::is_responses(&exchange.flow, head.method(), head.uri(), head.headers())
+        && let Some(payload) = head.body().json()
+    {
+        split_responses_prompts(
+            &mut parsed.request_conversation.entries,
+            payload["model"].as_str(),
+        );
+        if let Some(session) = request::responses_session_id(payload) {
+            session.clone_into(&mut parsed.session_id);
+        }
+    }
+}
 
 /// The broker may already have projected the input during request inspection.
 pub struct KiroExchange<'a> {
