@@ -206,6 +206,10 @@ Its explicit identity takes precedence over Codex/Claude Code compatibility
 fingerprints, including when capture for that client is disabled. Other ambiguous
 matches are skipped. Request headers provide attribution, not authenticated process identity.
 
+[Grok Build CLI](observe-grok-build.md) uses `grok-build`. Its client
+identifier takes precedence over the Cursor compatibility User-Agent
+even when observation is disabled.
+
 Cursor Local is built in as `cursor`; see [supported clients and native session
 headers](cursor.md). The ordinary Cursor cloud CLI uses a separate, unsupported
 RPC protocol.

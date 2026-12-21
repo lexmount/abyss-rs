@@ -1,5 +1,8 @@
 # Cursor Local
 
+[Grok Build CLI](observe-grok-build.md) can also send a Cursor User-Agent.
+Its explicit client marker takes precedence over the compatibility name.
+
 The built-in `cursor` harness observes provider requests from Cursor Local /
 Private Inference (`agent-local` or `cursor-agent-local`). It reuses the HTTP
 Chat Completions, Responses, and Anthropic Messages parsers.

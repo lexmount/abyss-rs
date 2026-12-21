@@ -326,6 +326,7 @@ mod tests {
         );
         for harness in [
             BuiltInHarness::DeepSeekHarness,
+            BuiltInHarness::GrokBuild,
             BuiltInHarness::Hermes,
             BuiltInHarness::Cursor,
             BuiltInHarness::OpenCode,

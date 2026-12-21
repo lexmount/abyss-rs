@@ -155,6 +155,12 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
                 &["api.deepseek.com"],
             ),
             tls_rule(
+                "decrypt-grok-build",
+                TlsDecryptionAction::Intercept,
+                true,
+                &["cli-chat-proxy.grok.com", "api.x.ai"],
+            ),
+            tls_rule(
                 "decrypt-glm-api",
                 TlsDecryptionAction::Intercept,
                 true,

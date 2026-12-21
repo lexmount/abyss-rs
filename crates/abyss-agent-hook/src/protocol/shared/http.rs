@@ -6,6 +6,12 @@ pub use crate::http_metadata::{flow_server_name, header, request_host};
 
 /// Reads session headers shared by the OpenAI and Anthropic protocol families.
 pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
+    // Grok's session spans all inference calls, including sub-conversations.
+    if crate::grok_build::is_cli(headers)
+        && let Some(session) = header(headers, "x-grok-session-id")
+    {
+        return Some(session);
+    }
     header(headers, "x-opencode-session-id")
         .or_else(|| header(headers, "x-opencode-session"))
         .or_else(|| {

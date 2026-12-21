@@ -8,6 +8,7 @@ mod codex;
 mod crush;
 mod cursor;
 mod deepseek_harness;
+mod grok_build;
 mod hermes;
 mod opencode;
 mod workbuddy;
@@ -58,7 +59,7 @@ impl HarnessRegistry {
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
         let request = HarnessRequest::new(flow, request);
-        let detectors: [&dyn HarnessDetector; 12] = [
+        let detectors: [&dyn HarnessDetector; 13] = [
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -66,6 +67,7 @@ impl HarnessRegistry {
             &claude_code::ClaudeCodeDetector,
             &deepseek_harness::DeepSeekHarnessDetector,
             &hermes::HermesDetector,
+            &grok_build::GrokBuildDetector,
             &cursor::CursorDetector,
             &workbuddy::WorkBuddyDetector,
             &opencode::OpenCodeDetector,
@@ -90,6 +92,15 @@ impl HarnessRegistry {
             detections.retain(|detection| {
                 !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
             });
+        }
+        // Grok Build's terminal also sends Cursor-CLI/unknown. Resolve
+        // the overlap before filtering disabled or custom identities.
+        if detections
+            .iter()
+            .any(|detection| detection.harness_id.as_str() == BuiltInHarness::GrokBuild.id())
+        {
+            detections
+                .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::Cursor.id());
         }
         detections.retain(|detection| {
             enabled(detection)
