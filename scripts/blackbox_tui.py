@@ -263,6 +263,7 @@ def verify(distribution, root):
             term.wait("Observed agents")
             term.key("3")
             term.wait("Mixed")
+            term.wait("kiro-cli")
             startup = json.loads((root / "runtime/startup-info.json").read_text())
             url = f"http://{startup['api_addr']}/v1/hooks/config"
             auth = "Bearer " + (root / "runtime/broker.token").read_text().strip()
