@@ -20,6 +20,8 @@ pub enum BuiltInHarness {
     ClaudeDesktop,
     /// DSH headless, TUI, and Web model traffic.
     DeepSeekHarness,
+    /// Grok Build CLI model traffic.
+    GrokBuild,
     /// Hermes Agent model traffic.
     Hermes,
     /// Cursor Local provider traffic.
@@ -47,6 +49,7 @@ impl BuiltInHarness {
             Self::ClaudeCode => "claude-code",
             Self::ClaudeDesktop => "claude-desktop",
             Self::DeepSeekHarness => "deepseek-harness",
+            Self::GrokBuild => "grok-build",
             Self::Hermes => "hermes",
             Self::Cursor => "cursor",
             Self::WorkBuddy => "workbuddy",
@@ -82,6 +85,7 @@ impl HarnessId {
                 | "claude-code"
                 | "claude-desktop"
                 | "deepseek-harness"
+                | "grok-build"
                 | "hermes"
                 | "cursor"
                 | "workbuddy"

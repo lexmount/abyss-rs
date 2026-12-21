@@ -44,3 +44,32 @@ fn only_an_omitted_mitm_section_receives_cli_policy_defaults() {
     empty.apply_cli_defaults();
     assert!(empty.mitm.unwrap().tls_decryption.rules.is_empty());
 }
+
+#[test]
+fn grok_build_defaults_select_inference_hosts_and_leave_login_alone() {
+    let seeded: RuntimePolicyFile =
+        toml::from_str(abyss_broker_config::runtime::CLI_DEFAULTS).unwrap();
+    let mut omitted: RuntimePolicyFile = toml::from_str("schema_version = 1").unwrap();
+    omitted.apply_cli_defaults();
+    for policy in [seeded, omitted] {
+        policy.validate().unwrap();
+        assert!(
+            policy
+                .hooks
+                .harness_usage
+                .config
+                .enabled_for_harness("grok-build")
+        );
+        let rules = policy.mitm.unwrap().tls_decryption.rules;
+        let rule = rules
+            .iter()
+            .find(|rule| rule.id == "decrypt-grok-build")
+            .unwrap();
+        assert!(rule.enabled);
+        assert_eq!(rule.action, abyss_mitm::TlsDecryptionAction::Intercept);
+        assert_eq!(
+            rule.destination_hosts,
+            ["cli-chat-proxy.grok.com", "api.x.ai"]
+        );
+    }
+}
