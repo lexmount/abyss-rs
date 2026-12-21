@@ -32,7 +32,7 @@ requires an explicit proxy and [separate opt-in](chatgpt-desktop-conversations.m
 The lists describe observation only. Capture defaults, model routing,
 storage, published interfaces and other repositories are unchanged.
 
-Check all eleven harness names, their supported interfaces and all seven
+Check all thirteen harness names, their supported interfaces and all seven
 vendors in each translation. Compare the link destinations with the
 existing Crush, OpenCode, DSH, Hermes and model guides. Open the GitHub previews
 at desktop and phone widths, check both themes, and follow the links.

@@ -1,0 +1,30 @@
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874240, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "The value of be"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "ta in `notes.txt"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "` is **2**."}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " It"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " is on line 2 of `"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "/root/harvest/review"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "/codebuddy-c"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "li/fixture/notes"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": ".txt`,"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " according"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " to the delegator agent."}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+data: {"id": "msg_011CiFGXGPsbr4BL7shJiKkN", "object": "chat.completion.chunk", "created": 1797874241, "model": "claude-haiku-5-5", "choices": [], "usage": {"prompt_tokens": 36466, "completion_tokens": 160, "total_tokens": 36626, "prompt_tokens_details": {"cached_tokens": 36207}}}
+
+data: [DONE]
+

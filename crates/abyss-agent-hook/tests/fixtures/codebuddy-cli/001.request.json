@@ -1,0 +1,109 @@
+{
+ "path": "/v1/chat/completions",
+ "headers": {
+  "content-type": "application/json",
+  "x-conversation-id": "01a297f3-c7d9-74b5-ae1d-679476508340",
+  "x-agent-runtime": "other",
+  "x-ide-type": "CLI",
+  "x-ide-name": "CLI",
+  "x-ide-version": "2.191.3",
+  "x-codebuddy-request": "1",
+  "x-request-id": "01a297f3d14b7428adcaf084531162c8",
+  "x-conversation-message-id": "01a297f3d14b7428adcaf084531162c8",
+  "x-conversation-request-id": "01a297f3cc1672b39f71170e181b0a63",
+  "x-root-request-id": "01a297f3cc1672b39f71170e181b0a63",
+  "x-agent-type": "main",
+  "x-agent-core": "agent-cli",
+  "x-feature-module": "cli_local",
+  "x-agent-purpose": "conversation",
+  "x-product": "SaaS",
+  "user-agent": "CLI/2.191.3 CodeBuddy/2.191.3"
+ },
+ "body": {
+  "model": "claude-haiku-5-5",
+  "messages": [
+   {
+    "content": "You are CodeBuddy Code.",
+    "role": "system"
+   },
+   {
+    "role": "user",
+    "content": "Use the Agent tool to launch a subagent whose task is: read notes.txt and report the value of alpha. Then tell me what the subagent reported."
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "Agent",
+     "description": "Launch a new agent to handle complex, multi-step tasks autonomously.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "description": {
+        "type": "string",
+        "description": "A short (3-5 word) description of the task. Defaults to `name` when omitted."
+       },
+       "prompt": {
+        "type": "string",
+        "description": "The task for the agent to perform"
+       },
+       "subagent_type": {
+        "type": "string",
+        "description": "The type of specialized agent to use for this task"
+       },
+       "model": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Model to use for this agent. Accepts a model ID, name, alias, or a routing value: \"inherit\" forces inheriting the parent session model, \"default\" falls back to default agent orchestration, \"lite\" favors fast and cost-effective models, and \"reasoning\" favors enhanced reasoning models."
+       },
+       "resume": {
+        "type": "string",
+        "description": "Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript."
+       },
+       "name": {
+        "type": "string",
+        "description": "Name for the spawned agent. Makes it addressable via SendMessage({to: name}) while running. The name \"team-lead\" is reserved for the leader created by TeamCreate \u2014 do NOT use it for spawned teammates; pick a role-based name like \"pm\", \"ui-designer\", \"fe-dev\", etc. Names must be unique within a team."
+       },
+       "team_name": {
+        "type": "string",
+        "description": "Deprecated; ignored. The session has a single implicit active team."
+       },
+       "mode": {
+        "type": "string",
+        "enum": [
+         "acceptEdits",
+         "bypassPermissions",
+         "default",
+         "plan",
+         "dontAsk",
+         "auto"
+        ],
+        "description": "Permission mode for spawned teammate (e.g., \"plan\" to require plan approval)."
+       },
+       "max_turns": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "description": "Maximum number of agentic turns (API round-trips) before stopping."
+       },
+       "run_in_background": {
+        "type": "boolean",
+        "description": "Set to true to run this agent in the background. Use TaskOutput to read the output later."
+       }
+      },
+      "required": [
+       "prompt"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+     }
+    }
+   }
+  ],
+  "max_tokens": 8192,
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
+ }
+}

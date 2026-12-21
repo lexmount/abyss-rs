@@ -35,6 +35,9 @@ pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
         .and_then(|headers| header(headers, REQUEST_CLASS));
     AgentDeclaration {
         purpose: (class == Some("compaction")).then_some(EventPurpose::Compaction),
+        // Subagent requests carry the session header of their main agent.
+        session_id: None,
+        launched_subagent: None,
         subagent_id: declared(AGENT_ID),
         parent_subagent_id: declared(PARENT_AGENT_ID),
         turn_id: declared(PROMPT_ID),

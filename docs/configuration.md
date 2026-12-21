@@ -196,6 +196,20 @@ WorkBuddy does not accept custom matchers, like other built-in identities.
 `X-Conversation-Request-ID` declares the user turn and is not used as a session
 identifier.
 
+The standalone CodeBuddy CLI is built in as `codebuddy-cli` and enabled by
+default. It is recognized from `X-IDE-Type: CLI` together with a
+`CodeBuddy/<version>` User-Agent product token, without source process
+metadata. WorkBuddy embeds the same agent core with its own product token and
+client type, and WorkBuddy's process identity takes precedence even when
+`workbuddy` is disabled. Subagent calls are attributed to the launching
+session. Existing custom matchers for `codebuddy-cli` take precedence over
+built-in detection. See [CodeBuddy CLI identity and sessions](codebuddy-cli.md).
+
+```toml
+[hooks.harness_usage.config.harnesses."codebuddy-cli"]
+enabled = true
+```
+
 Custom Harnesses can declare `process_names` and `application_ids` matchers in
 `runtime-policy.toml`; these use exact matches against platform-supplied source
 metadata.

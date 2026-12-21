@@ -51,6 +51,9 @@ pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
             .and_then(|metadata| string_field(metadata, "request_kind"))
             .filter(|kind| *kind == COMPACTION_REQUEST_KIND)
             .map(|_| EventPurpose::Compaction),
+        // The session header already names the session of every thread.
+        session_id: None,
+        launched_subagent: None,
         subagent_id: parent.and_then(|_| thread(THREAD_ID)).map(str::to_owned),
         parent_subagent_id: parent
             .filter(|parent| thread(SESSION_ID) != Some(*parent))

@@ -192,11 +192,14 @@ impl AgentRequestParser {
                         client_metadata,
                     },
                 );
+                // Inspection carries only what the request declares, without
+                // the observed subagent lineage.
+                let subagent_id = declaration.declared_subagent_id().map(str::to_owned);
                 RequestHarness {
                     id: detection.harness_id.as_str().to_owned(),
                     version: detection.version.clone(),
                     turn_id: declaration.turn_id,
-                    subagent_id: declaration.subagent_id,
+                    subagent_id,
                     parent_subagent_id: declaration.parent_subagent_id,
                     purpose: declaration.purpose,
                 }

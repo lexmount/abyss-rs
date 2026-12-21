@@ -1,0 +1,71 @@
+{
+ "path": "/v1/chat/completions",
+ "headers": {
+  "content-type": "application/json",
+  "x-conversation-id": "01a297f3-e431-7c0f-a318-1c01c9768573",
+  "x-agent-runtime": "other",
+  "x-ide-type": "CLI",
+  "x-ide-name": "CLI",
+  "x-ide-version": "2.191.3",
+  "x-request-id": "01a297f3e5c670808f7eb521fb3d111c",
+  "x-conversation-message-id": "01a297f3e5c670808f7eb521fb3d111c",
+  "x-conversation-request-id": "1597eeb5600449ab982b05a52f12d627",
+  "x-root-request-id": "01a297f3cc1672b39f71170e181b0a63",
+  "x-parent-conversation-id": "01a297f3-c7d9-74b5-ae1d-679476508340",
+  "x-agent-type": "subagent",
+  "x-agent-core": "agent-cli",
+  "x-feature-module": "cli_local",
+  "x-agent-purpose": "subagent:Explore",
+  "x-product": "SaaS",
+  "user-agent": "CLI/2.191.3 CodeBuddy/2.191.3"
+ },
+ "body": {
+  "model": "claude-haiku-5-5",
+  "messages": [
+   {
+    "content": "You are CodeBuddy Code.",
+    "role": "system"
+   },
+   {
+    "role": "user",
+    "content": "Read the file notes.txt in the working directory /workspace/fixture (if it is not there, search for it under that directory). Find the value of \"alpha\" in it and report that value back. Quote the line where alpha appears. Keep the report under 100 words. Do not modify any files."
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "Read",
+     "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "file_path": {
+        "type": "string",
+        "description": "The path to the file to read (can be absolute or relative)"
+       },
+       "offset": {
+        "type": "number",
+        "description": "The line number to start reading from. Only provide if the file is too large to read at once"
+       },
+       "limit": {
+        "type": "number",
+        "description": "The number of lines to read. Only provide if the file is too large to read at once."
+       }
+      },
+      "required": [
+       "file_path"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+     }
+    }
+   }
+  ],
+  "max_tokens": 8192,
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
+ }
+}

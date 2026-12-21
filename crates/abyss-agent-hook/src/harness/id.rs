@@ -28,6 +28,8 @@ pub enum BuiltInHarness {
     Cursor,
     /// Tencent `WorkBuddy` application traffic.
     WorkBuddy,
+    /// Tencent `CodeBuddy` command-line client traffic.
+    CodeBuddyCli,
     /// `OpenCode` provider traffic.
     OpenCode,
     /// Charm Crush model traffic.
@@ -53,6 +55,7 @@ impl BuiltInHarness {
             Self::Hermes => "hermes",
             Self::Cursor => "cursor",
             Self::WorkBuddy => "workbuddy",
+            Self::CodeBuddyCli => "codebuddy-cli",
             Self::OpenCode => "opencode",
             Self::Crush => "crush",
             Self::AntigravityCli => "antigravity-cli",
@@ -89,6 +92,7 @@ impl HarnessId {
                 | "hermes"
                 | "cursor"
                 | "workbuddy"
+                | "codebuddy-cli"
                 | "opencode"
                 | "crush"
                 | "antigravity"

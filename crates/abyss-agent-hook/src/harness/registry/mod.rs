@@ -4,6 +4,7 @@ mod antigravity;
 mod chatgpt;
 mod claude_code;
 mod claude_desktop;
+mod codebuddy;
 mod codex;
 mod crush;
 mod cursor;
@@ -47,6 +48,17 @@ pub(super) trait HarnessDetector {
     fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection>;
 }
 
+/// Clients whose explicit identity overrides the fingerprints of the clients
+/// they share request markers with.
+const EXPLICIT_IDENTITIES: [(BuiltInHarness, &[BuiltInHarness]); 3] = [
+    (
+        BuiltInHarness::Hermes,
+        &[BuiltInHarness::Codex, BuiltInHarness::ClaudeCode],
+    ),
+    (BuiltInHarness::GrokBuild, &[BuiltInHarness::Cursor]),
+    (BuiltInHarness::WorkBuddy, &[BuiltInHarness::CodeBuddyCli]),
+];
+
 /// Stateless detector registry evaluated against the current policy snapshot.
 pub struct HarnessRegistry;
 
@@ -59,7 +71,7 @@ impl HarnessRegistry {
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
         let request = HarnessRequest::new(flow, request);
-        let detectors: [&dyn HarnessDetector; 13] = [
+        let detectors: [&dyn HarnessDetector; 14] = [
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -70,6 +82,7 @@ impl HarnessRegistry {
             &grok_build::GrokBuildDetector,
             &cursor::CursorDetector,
             &workbuddy::WorkBuddyDetector,
+            &codebuddy::CodeBuddyCliDetector,
             &opencode::OpenCodeDetector,
             &crush::CrushDetector,
             &antigravity::AntigravityDetector,
@@ -82,26 +95,21 @@ impl HarnessRegistry {
             .filter_map(|detector| detector.detect(&request))
             .collect();
 
-        // Hermes can send Codex/Claude compatibility fingerprints.
-        // Apply their explicit identity before policy filtering so disabling
-        // one cannot relabel its traffic as the impersonated client.
-        if detections
+        // Some clients carry another client's request fingerprints: Hermes
+        // sends Codex/Claude compatibility headers, Grok Build's terminal also
+        // sends Cursor-CLI/unknown, and WorkBuddy runs the CodeBuddy agent
+        // core. Apply their explicit identity before policy filtering so
+        // disabling one cannot relabel its traffic as the other.
+        let overridden: Box<[&str]> = EXPLICIT_IDENTITIES
             .iter()
-            .any(|detection| detection.harness_id.as_str() == "hermes")
-        {
-            detections.retain(|detection| {
-                !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
-            });
-        }
-        // Grok Build's terminal also sends Cursor-CLI/unknown. Resolve
-        // the overlap before filtering disabled or custom identities.
-        if detections
-            .iter()
-            .any(|detection| detection.harness_id.as_str() == BuiltInHarness::GrokBuild.id())
-        {
-            detections
-                .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::Cursor.id());
-        }
+            .filter(|(explicit, _)| {
+                detections
+                    .iter()
+                    .any(|detection| detection.harness_id.as_str() == explicit.id())
+            })
+            .flat_map(|(_, overridden)| overridden.iter().map(|harness| harness.id()))
+            .collect();
+        detections.retain(|detection| !overridden.contains(&detection.harness_id.as_str()));
         detections.retain(|detection| {
             enabled(detection)
                 && config
@@ -143,6 +151,7 @@ impl HarnessRegistry {
             id if id == BuiltInHarness::Hermes.id() => hermes::declare(source),
             id if id == BuiltInHarness::Cursor.id() => cursor::declare(source),
             id if id == BuiltInHarness::WorkBuddy.id() => workbuddy::declare(source),
+            id if id == BuiltInHarness::CodeBuddyCli.id() => codebuddy::declare(source),
             id if id == BuiltInHarness::OpenCode.id() => opencode::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>

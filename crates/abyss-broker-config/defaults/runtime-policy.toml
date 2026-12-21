@@ -125,6 +125,10 @@ enabled = true
 [hooks.harness_usage.config.harnesses.cursor]
 enabled = true
 
+# The standalone CodeBuddy CLI; WorkBuddy's embedded agent core stays `workbuddy`.
+[hooks.harness_usage.config.harnesses."codebuddy-cli"]
+enabled = true
+
 [hooks.harness_usage.config.harnesses.opencode]
 enabled = true
 

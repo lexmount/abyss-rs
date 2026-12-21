@@ -1476,6 +1476,10 @@ const fn broker_binary() -> &'static str {
 }
 
 #[cfg(unix)]
+#[path = "scenarios/codebuddy_cli.rs"]
+mod codebuddy_cli;
+
+#[cfg(unix)]
 #[path = "scenarios/compatible_providers.rs"]
 mod compatible_providers;
 

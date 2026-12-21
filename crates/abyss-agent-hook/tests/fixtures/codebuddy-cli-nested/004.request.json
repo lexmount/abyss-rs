@@ -1,0 +1,89 @@
+{
+ "path": "/v1/chat/completions",
+ "headers": {
+  "content-type": "application/json",
+  "x-conversation-id": "01a299a7-a5ec-7706-b8c3-30aeb032c038",
+  "x-agent-runtime": "other",
+  "x-ide-type": "CLI",
+  "x-ide-name": "CLI",
+  "x-ide-version": "2.191.3",
+  "x-request-id": "01a299a7b1fc75a6b96fa8ef4bcd2a8d",
+  "x-conversation-message-id": "01a299a7b1fc75a6b96fa8ef4bcd2a8d",
+  "x-conversation-request-id": "f6120dd90fd7429aac028af04b545b84",
+  "x-root-request-id": "01a299a7838678438a6a54c075329110",
+  "x-parent-conversation-id": "01a299a7-9481-758f-97b2-05bf79d7eda2",
+  "x-agent-type": "subagent",
+  "x-agent-core": "agent-cli",
+  "x-feature-module": "cli_local",
+  "x-agent-purpose": "subagent:Explore",
+  "x-product": "SaaS",
+  "user-agent": "CLI/2.191.3 CodeBuddy/2.191.3"
+ },
+ "body": {
+  "model": "claude-haiku-5-5",
+  "messages": [
+   {
+    "content": "You are CodeBuddy Code.",
+    "role": "system"
+   },
+   {
+    "role": "user",
+    "content": "Read the file notes.txt in the working directory /workspace/fixture. Find the value of \"beta\" in it. Report back only the exact value of beta and the file path plus the line number where you found it. If the file does not exist or has no beta entry, say so plainly. Do not modify any files."
+   },
+   {
+    "role": "assistant",
+    "tool_calls": [
+     {
+      "id": "toolu_01VG6jxyQZCCLZrxAwJCZkNN",
+      "type": "function",
+      "function": {
+       "name": "Read",
+       "arguments": "{\"file_path\": \"/workspace/fixture/notes.txt\"}"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "toolu_01VG6jxyQZCCLZrxAwJCZkNN",
+    "content": "   1\u2192alpha=1\n   2\u2192beta=2\n<system-reminder data-role=\"tool-hint\">Read lines 1-2 of 2 (15 bytes).</system-reminder>"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "Read",
+     "description": "Reads a file from the local filesystem. You can access any file directly by using this tool.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "file_path": {
+        "type": "string",
+        "description": "The path to the file to read (can be absolute or relative)"
+       },
+       "offset": {
+        "type": "number",
+        "description": "The line number to start reading from. Only provide if the file is too large to read at once"
+       },
+       "limit": {
+        "type": "number",
+        "description": "The number of lines to read. Only provide if the file is too large to read at once."
+       }
+      },
+      "required": [
+       "file_path"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+     }
+    }
+   }
+  ],
+  "max_tokens": 8192,
+  "stream": true,
+  "stream_options": {
+   "include_usage": true
+  }
+ }
+}

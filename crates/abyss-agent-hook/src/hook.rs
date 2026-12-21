@@ -15,7 +15,9 @@ use crate::{
     config::{HarnessUsageHookConfig, HooksRuntimeConfig},
     delivery::{AgentEventSink, EventDelivery},
     event::{ExchangePassthrough, NormalizableExchange, NormalizedUsageEvent, normalize_exchange},
-    harness::{AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry},
+    harness::{
+        AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry, SubagentLineage,
+    },
     protocol::{
         AnthropicProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
         ProtocolDetector,
@@ -45,6 +47,7 @@ pub struct AgentResponseParser {
     config: Arc<HarnessUsageHookConfig>,
     runtime_config: HooksRuntimeConfig,
     claude_web_context: ClaudeWebContext,
+    subagent_lineage: SubagentLineage,
 }
 
 impl<S> HarnessUsageHook<S>
@@ -96,6 +99,7 @@ impl AgentResponseParser {
             config: Arc::new(config),
             runtime_config,
             claude_web_context: ClaudeWebContext::default(),
+            subagent_lineage: SubagentLineage::default(),
         }
     }
 
@@ -172,6 +176,24 @@ impl AgentResponseParser {
             .collect()
     }
 
+    /// What the detected Agent declared about one HTTP request, with nested
+    /// subagents resolved to their session.
+    fn http_declaration(
+        &self,
+        detection: &HarnessDetection,
+        exchange: &HttpExchange,
+        client_metadata: Option<&serde_json::Value>,
+    ) -> AgentDeclaration {
+        self.subagent_lineage.resolve(HarnessRegistry::declare(
+            &detection.harness_id,
+            &DeclarationSource {
+                headers: Some(exchange.request.headers()),
+                connection_headers: None,
+                client_metadata,
+            },
+        ))
+    }
+
     fn http_events(
         &self,
         exchange: &HttpExchange,
@@ -201,7 +223,7 @@ impl AgentResponseParser {
             LlmProtocol::OpenAi(protocol) => {
                 parse_openai_exchange(exchange, protocol).map(|parsed| {
                     let declaration =
-                        http_declaration(detection, exchange, parsed.client_metadata.as_ref());
+                        self.http_declaration(detection, exchange, parsed.client_metadata.as_ref());
                     self.normalize(
                         &parsed,
                         content,
@@ -214,7 +236,7 @@ impl AgentResponseParser {
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
                 parse_anthropic_messages_exchange(exchange).map(|parsed| {
-                    let declaration = http_declaration(detection, exchange, None);
+                    let declaration = self.http_declaration(detection, exchange, None);
                     self.normalize(
                         &parsed,
                         content,
@@ -230,7 +252,7 @@ impl AgentResponseParser {
             )) => parse_claude_web_exchange(exchange).map(|mut parsed| {
                 self.claude_web_context
                     .attach_referenced_images(&mut parsed);
-                let declaration = http_declaration(detection, exchange, None);
+                let declaration = self.http_declaration(detection, exchange, None);
                 self.normalize(
                     &parsed,
                     content,
@@ -245,7 +267,8 @@ impl AgentResponseParser {
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
-                    let declaration = http_declaration(detection, exchange, parsed.labels.as_ref());
+                    let declaration =
+                        self.http_declaration(detection, exchange, parsed.labels.as_ref());
                     self.normalize(
                         &parsed,
                         content,
@@ -306,14 +329,14 @@ impl AgentResponseParser {
         // of the connection carries those of its upgrade request and `101`
         // response, and declares what its upgrade request names for the whole
         // connection.
-        let declaration = HarnessRegistry::declare(
+        let declaration = self.subagent_lineage.resolve(HarnessRegistry::declare(
             &detection.harness_id,
             &DeclarationSource {
                 headers: None,
                 connection_headers: Some(message.upgrade_request.headers()),
                 client_metadata: parsed.client_metadata.as_ref(),
             },
-        );
+        ));
         let passthrough = ExchangePassthrough::new(
             message.upgrade_request.uri(),
             message.upgrade_request.headers(),
@@ -434,22 +457,6 @@ where
                 .map_err(|error| HookError::failed(error.to_string()))
         })
     }
-}
-
-/// What the detected Agent declared about one HTTP request.
-fn http_declaration(
-    detection: &HarnessDetection,
-    exchange: &HttpExchange,
-    client_metadata: Option<&serde_json::Value>,
-) -> AgentDeclaration {
-    HarnessRegistry::declare(
-        &detection.harness_id,
-        &DeclarationSource {
-            headers: Some(exchange.request.headers()),
-            connection_headers: None,
-            client_metadata,
-        },
-    )
 }
 
 fn http_host(exchange: &HttpExchange) -> String {

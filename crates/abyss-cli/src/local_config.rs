@@ -329,6 +329,7 @@ mod tests {
             BuiltInHarness::GrokBuild,
             BuiltInHarness::Hermes,
             BuiltInHarness::Cursor,
+            BuiltInHarness::CodeBuddyCli,
             BuiltInHarness::OpenCode,
             BuiltInHarness::Crush,
             BuiltInHarness::AntigravityCli,

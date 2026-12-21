@@ -1,0 +1,22 @@
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "beta = 2, found at"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " line"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " 2 of /"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "root/harvest/review/"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "codebuddy-cli"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "/fixture/notes."}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "txt."}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+data: {"id": "msg_011CiFGX5FemHcwUxKMMjUGV", "object": "chat.completion.chunk", "created": 1797874238, "model": "claude-haiku-5-5", "choices": [], "usage": {"prompt_tokens": 10960, "completion_tokens": 43, "total_tokens": 11003, "prompt_tokens_details": {"cached_tokens": 10654}}}
+
+data: [DONE]
+

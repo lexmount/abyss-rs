@@ -1,0 +1,22 @@
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "The value of \"alpha\""}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " is **"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "1**."}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "\n\nQuoted line from"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " notes.txt: `al"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": "pha=1`\n\nI did"}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {"content": " not modify any files."}, "finish_reason": null}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+data: {"id": "msg_011CiEeJwpQ6shXvDmEifccj", "object": "chat.completion.chunk", "created": 1797845748, "model": "claude-haiku-5-5", "choices": [], "usage": {"prompt_tokens": 21591, "completion_tokens": 44, "total_tokens": 21635, "prompt_tokens_details": {"cached_tokens": 0}}}
+
+data: [DONE]
+

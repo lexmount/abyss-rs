@@ -372,8 +372,10 @@ declares none:
 Three optional fields carry what a client declares about its subagents and
 turns. Each is read only from the request headers (the upgrade request for a
 WebSocket connection), taken verbatim, and omitted when the request declares
-none; the collector never substitutes a value. Both events of an exchange
-carry the same values, and none enters the event id.
+none; the collector never substitutes a value. The one exception is a CodeBuddy
+CLI subagent, whose `parent_subagent_id` and event `session_id` the collector
+resolves from the launching conversation, as described below. Both events of an
+exchange carry the same values, and none enters the event id.
 
 | Field | Meaning | Claude Code | Codex |
 | --- | --- | --- | --- |
@@ -386,8 +388,21 @@ A header counts when its value is non-empty and valid UTF-8. A Codex
 `root_turn_id` is a non-empty string. Cursor, Hermes, WorkBuddy, and OpenCode
 declare only `turn_id`, each from one header of the request itself: Cursor
 `x-request-id`, Hermes `x-hermes-turn-id`, WorkBuddy
-`x-conversation-request-id`, and OpenCode `x-opencode-request`. Other clients
-declare none of the fields. The headers themselves remain in `headers`.
+`x-conversation-request-id`, and OpenCode `x-opencode-request`. CodeBuddy CLI
+declares `turn_id` from `x-root-request-id`, else `x-conversation-request-id`.
+A CodeBuddy CLI subagent runs in its own conversation; its `subagent_id` is its
+own `x-conversation-id`, and `x-parent-conversation-id` names the conversation
+that launched it. That is the session for a subagent of the main agent, and the
+parent subagent's conversation when subagents nest; the request alone does not
+say which. The collector resolves it from the calls it has observed: a launcher
+that is a known subagent becomes `parent_subagent_id`, and that subagent's
+session becomes the event's `session_id`; any other launcher is the session.
+This lineage is process-local, so after a broker restart a child of a subagent
+first seen before the restart keeps the launching conversation as its
+`session_id`, without a `parent_subagent_id`. Request inspection contexts carry
+only what the request declares, so a CodeBuddy CLI request never carries
+`parent_subagent_id` there. Other clients declare none of the fields. The headers
+themselves remain in `headers`.
 
 ## Path
 
@@ -426,11 +441,13 @@ headers. The list is omitted when empty.
 says so. Both events of the call carry it. Values:
 
 - `session_title`: the Agent asks the model to name the session the call
-  belongs to.
+  belongs to. CodeBuddy CLI declares it as `x-agent-purpose`
+  `conversation_topic`.
 - `compaction`: the Agent asks the model to summarize the conversation so far,
   to continue from the summary instead of the full history. Codex declares it
   as `request_kind` `compaction` in `x-codex-turn-metadata`, Claude Code as
-  `x-claude-code-request-class` `compaction`.
+  `x-claude-code-request-class` `compaction`, and CodeBuddy CLI as
+  `x-agent-type` `compaction`.
 - `prewarm`: an OpenAI Responses WebSocket client explicitly sends
   `response.create` with boolean `generate: false`. The connection is warmed
   without generating output. Both flat and nested `response` payloads are

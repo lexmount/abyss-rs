@@ -310,7 +310,12 @@ pub fn normalize_exchange<E>(
 where
     E: NormalizableExchange,
 {
-    let parts = parsed.event_parts(detection, provider);
+    let mut parts = parsed.event_parts(detection, provider);
+    // The Agent's own session assignment outranks the protocol's conversation
+    // identity, so a subagent's requests stay in the session that spawned it.
+    if let Some(session_id) = &declaration.session_id {
+        parts.session_id.clone_from(session_id);
+    }
     let continuation = parsed.continuation();
     // Only the traffic names these; without a declaration the events carry none.
     let declared = Declared {
