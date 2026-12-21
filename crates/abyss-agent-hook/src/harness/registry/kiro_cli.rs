@@ -9,7 +9,13 @@ pub(super) struct KiroCliDetector;
 
 impl HarnessDetector for KiroCliDetector {
     fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection> {
-        if !crate::kiro::is_generation(request.flow, request.method, request.uri, request.headers) {
+        if !crate::kiro::is_generation(request.flow, request.method, request.uri, request.headers)
+            || request
+                .payload?
+                .pointer("/conversationState/currentMessage/userInputMessage/origin")?
+                .as_str()?
+                != "KIRO_CLI"
+        {
             return None;
         }
         let agents = ["user-agent", "x-amz-user-agent"]

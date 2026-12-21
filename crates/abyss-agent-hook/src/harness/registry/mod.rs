@@ -30,6 +30,7 @@ pub(super) struct HarnessRequest<'a> {
     method: &'a Method,
     uri: &'a Uri,
     headers: &'a HeaderMap,
+    payload: Option<&'a serde_json::Value>,
 }
 
 impl<'a> HarnessRequest<'a> {
@@ -39,6 +40,7 @@ impl<'a> HarnessRequest<'a> {
             method: request.method(),
             uri: request.uri(),
             headers: request.headers(),
+            payload: None,
         }
     }
 }
@@ -59,7 +61,20 @@ impl HarnessRegistry {
         config: &HarnessUsageConfig,
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
-        let request = HarnessRequest::new(flow, request);
+        Self::recognize_with_payload(flow, request, config, apply_audit_policy, None)
+    }
+
+    pub(crate) fn recognize_with_payload<B>(
+        flow: &FlowContext,
+        request: &Request<B>,
+        config: &HarnessUsageConfig,
+        apply_audit_policy: bool,
+        payload: Option<&serde_json::Value>,
+    ) -> Option<HarnessDetection> {
+        let request = HarnessRequest {
+            payload,
+            ..HarnessRequest::new(flow, request)
+        };
         let detectors: [&dyn HarnessDetector; 14] = [
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,

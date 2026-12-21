@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use abyss_mitm::{
     CapturedBody, FlowContext, HttpExchange, OriginalDestination, RequestTransport, RequestView,
-    TransparentProtocol,
+    ResponseTransport, SourceProcess, TransparentProtocol,
 };
 use abyss_plugin_protocol::event::{ContentCompleteness, EntryRole};
 use aws_smithy_eventstream::frame::write_message_to;
@@ -59,12 +59,12 @@ fn orders_history_and_separates_tool_input_context_and_prompt() {
             (EntryRole::User, "previous"),
             (EntryRole::Assistant, "earlier"),
             (EntryRole::ToolCall, r#"{"n":1}"#),
+            (EntryRole::ToolResult, "result"),
             (
                 EntryRole::System,
                 "--- CONTEXT ENTRY BEGIN ---\nClock\n--- CONTEXT ENTRY END ---"
             ),
             (EntryRole::User, " question "),
-            (EntryRole::ToolResult, "result"),
         ]
     );
     for (wire, expected) in [
@@ -85,6 +85,25 @@ fn orders_history_and_separates_tool_input_context_and_prompt() {
             ContentCompleteness::Partial
         );
         assert!(role_texts(&input.conversation).contains(&(EntryRole::User, expected)));
+    }
+}
+
+#[test]
+fn tool_results_do_not_hide_or_replay_the_latest_privacy_command() {
+    let mut payload = prompt("KIRO_CLI");
+    payload["conversationState"]["history"][0]["userInputMessage"]["content"] =
+        json!("%abyss% earlier");
+    for (content, expected) in [
+        (
+            "<session_context>\nclock\n</session_context>\n\n%abyss% private",
+            (EntryRole::User, "%abyss% private"),
+        ),
+        ("", (EntryRole::ToolResult, "result")),
+    ] {
+        payload["conversationState"]["currentMessage"]["userInputMessage"]["content"] =
+            json!(content);
+        let input = parse_request(&payload, false).unwrap();
+        assert_eq!(role_texts(&input.conversation).last(), Some(&expected));
     }
 }
 
@@ -182,8 +201,8 @@ fn parser(policy: HooksConfig) -> AgentResponseParser {
     )
 }
 
-#[test]
-fn attribution_requires_cli_operation_and_current_origin() {
+#[tokio::test]
+async fn attribution_requires_cli_operation_and_current_origin() {
     let parser = parser(HooksConfig::default());
     for (host, target, agent, origin) in [
         ("runtime.us-east-1.kiro.dev.example", TARGET, UA, "KIRO_CLI"),
@@ -209,13 +228,72 @@ fn attribution_requires_cli_operation_and_current_origin() {
             context.harness.is_none(),
             "{host} {target} {agent} {origin}"
         );
-        if let Some(scope) = parser.scope(&call.flow, &call.request, false) {
-            assert!(
-                parser.inspect_http(&call, &scope).unwrap().is_empty(),
-                "{host} {target} {agent} {origin}"
-            );
-        }
+        assert!(
+            parser
+                .scope_with_payload(&call.flow, &call.request, false, call.request.body().json())
+                .is_none()
+        );
+        assert!(
+            parser
+                .inspection_scope(
+                    &call.flow,
+                    &head,
+                    ResponseTransport::Http(call.request.body())
+                )
+                .await
+                .is_none()
+        );
     }
+}
+
+#[tokio::test]
+async fn early_response_requires_a_decodable_cli_origin() {
+    let parser = parser(HooksConfig::default());
+    let call = exchange(HOST, TARGET, UA, "KIRO_CLI");
+    let head = call.request.clone().map(|_| ());
+    let bytes = call.request.body().bytes_ref();
+    for (prefix, expected) in [(bytes.slice(..10), None), (bytes.clone(), Some("kiro-cli"))] {
+        let capture = || CapturedBody::from_truncated_bytes(prefix.clone());
+        let scope = parser
+            .inspection_scope(&call.flow, &head, ResponseTransport::HttpPrefix(&capture))
+            .await;
+        assert_eq!(
+            scope.as_ref().map(crate::hook::ResponseScope::harness),
+            expected
+        );
+    }
+}
+
+#[test]
+fn existing_kiro_process_matchers_override_the_native_detector() {
+    let config: HarnessUsageConfig = serde_json::from_value(json!({
+        "harnesses":{"kiro-cli":{"matchers":[{"process_names":["custom-kiro"]}]}}
+    }))
+    .unwrap();
+    let mut call = exchange(HOST, TARGET, UA, "KIRO_CLI");
+    let detect = |call: &HttpExchange| {
+        crate::harness::HarnessRegistry::recognize_with_payload(
+            &call.flow,
+            &call.request,
+            &config,
+            true,
+            call.request.body().json(),
+        )
+    };
+    assert!(detect(&call).is_none());
+    call.flow.source_process = Some(SourceProcess::new(
+        None,
+        Some("custom-kiro".to_owned()),
+        None,
+    ));
+    call.request = Request::post("/v1/responses")
+        .body(CapturedBody::from_bytes(
+            br#"{"input":"hello"}"#.as_slice().into(),
+        ))
+        .unwrap();
+    let found = detect(&call).unwrap();
+    assert_eq!(found.harness_id.as_str(), "kiro-cli");
+    assert!(found.version.is_none());
 }
 
 #[test]
@@ -260,7 +338,11 @@ fn both_engines_reuse_inspection_and_obey_capture_controls() {
             )
             .unwrap(),
         );
-        assert!(disabled.scope(&call.flow, &call.request, false).is_none());
+        assert!(
+            disabled
+                .scope_with_payload(&call.flow, &call.request, false, call.request.body().json())
+                .is_none()
+        );
         let restricted = parser(
             serde_json::from_value(json!({
                 "harness_usage": {"config": {"harnesses": {
@@ -269,7 +351,9 @@ fn both_engines_reuse_inspection_and_obey_capture_controls() {
             }))
             .unwrap(),
         );
-        let scope = restricted.scope(&call.flow, &call.request, false).unwrap();
+        let scope = restricted
+            .scope_with_payload(&call.flow, &call.request, false, call.request.body().json())
+            .unwrap();
         let events = restricted.inspect_http(&call, &scope).unwrap();
         assert_eq!(events.len(), 2);
         for event in &events {

@@ -50,6 +50,22 @@ struct Input {
 
 impl Input {
     fn user(&mut self, user: &Value) {
+        // Results answer the preceding tool call. Delivery inspects the last
+        // non-context entry for a new user privacy command.
+        for result in user["userInputMessageContext"]["toolResults"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            for block in result["content"].as_array().into_iter().flatten() {
+                if let Some(output) = block.get("text").or_else(|| block.get("json")) {
+                    self.entries.push(Projection::tool_result(
+                        Projection::field(result, "toolUseId"),
+                        Projection::verbatim(output),
+                    ));
+                }
+            }
+        }
         if let Some(text) = user["content"].as_str() {
             let (context, prompt) = split_prompt(text, user["modelId"].as_str());
             if let Some(context) = context {
@@ -65,20 +81,6 @@ impl Input {
                 (image["format"].as_str(), image["source"]["bytes"].as_str())
             {
                 self.images.push_base64(&format!("image/{format}"), bytes);
-            }
-        }
-        for result in user["userInputMessageContext"]["toolResults"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            for block in result["content"].as_array().into_iter().flatten() {
-                if let Some(output) = block.get("text").or_else(|| block.get("json")) {
-                    self.entries.push(Projection::tool_result(
-                        Projection::field(result, "toolUseId"),
-                        Projection::verbatim(output),
-                    ));
-                }
             }
         }
     }

@@ -108,9 +108,10 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
         for (harness_id, harness) in &wire.harnesses {
             // Earlier policies could define these identities as custom harnesses.
             // Their explicit source matchers still replace the built-in detectors.
-            let legacy_custom =
-                matches!(harness_id.as_str(), "chatgpt-web" | "crush" | "grok-build")
-                    && !harness.matchers.is_empty();
+            let legacy_custom = matches!(
+                harness_id.as_str(),
+                "chatgpt-web" | "crush" | "grok-build" | "kiro-cli"
+            ) && !harness.matchers.is_empty();
             if harness_id.is_reserved() && !legacy_custom {
                 if !harness.matchers.is_empty() {
                     return Err(D::Error::custom(format!(

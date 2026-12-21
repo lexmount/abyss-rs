@@ -180,28 +180,33 @@ impl AgentRequestParser {
         config: &HarnessUsageConfig,
         client_metadata: Option<&serde_json::Value>,
     ) -> Option<RequestHarness> {
-        HarnessRegistry::recognize_request(request.flow, request.head, config, false)
-            .filter(|detection| detection.matches_payload(request.body.json()))
-            .map(|detection| {
-                let declaration = HarnessRegistry::declare(
-                    &detection.harness_id,
-                    &DeclarationSource {
-                        headers: matches!(request.transport, RequestTransport::Http)
-                            .then_some(request.head.headers()),
-                        connection_headers: (!matches!(request.transport, RequestTransport::Http))
-                            .then_some(request.head.headers()),
-                        client_metadata,
-                    },
-                );
-                RequestHarness {
-                    id: detection.harness_id.as_str().to_owned(),
-                    version: detection.version.clone(),
-                    turn_id: declaration.turn_id,
-                    subagent_id: declaration.subagent_id,
-                    parent_subagent_id: declaration.parent_subagent_id,
-                    purpose: declaration.purpose,
-                }
-            })
+        HarnessRegistry::recognize_with_payload(
+            request.flow,
+            request.head,
+            config,
+            false,
+            request.body.json(),
+        )
+        .map(|detection| {
+            let declaration = HarnessRegistry::declare(
+                &detection.harness_id,
+                &DeclarationSource {
+                    headers: matches!(request.transport, RequestTransport::Http)
+                        .then_some(request.head.headers()),
+                    connection_headers: (!matches!(request.transport, RequestTransport::Http))
+                        .then_some(request.head.headers()),
+                    client_metadata,
+                },
+            );
+            RequestHarness {
+                id: detection.harness_id.as_str().to_owned(),
+                version: detection.version.clone(),
+                turn_id: declaration.turn_id,
+                subagent_id: declaration.subagent_id,
+                parent_subagent_id: declaration.parent_subagent_id,
+                purpose: declaration.purpose,
+            }
+        })
     }
 
     fn project(

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise Kiro's binary response framing through a real broker and plugin."""
 
+import concurrent.futures
+import gzip
 import json
 import socket
 import socketserver
@@ -17,7 +19,8 @@ from blackbox_abyss_broker_upstream import (
     read_head,
 )
 from blackbox_agent_parsing import Plugin
-from blackbox_request_blocking import exact
+from blackbox_request_blocking import Plugin as ResponsePlugin
+from blackbox_request_blocking import exact, read_frame
 
 HOST = "runtime.us-east-1.kiro.dev"
 
@@ -56,21 +59,46 @@ class Provider(socketserver.BaseRequestHandler):
         )
 
 
-def send(broker, origin):
-    message = {"origin": "KIRO_CLI", "modelId": "auto", "content": "kiro prompt"}
+def send(broker, origin, source="KIRO_CLI", compressed=False):
+    message = {"origin": source, "modelId": "auto", "content": "kiro prompt"}
     state = {"currentMessage": {"userInputMessage": message}, "conversationId": "c1"}
     body = json.dumps({"conversationState": state}).encode()
+    if compressed:
+        body = gzip.compress(body)
     with socket.create_connection(broker.address, timeout=10) as stream:
         stream.sendall(
             f"POST http://{HOST}/ HTTP/1.1\r\nHost: {HOST}\r\n".encode()
             + b"User-Agent: aws-sdk-rust/1.6.0 md/appVersion-3.13.0 app/AmazonQ-For-CLI\r\n"
             + b"X-Amz-Target: AmazonCodeWhispererStreamingService.GenerateAssistantResponse\r\n"
             + b"Content-Type: application/x-amz-json-1.0\r\nAuthorization: Bearer fixture\r\n"
+            + (b"Content-Encoding: gzip\r\n" if compressed else b"")
             + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
             + body
         )
         assert read_all(stream).split(b"\r\n\r\n", 1)[1] == REPLY
         assert origin.bodies[-1] == body
+
+
+def response_selection(broker, origin, endpoint):
+    plugin = ResponsePlugin(endpoint, capabilities=["agent_response"])
+    try:
+        # These requests must pass without waiting for a response decision.
+        for source in ["CLI", "AI_EDITOR"]:
+            send(broker, origin, source)
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            client = pool.submit(send, broker, origin, compressed=True)
+            frame = read_frame(plugin.stream)
+            context = frame["context"]
+            plugin.reply(context, True)
+            client.result(timeout=5)
+            assert frame["type"] == "inspect_agent_response"
+            assert context["harness"] == "kiro-cli"
+            assert [event["side"] for event in context["events"]] == [
+                "request",
+                "response",
+            ]
+    finally:
+        plugin.close()
 
 
 def checks(broker, origin, endpoint):
@@ -116,6 +144,7 @@ def main():
             try:
                 startup = json.loads((directory / "startup.json").read_text())
                 checks(broker, origin, startup["plugin_endpoint"])
+                response_selection(broker, origin, startup["plugin_endpoint"])
             finally:
                 broker.close()
     finally:

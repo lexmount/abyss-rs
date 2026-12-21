@@ -50,9 +50,11 @@ Both Kiro CLI 3.13 engines send an AWS JSON POST to the root path with an
 specific `AmazonCodeWhispererStreamingService` and `KiroRuntimeService`
 operations. The harness registry checks for the exact SDK product token
 `app/AmazonQ-For-CLI` in either user-agent header. Once the body is available,
-the current message must also declare `origin: KIRO_CLI`. This excludes IDE
-requests and older Q clients with a shared SDK tag. No prompt text, model
-name or process name supplies client identity.
+the current message must also declare `origin: KIRO_CLI` before observation
+or response inspection selects this client. This excludes IDE requests and
+older Q clients with a shared SDK tag. An existing custom `kiro-cli` policy
+with explicit process matchers continues to use those matchers in place of
+the built-in detector.
 
 The parser reuses a prepared request when available. It reads history in
 order, then the current message, separating CLI context from user input.
