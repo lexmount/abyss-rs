@@ -1,6 +1,6 @@
 //! Owner-delegated session preferences for the personal destination only.
 
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 use abyss_sdk::plugin::{AgentEvent, AgentEventSide, ConversationEntry, EntryRole};
 use serde::Deserialize;
@@ -130,15 +130,18 @@ impl SessionPreferences {
             .take(PREFIX.len())
             .eq(PREFIX.bytes())
             || (event.agent.name == "kiro-cli"
-                && Self::kiro_contains_command(&entries[start].text, &event.llm.model))
+                && Self::kiro_contains_command(&entries[start..=end]))
             || (event.agent.name == "deepseek-harness"
                 && Self::title_contains_command(&conversation.entries))
     }
 
     /// Check only the start of the embedded user input. Leave captured entries intact.
-    fn kiro_contains_command(text: &str, model: &str) -> bool {
-        if model == "simple-task"
-            && text.starts_with("You write a short title for a coding assistant session.")
+    fn kiro_contains_command(parts: &[ConversationEntry]) -> bool {
+        let text: Cow<'_, str> = match parts {
+            [part] => Cow::Borrowed(&part.text),
+            _ => Cow::Owned(parts.iter().map(|part| part.text.as_str()).collect()),
+        };
+        if text.starts_with("You write a short title for a coding assistant session.")
             && let Some((_, first)) = text.split_once("\n\n<first_message>\n")
         {
             return first.starts_with(PREFIX) && first.ends_with("\n</first_message>");
@@ -326,7 +329,8 @@ mod tests {
                 "--- CONTEXT ENTRY BEGIN ---\nclock\n--- CONTEXT ENTRY END ---\n\n--- USER MESSAGE BEGIN ---\n%abyss% private\n--- USER MESSAGE END ---",
             ),
             (
-                "simple-task",
+                // Responses can report the resolved model instead of the requested alias.
+                "provider-model",
                 "You write a short title for a coding assistant session.\n\n<first_message>\n%abyss% private\n</first_message>",
             ),
         ] {
@@ -345,6 +349,19 @@ mod tests {
                 assert!(!SessionPreferences::requested(&event));
             }
         }
+    }
+
+    #[test]
+    fn kiro_prefix_is_scoped_to_one_user_item_across_content_parts() {
+        let mut event = request(json!([
+            {"role":"user","item_id":"one","text":""},
+            {"role":"user","item_id":"one","text":"<session_context>\nclock\n</session_context>\n\n%aby"},
+            {"role":"user","item_id":"one","text":"ss% private"}
+        ]));
+        event.agent.name = "kiro-cli".into();
+        assert!(SessionPreferences::requested(&event));
+        event.conversation.as_mut().unwrap().entries[2].item_id = Some("two".into());
+        assert!(!SessionPreferences::requested(&event));
     }
 
     #[test]
