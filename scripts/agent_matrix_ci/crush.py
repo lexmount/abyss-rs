@@ -45,6 +45,10 @@ class CrushClient:
             CRUSH_DISABLE_METRICS="1",
             CRUSH_DISABLE_PROVIDER_AUTO_UPDATE="1",
         )
+        # The Go Chat client can reset an HTTP/2 stream after [DONE] but
+        # before transport EOF. Keep the full exchange check on HTTP/1.1.
+        if self.case.protocol == "chat":
+            environment["GODEBUG"] = "http2client=0"
         model = {
             "id": self.case.model,
             "name": self.case.model,

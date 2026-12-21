@@ -71,7 +71,9 @@ directory. Only the built-in view tool is available. Both model roles point
 at the selected provider and model. The prompt asks for a random code from
 a file and a separate audit marker. A bounded PreToolUse hook waits for
 the title attempt or its retry to finish before the read. Otherwise a fast
-main reply can cancel a still-streaming title during CLI shutdown.
+main reply can cancel a still-streaming title during CLI shutdown. Crush Chat
+cells use HTTP/1.1 to avoid client stream resets between the final SSE
+marker and transport EOF. All cells require complete backend conversations.
 
 Crush's session counters describe the most recent step. To include title
 generation, retries and every tool step, read the completed usage from

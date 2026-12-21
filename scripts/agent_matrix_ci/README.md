@@ -155,7 +155,9 @@ Crush cells run `crush run --quiet --debug` with an isolated home, local
 data directory and only the built-in `view` tool. Both the main model and
 the title model use the selected route. A bounded PreToolUse hook waits
 for title generation before the file read so CLI shutdown cannot interrupt
-an outstanding title stream. The test reads the native tool
+an outstanding title stream. Crush Chat
+cells use HTTP/1.1 to avoid client stream resets between the final SSE
+marker and transport EOF. All cells require complete backend conversations. The test reads the native tool
 results from the local database and derives the wire session ID from its
 UUID with `xxhsum -H3`. It checks the API path and sums final stream usage
 from Crush's private debug log, including title attempts. A missing response,

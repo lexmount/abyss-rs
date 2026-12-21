@@ -82,6 +82,10 @@ class CrushMatrixTests(unittest.TestCase):
                 self.assertEqual(args[:2], ["crush", "run"])
                 self.assertIn("--debug", args)
                 self.assertEqual(env["CRUSH_CLIENT_SERVER"], "false")
+                if case.protocol == "chat":
+                    self.assertEqual(env["GODEBUG"], "http2client=0")
+                else:
+                    self.assertNotIn("GODEBUG", env)
                 self.assertEqual(env["MATRIX_PROVIDER_KEY"], "fixture-key")
                 home = Path(env["HOME"])
                 self.assertEqual(home.parent, workspace.parent)
