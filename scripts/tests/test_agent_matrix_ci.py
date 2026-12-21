@@ -55,9 +55,9 @@ class CatalogTests(unittest.TestCase):
             "kimi": "ABYSS_E2E_KIMI_API_KEY",
             "qwen": "ABYSS_E2E_QWEN_API_KEY",
         }
-        self.assertEqual(len(cases), 51)
+        self.assertEqual(len(cases), 70)
         self.assertEqual(len({c.id for c in cases}), len(cases))
-        self.assertEqual(len({(c.harness, c.provider) for c in cases}), 22)
+        self.assertEqual(len({(c.harness, c.provider) for c in cases}), 28)
         for c in cases:
             self.assertIn(c.protocol, HARNESS_PROTOCOLS[c.harness])
             self.assertNotIn(c.harness, ("claude-desktop", "dsh-tui", "dsh-web"))
@@ -77,10 +77,10 @@ class CatalogTests(unittest.TestCase):
             '{"qwen":{"messages":"https://coding.dashscope.aliyuncs.com/apps/anthropic/"}}',
         )
         cases = catalog.cases(provider="qwen", protocol="messages")
-        self.assertEqual(len(cases), 6)
+        self.assertEqual(len(cases), 8)
         self.assertEqual(cases[0].event_provider, "coding.dashscope.aliyuncs.com")
         self.assertFalse(cases[0].base_url.endswith("/"))
-        self.assertEqual(len(catalog.cases(model="qwen-test-a")), 3)
+        self.assertEqual(len(catalog.cases(model="qwen-test-a")), 4)
 
     def test_invalid_or_empty_selections_never_succeed(self):
         for kwargs in (
@@ -143,9 +143,13 @@ class ClientTests(unittest.TestCase):
                     _, env = client.invocation(workspace, stack, "fixture-key")
                     if case.harness == "claude-code":
                         self.assertEqual(env["ANTHROPIC_BASE_URL"], app.case.base_url)
-                    elif case.harness == "hermes":
+                    elif case.harness in ("hermes", "crush"):
                         config = json.loads(
-                            (Path(env["HERMES_HOME"]) / "config.yaml").read_text()
+                            (
+                                Path(env["HOME"]) / "crush.json"
+                                if case.harness == "crush"
+                                else Path(env["HERMES_HOME"]) / "config.yaml"
+                            ).read_text()
                         )
                         self.assertEqual(
                             config["providers"]["matrix"]["base_url"], app.case.base_url
@@ -357,7 +361,7 @@ class TranscriptTests(unittest.TestCase):
         self.assertTrue(trace.completed)
 
     def test_messages_compatible_details_do_not_double_count_input(self):
-        usage = Transcript._messages_usage(
+        usage = Transcript.messages_usage(
             {
                 "input_tokens": 100,
                 "output_tokens": 7,
@@ -720,6 +724,7 @@ class MatrixCliBlackboxTests(unittest.TestCase):
             ("claude-code", "claude-code", 6),
             ("dsh", "deepseek-harness", 19),
             ("hermes", "hermes", 19),
+            ("crush", "crush", 19),
         )
         for stem, harness, count in groups:
             with self.subTest(harness=harness):

@@ -49,7 +49,9 @@ class MatrixVerifier:
                 turn, ()
             )
 
-        checks["native_final_answer"] = native_answer(native.final_text, len(native.turns))
+        checks["native_final_answer"] = native_answer(
+            native.final_text, len(native.turns)
+        )
         checks["native_tool_result"] = any(
             nonce in output for output in native.tool_outputs
         )
@@ -119,8 +121,7 @@ class MatrixVerifier:
         )
         checks["captured_final_answer"] = bool(answers_by_turn)
         checks["complete_conversation"] = bool(events) and all(
-            (e.get("conversation") or {}).get("completeness")
-            == "complete"
+            (e.get("conversation") or {}).get("completeness") == "complete"
             for e in events
         )
         # DSH pi Chat Completions does not transmit its session ID. Assert its
@@ -147,6 +148,8 @@ class MatrixVerifier:
             and totals["input_tokens"] > 0
             and totals["output_tokens"] > 0
         )
+        if case.harness == "crush":
+            checks["all_native_calls_captured"] = len(native.usage) == len(pairs)
         if case.harness == "hermes":
             checks["three_native_user_turns"] = len(native.turns) == 3 and all(
                 turn["completed"]

@@ -329,6 +329,7 @@ mod tests {
             BuiltInHarness::Hermes,
             BuiltInHarness::Cursor,
             BuiltInHarness::OpenCode,
+            BuiltInHarness::Crush,
             BuiltInHarness::AntigravityCli,
             BuiltInHarness::AntigravityDesktop,
         ] {

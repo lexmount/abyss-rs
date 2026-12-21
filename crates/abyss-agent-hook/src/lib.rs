@@ -11,6 +11,7 @@
 
 mod chatgpt;
 mod config;
+mod crush;
 mod delivery;
 pub(crate) mod event;
 pub(crate) mod harness;

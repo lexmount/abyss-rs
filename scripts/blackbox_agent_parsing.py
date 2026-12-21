@@ -5,6 +5,7 @@ import base64
 import concurrent.futures
 import gzip
 import hashlib
+import http.client
 import json
 import socket
 import socketserver
@@ -176,6 +177,37 @@ def websocket_turns(broker):
         websocket_send(stream, b"", opcode=8)
 
 
+def check_crush(broker, plugin):
+    """Publish two clients' calls to the same provider without mixing identities."""
+    body = json.dumps(
+        {"model": "requested", "messages": [{"role": "user", "content": "amber"}]}
+    )
+
+    def send():
+        client = http.client.HTTPConnection(*broker.address, timeout=5)
+        try:
+            client.request(
+                "POST", "http://plain.invalid:80/v1/chat/completions", body, headers
+            )
+            response = client.getresponse()
+            assert response.status == 200
+            assert json.load(response)["choices"][0]["message"]["content"] == "answer"
+        finally:
+            client.close()
+
+    for agent, product, session_header in [
+        ("crush", "Charm-Crush/v1.1.0 (https://charm.land/crush)", "X-Session-Id"),
+        ("deepseek-harness", "deepseek-harness/0.2.0", "X-DeepSeek-Harness-Session-Id"),
+    ]:
+        headers = {"User-Agent": product, session_header: f"{agent}-session"}
+        events = plugin.observe(send, 2)
+        assert [event["side"] for event in events] == ["request", "response"]
+        for event, text in zip(events, ["amber", "answer"]):
+            assert event["agent"]["name"] == agent
+            assert event["session_id"] == f"{agent}-session"
+            assert event["conversation"]["entries"][0]["text"] == text
+
+
 def checks(broker, origin, endpoint):
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
@@ -202,6 +234,7 @@ def checks(broker, origin, endpoint):
     for inspected in [False, True]:
         plugin = Plugin(endpoint, inspected)
         try:
+            check_crush(broker, plugin)
             current = []
             for path, content in cases:
                 content = dict(content, model=" requested ")
@@ -268,7 +301,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush and DSH attribution, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

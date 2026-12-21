@@ -103,7 +103,7 @@ class Transcript:
                         chunk.get("type") == "message_stop"
                         and current_usage is not None
                     ):
-                        transcript.usage.append(cls._messages_usage(current_usage))
+                        transcript.usage.append(cls.messages_usage(current_usage))
                         current_usage = None
             elif harness == "hermes":
                 transcript._hermes_event(event)
@@ -135,7 +135,8 @@ class Transcript:
                         # retaining an exact total across all attempts.
                         exact_input = counter(usage, "totalTokens") - output_tokens
                         caches_complete = {
-                            "cacheReadTokens", "cacheWriteTokens"
+                            "cacheReadTokens",
+                            "cacheWriteTokens",
                         } <= usage.keys()
                         if exact_input < input_tokens or (
                             caches_complete and exact_input != input_tokens
@@ -200,7 +201,7 @@ class Transcript:
             )
 
     @staticmethod
-    def _messages_usage(usage: dict) -> dict[str, int]:
+    def messages_usage(usage: dict) -> dict[str, int]:
         details = usage.get("input_tokens_details") or {}
         read = counter(usage, "cache_read_input_tokens")
         write = counter(usage, "cache_creation_input_tokens")

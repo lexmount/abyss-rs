@@ -488,6 +488,7 @@ impl StatusCommandRunner {
             BuiltInHarness::Cursor.id(),
             BuiltInHarness::WorkBuddy.id(),
             BuiltInHarness::OpenCode.id(),
+            BuiltInHarness::Crush.id(),
             BuiltInHarness::AntigravityCli.id(),
             BuiltInHarness::AntigravityDesktop.id(),
         ]
@@ -633,6 +634,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "cursor" => Ok(BuiltInHarness::Cursor.into()),
         "workbuddy" => Ok(BuiltInHarness::WorkBuddy.into()),
         "opencode" => Ok(BuiltInHarness::OpenCode.into()),
+        "crush" => Ok(BuiltInHarness::Crush.into()),
         "antigravity-cli" => Ok(BuiltInHarness::AntigravityCli.into()),
         "antigravity-desktop" => Ok(BuiltInHarness::AntigravityDesktop.into()),
         name => hooks
@@ -678,6 +680,7 @@ mod tests {
             "cursor",
             "workbuddy",
             "opencode",
+            "crush",
             "antigravity-cli",
             "antigravity-desktop",
         ] {

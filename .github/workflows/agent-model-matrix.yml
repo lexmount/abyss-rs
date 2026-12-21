@@ -91,11 +91,12 @@ jobs:
         with:
           cache-shared-key: agent-e2e
       - name: Set up client runtime
+        if: matrix.harness != 'crush'
         uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: Install pinned headless client in job directory
-        if: matrix.harness != 'hermes'
+        if: matrix.harness != 'hermes' && matrix.harness != 'crush'
         env:
           HARNESS: ${{ matrix.harness }}
           MATRIX_CASE: ${{ matrix.id }}
@@ -111,6 +112,14 @@ jobs:
           tools_dir="$RUNNER_TEMP/abyss-matrix-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
           npm install --prefix "$tools_dir" --no-audit --no-fund "$package"
           echo "$tools_dir/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install pinned Crush and session ID tool
+        if: matrix.harness == 'crush'
+        env:
+          MATRIX_CASE: ${{ matrix.id }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xxhash
+          bash scripts/ci/install_crush.sh "$RUNNER_TEMP/abyss-crush-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
       - name: Set up Hermes Python installer
         if: matrix.harness == 'hermes'
         uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0

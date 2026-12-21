@@ -5,6 +5,7 @@ mod chatgpt;
 mod claude_code;
 mod claude_desktop;
 mod codex;
+mod crush;
 mod cursor;
 mod deepseek_harness;
 mod hermes;
@@ -57,7 +58,7 @@ impl HarnessRegistry {
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
         let request = HarnessRequest::new(flow, request);
-        let detectors: [&dyn HarnessDetector; 11] = [
+        let detectors: [&dyn HarnessDetector; 12] = [
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -68,6 +69,7 @@ impl HarnessRegistry {
             &cursor::CursorDetector,
             &workbuddy::WorkBuddyDetector,
             &opencode::OpenCodeDetector,
+            &crush::CrushDetector,
             &antigravity::AntigravityDetector,
         ];
         let enabled = |detection: &HarnessDetection| {

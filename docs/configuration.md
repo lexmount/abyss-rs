@@ -213,6 +213,11 @@ OpenCode is built in as `opencode` and enabled by default. Its native User-Agent
 identifies the client independently of the provider; native headers preserve
 sessions across tool calls and resumed processes. See [OpenCode setup and
 session handling](opencode.md), including the limits of user-turn attribution.
+
+[Crush](observe-crush.md) is enabled by default as `crush`. Its model
+User-Agent identifies the client, and `x-session-id` groups its requests.
+Existing custom matchers for `crush` take precedence over built-in detection.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing
