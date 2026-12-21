@@ -85,11 +85,6 @@ Responses on the runtime hosts can supply `metadata["kiro:conversation_id"]`
 when the usual session headers are absent. Calls with distinct conversation
 IDs remain separate in the dashboard, including title calls.
 
-As with DSH, only the personal delivery worker checks for a
-[usage-only command](../crates/abyss-delivery-plugin/README.md#personal-session-privacy)
-inside a client wrapper. It checks the prefix without editing the event.
-The existing capture settings and destination opt-in still apply.
-
 The Smithy decoder validates lengths and both checksums for each
 [Amazon Event Stream](https://smithy.io/2.0/aws/amazon-eventstream.html)
 frame over the captured bytes. Keeping the binary framing outside the
@@ -103,8 +98,7 @@ supplies the event identity when neither ID is available.
 The common event normalizer handles retention, omissions and credential
 redaction. The provider remains the destination host. No event schema
 change, storage migration or SDK release is needed. Consumers pinning older
-brokers need a new broker build. Update the personal delivery worker too
-when using the opt-in privacy setting.
+brokers need a new broker build.
 
 ## Validation
 

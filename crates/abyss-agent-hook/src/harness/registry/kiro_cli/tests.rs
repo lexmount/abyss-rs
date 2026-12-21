@@ -102,9 +102,7 @@ fn inspection_preserves_history_tool_results_and_the_entire_user_message() {
 #[test]
 fn tool_results_precede_any_new_user_content() {
     let mut payload = prompt("KIRO_CLI");
-    payload["conversationState"]["history"][0]["userInputMessage"]["content"] =
-        json!("%abyss% earlier");
-    let text = "<session_context>\nclock\n</session_context>\n\n%abyss% private";
+    let text = "<session_context>\nclock\n</session_context>\n\ncheck the package version";
     for (content, expected) in [
         (text, (EntryRole::User, text)),
         ("", (EntryRole::ToolResult, "result")),
@@ -336,7 +334,7 @@ fn aws_title_keeps_its_original_message_and_conversation_id() {
     let state = &mut payload["conversationState"];
     state["rootConversationId"] = json!("main-session");
     state["history"] = json!([]);
-    let text = "You write a short title for a coding assistant session.\n\n<first_message>\n%abyss% private\n</first_message>";
+    let text = "You write a short title for a coding assistant session.\n\n<first_message>\ncheck the package version\n</first_message>";
     state["currentMessage"]["userInputMessage"] = json!({
         "modelId":"simple-task", "origin":"KIRO_CLI", "content":text
     });
@@ -429,11 +427,11 @@ async fn responses_preserves_title_and_chat_content_item_ids_and_session() {
     for (model, text) in [
         (
             "simple-task",
-            "You write a short title for a coding assistant session.\n\n<first_message>\n%abyss% test\n</first_message>",
+            "You write a short title for a coding assistant session.\n\n<first_message>\nrun the tests\n</first_message>",
         ),
         (
             "auto",
-            "<session_context>\nclock\n</session_context>\n\n%abyss% test",
+            "<session_context>\nclock\n</session_context>\n\nrun the tests",
         ),
     ] {
         let mut call = responses(HOST, UA, "KIRO_CLI", "KIRO_CLI", model, text);
@@ -496,7 +494,7 @@ async fn responses_preserves_title_and_chat_content_item_ids_and_session() {
 
 #[test]
 fn other_clients_keep_wire_text_and_session_on_both_routes() {
-    let text = "<session_context>\nclock\n</session_context>\n\n%abyss% test";
+    let text = "<session_context>\nclock\n</session_context>\n\nrun the tests";
     let mut aws = exchange(HOST, TARGET, UA, "AI_EDITOR");
     let mut payload = prompt("AI_EDITOR");
     let state = &mut payload["conversationState"];
