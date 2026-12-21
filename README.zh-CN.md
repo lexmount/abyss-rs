@@ -77,8 +77,6 @@ abyss dashboard
   <a href="docs/opencode.md"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/opencode.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/opencode.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;OpenCode</kbd></a>
 </p>
 
-DeepSeek Harness 桌面端需使用 DSH 后端。观测 ChatGPT 网页端时，需使用显式代理并启用 `chatgpt-web`。
-
 <p>
   <strong>模型服务商</strong><br>
   <a href="https://developers.openai.com/api/docs/models"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/openai.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/openai.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;OpenAI&nbsp;(GPT&nbsp;/&nbsp;o&nbsp;系列)</kbd></a>

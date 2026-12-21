@@ -77,8 +77,6 @@ abyss dashboard
   <a href="docs/opencode.md"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/opencode.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/opencode.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;OpenCode</kbd></a>
 </p>
 
-DeepSeek Harness のデスクトップ版には DSH バックエンドが必要です。ChatGPT の Web 版を観測するには、明示的プロキシを使用し、`chatgpt-web` を有効にしてください。
-
 <p>
   <strong>モデルプロバイダー</strong><br>
   <a href="https://developers.openai.com/api/docs/models"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/openai.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/openai.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;OpenAI&nbsp;(GPT&nbsp;/&nbsp;o&nbsp;シリーズ)</kbd></a>
