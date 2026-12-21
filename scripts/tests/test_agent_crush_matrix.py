@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from scripts.agent_matrix_ci.catalog import MatrixCatalog
 from scripts.agent_matrix_ci.cli import MatrixApplication
 from scripts.agent_matrix_ci.clients import HeadlessClient
 from scripts.agent_matrix_ci.crush import CrushClient, stream_usage
-from scripts.agent_matrix_ci.crush_title import wait_for_title
+from scripts.agent_matrix_ci.crush_view import wait_for_title
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +43,8 @@ class CrushMatrixTests(unittest.TestCase):
                 "crush",
             ],
             cwd=ROOT,
+            env=HeadlessClient.base_environment(),
+            timeout=30,
             text=True,
         )
         cases = json.loads(plan)["include"]
@@ -96,7 +99,12 @@ class CrushMatrixTests(unittest.TestCase):
                 self.assertTrue(value["options"]["disable_default_providers"])
                 self.assertIn("bash", value["options"]["disabled_tools"])
                 self.assertNotIn("view", value["options"]["disabled_tools"])
-                self.assertEqual(value["hooks"]["PreToolUse"][0]["matcher"], "^view$")
+                hook = value["hooks"]["PreToolUse"][0]
+                self.assertNotIn("matcher", hook)
+                self.assertEqual(hook["on_error"], "deny")
+                self.assertIn(
+                    str(workspace / "probe.txt"), shlex.split(hook["command"])
+                )
                 provider = value["providers"]["matrix"]
                 types = {
                     "responses": "openai",
@@ -178,6 +186,63 @@ class CrushMatrixTests(unittest.TestCase):
             with self.subTest(usage=usage), self.assertRaises(ContractError):
                 stream_usage("chat", stream({"usage": usage}))
 
+    def test_hook_allows_only_this_fixture_before_waiting(self):
+        with tempfile.TemporaryDirectory() as root:
+            workspace = Path(root) / "test workspace"
+            workspace.mkdir()
+            probe = workspace / "probe.txt"
+            probe.write_text("test")
+            log = Path(root) / "crush.log"
+            log.write_text(
+                json.dumps({"msg": "Generated title with small model"}) + "\n"
+            )
+            command = [
+                sys.executable,
+                "-I",
+                str(ROOT / "scripts/agent_matrix_ci/crush_view.py"),
+                str(probe),
+                str(log),
+            ]
+
+            def run_hook(payload):
+                return subprocess.run(
+                    command,
+                    cwd=workspace,
+                    input=payload,
+                    text=True,
+                    capture_output=True,
+                    timeout=5,
+                )
+
+            def view(path):
+                return json.dumps(
+                    {"tool_name": "view", "tool_input": {"file_path": path}}
+                )
+
+            for path in ("probe.txt", "./probe.txt", str(probe)):
+                self.assertEqual(run_hook(view(path)).returncode, 0)
+            log.unlink()
+            for payload in (
+                view("../probe.txt"),
+                view(str(log)),
+                view("crush.json"),
+                view(None),
+                '{"tool_name":"view","tool_input":{}}',
+                "{}",
+                "invalid input",
+                '{"tool_name":"bash","tool_input":{"file_path":"probe.txt"}}',
+                '{"tool_name":"view","tool_input":{"file_path":"probe.txt","FILE_PATH":"elsewhere"}}',
+            ):
+                with self.subTest(payload=payload):
+                    result = run_hook(payload)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(
+                        result.stderr.strip(), "Only view of probe.txt is allowed"
+                    )
+            probe.unlink()
+            probe.symlink_to(Path(root) / "another-file")
+            self.assertEqual(run_hook(view("probe.txt")).returncode, 2)
+
     def test_title_hook_waits_for_retry(self):
         with tempfile.TemporaryDirectory() as root:
             log = Path(root) / "crush.log"
@@ -197,7 +262,7 @@ class CrushMatrixTests(unittest.TestCase):
                     )
 
             with patch(
-                "scripts.agent_matrix_ci.crush_title.time.sleep", side_effect=finish
+                "scripts.agent_matrix_ci.crush_view.time.sleep", side_effect=finish
             ) as sleep:
                 wait_for_title(log)
                 sleep.assert_called_once()

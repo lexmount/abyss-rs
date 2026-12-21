@@ -69,7 +69,8 @@ selects the shared matrix's Responses, Chat Completions and Messages routes.
 Each cell runs a pinned, local-only Crush CLI in its own home and data
 directory. Only the built-in view tool is available. Both model roles point
 at the selected provider and model. The prompt asks for a random code from
-a file and a separate audit marker. A bounded PreToolUse hook waits for
+a file and a separate audit marker. A PreToolUse hook denies every tool input except a read of this cell's
+regular `probe.txt` file. It waits for
 the title attempt or its retry to finish before the read. Otherwise a fast
 main reply can cancel a still-streaming title during CLI shutdown. Crush Chat
 cells use HTTP/1.1 to avoid client stream resets between the final SSE

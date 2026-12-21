@@ -57,11 +57,12 @@ class CrushClient:
         }
         if self.case.protocol == "responses":
             model["type"] = "responses"
-        wait_for_title = shlex.join(
+        guard_view = shlex.join(
             [
                 sys.executable,
                 "-I",
-                str(Path(__file__).with_name("crush_title.py")),
+                str(Path(__file__).with_name("crush_view.py")),
+                str(workspace / "probe.txt"),
                 str(home / "state/logs/crush.log"),
             ]
         )
@@ -69,8 +70,7 @@ class CrushClient:
             "hooks": {
                 "PreToolUse": [
                     {
-                        "matcher": "^view$",
-                        "command": wait_for_title,
+                        "command": guard_view,
                         "timeout": 65,
                         "on_error": "deny",
                     }

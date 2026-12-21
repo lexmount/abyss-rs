@@ -153,7 +153,8 @@ it with the audit marker. Every cell asserts:
 
 Crush cells run `crush run --quiet --debug` with an isolated home, local
 data directory and only the built-in `view` tool. Both the main model and
-the title model use the selected route. A bounded PreToolUse hook waits
+the title model use the selected route. A PreToolUse hook denies every tool input except a read of this cell's
+regular `probe.txt` file. It waits
 for title generation before the file read so CLI shutdown cannot interrupt
 an outstanding title stream. Crush Chat
 cells use HTTP/1.1 to avoid client stream resets between the final SSE

@@ -32,9 +32,9 @@ requires an explicit proxy and [separate opt-in](chatgpt-desktop-conversations.m
 The lists describe observation only. Capture defaults, model routing,
 storage, published interfaces and other repositories are unchanged.
 
-Check all ten harness names, their supported interfaces and all seven
+Check all eleven harness names, their supported interfaces and all seven
 vendors in each translation. Compare the link destinations with the
-existing OpenCode, DSH, Hermes and model guides. Open the GitHub previews
+existing Crush, OpenCode, DSH, Hermes and model guides. Open the GitHub previews
 at desktop and phone widths, check both themes, and follow the links.
 The [pull request and checks](https://github.com/lexmount/abyss-rs/pulls?q=is%3Apr+head%3Atask%2Fshow-supported-agents-in-readme)
 record the tested revision and rendered previews.
