@@ -119,6 +119,9 @@ enabled = true
 [hooks.harness_usage.config.harnesses.opencode]
 enabled = true
 
+[hooks.harness_usage.config.harnesses.crush]
+enabled = true
+
 [hooks.harness_usage.config.harnesses.antigravity-cli]
 enabled = true
 

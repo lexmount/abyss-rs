@@ -4,13 +4,15 @@ use http::HeaderMap;
 
 pub use crate::http_metadata::{flow_server_name, header, request_host};
 
-/// Reads `OpenCode`'s session headers without treating them as client identity.
-pub fn opencode_session_id(headers: &HeaderMap) -> Option<&str> {
+/// Reads session headers shared by the OpenAI and Anthropic protocol families.
+pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
     header(headers, "x-opencode-session-id")
         .or_else(|| header(headers, "x-opencode-session"))
         .or_else(|| {
-            // The generic alias has session semantics only for this client.
-            header(headers, "user-agent")?.strip_prefix("opencode/")?;
-            header(headers, "x-session-id")
+            // Only these clients define the generic gateway header as their session.
+            let session = header(headers, "x-session-id")?;
+            let agent = header(headers, "user-agent")?;
+            (agent.starts_with("opencode/") || crate::crush::version(agent).is_some())
+                .then_some(session)
         })
 }

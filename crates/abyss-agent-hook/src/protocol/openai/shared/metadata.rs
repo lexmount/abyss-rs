@@ -4,7 +4,7 @@ use http::HeaderMap;
 use serde_json::Value;
 
 use crate::protocol::shared::{
-    http::{header, opencode_session_id},
+    http::{client_session_id, header},
     json::collect_string_field,
     text::non_empty_trimmed,
 };
@@ -41,7 +41,7 @@ pub fn session_id(headers: &HeaderMap) -> Option<String> {
         .or_else(|| metadata_header_value(headers, "thread_id"))
         .or_else(|| header(headers, "x-deepseek-harness-session-id").map(str::to_owned))
         .or_else(|| header(headers, "x-hermes-session-id").map(str::to_owned))
-        .or_else(|| opencode_session_id(headers).map(str::to_owned))
+        .or_else(|| client_session_id(headers).map(str::to_owned))
         .or_else(|| {
             // X-Agent-Id is a conversation ID in Cursor Local's contract.
             // Other clients may use this generic header for a different scope.

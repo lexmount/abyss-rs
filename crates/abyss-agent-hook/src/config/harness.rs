@@ -106,11 +106,11 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
     {
         let wire = HarnessUsageConfigWire::deserialize(deserializer)?;
         for (harness_id, harness) in &wire.harnesses {
-            // Older policies could define chatgpt-web as a custom identity. Its
-            // explicit source matchers still replace the built-in Web detector.
-            let legacy_web = harness_id.as_str() == crate::BuiltInHarness::ChatGptWeb.id()
+            // Earlier policies could define these identities as custom harnesses.
+            // Their explicit source matchers still replace the built-in detectors.
+            let legacy_custom = matches!(harness_id.as_str(), "chatgpt-web" | "crush")
                 && !harness.matchers.is_empty();
-            if harness_id.is_reserved() && !legacy_web {
+            if harness_id.is_reserved() && !legacy_custom {
                 if !harness.matchers.is_empty() {
                     return Err(D::Error::custom(format!(
                         "built-in Harness `{harness_id}` cannot define custom matchers"

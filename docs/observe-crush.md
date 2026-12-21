@@ -1,0 +1,47 @@
+# Observe Crush model calls
+
+Crush uses the same model endpoints and SDKs as other agents. Without a
+dedicated detector its calls can disappear from the usage stream. The
+built-in `crush` harness identifies calls by the leading `Charm-Crush/<version>`
+product in the model User-Agent. The provider, model, gateway headers and
+prompt contents cannot establish client identity. A proxy that replaces the
+product token can prevent recognition.
+
+## Request path
+
+Crush [sets the product and sends an opaque session hash](https://github.com/charmbracelet/crush/blob/v1.1.0/internal/agent/agent.go)
+on model requests. The harness registry supplies the agent name and version.
+OpenAI Chat Completions, Responses and Anthropic Messages keep their existing
+parsers. They can correlate calls by `x-session-id` when the Crush product
+is present. The hash is already a session identifier. It does not identify
+a user turn. Without it, the existing protocol fallbacks apply.
+
+The broker publishes both sides through the existing event and delivery
+contracts. No additional hosts, storage changes or downstream releases are
+required. Existing installations receive this behavior when they upgrade
+the endpoint. Packaged consumers must adopt a release containing this change.
+
+## Capture controls
+
+As with other CLI agents, observation defaults to enabled under the global
+capture switch. The inherited content policy controls what reaches each
+event. Use `abyss config harness disable crush` or
+`abyss config harness enable crush` for a per-agent override. An older custom
+`crush` entry with explicit matchers keeps its matcher-based behavior.
+
+With a configured provider and a running broker, start a test in a clean
+directory with `abyss run -- crush run 'Reply with the word amber.'`.
+Use a unique prompt to locate the request and response in your own store.
+Configure trust for the broker CA in the test process if needed.
+
+## Verification
+
+- [Detector tests](../crates/abyss-agent-hook/src/harness/registry/crush.rs)
+  check product boundaries and versions.
+- [Hook tests](../crates/abyss-agent-hook/tests/client_sessions/crush.rs)
+  check session attribution, competing clients and retention.
+- [Broker black box](../scripts/blackbox_agent_parsing.py) checks published
+  events against a local provider. Run `make test-blackbox-request-blocking`.
+- Verify live calls using Crush and DSH on the same provider, then check
+  Codex separately. Match the marked inputs and visible replies to the
+  persisted events. The PR records the tested revision and results.

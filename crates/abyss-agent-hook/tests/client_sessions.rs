@@ -35,6 +35,8 @@ struct Scenario {
 
 #[path = "client_sessions/claude.rs"]
 mod claude;
+#[path = "client_sessions/crush.rs"]
+mod crush;
 #[path = "client_sessions/hermes.rs"]
 mod hermes;
 
