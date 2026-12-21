@@ -1,4 +1,4 @@
-//! Kiro wire regressions using synthetic prompts and Smithy-encoded frames.
+//! CLI attribution, prompt projection and session correlation across wire formats.
 
 use std::borrow::Cow;
 
@@ -7,28 +7,41 @@ use abyss_mitm::{
     ResponseTransport, SourceProcess, TransparentProtocol,
 };
 use abyss_plugin_protocol::event::{ContentCompleteness, EntryRole};
-use aws_smithy_eventstream::frame::write_message_to;
-use aws_smithy_types::event_stream::{Header, HeaderValue, Message};
 use http::{Request, Response};
 use serde_json::{Value, json};
 
-use super::{parse_exchange, parse_request, response::KiroResponse};
+use crate::protocol::aws::generate_assistant_response::{frame, parse_exchange};
 use crate::{
     AgentRequestParser, AgentResponseParser, DeviceIdentity, HarnessUsageConfig,
     HarnessUsageHookConfig, HooksConfig, HooksRuntimeConfig,
     protocol::model::conversation::role_texts,
 };
 
-fn frame(kind: &'static str, data: &Value) -> Vec<u8> {
-    let message = Message::new(serde_json::to_vec(data).unwrap())
-        .add_header(Header::new(
-            ":message-type",
-            HeaderValue::String("event".into()),
-        ))
-        .add_header(Header::new(":event-type", HeaderValue::String(kind.into())));
-    let mut bytes = Vec::new();
-    write_message_to(&message, &mut bytes).unwrap();
-    bytes
+fn inspect(call: &HttpExchange) -> abyss_plugin_protocol::inspection::AgentRequestProjection {
+    let head = call.request.clone().map(|_| ());
+    let view = RequestView {
+        flow: &call.flow,
+        head: &head,
+        body: call.request.body(),
+        transport: RequestTransport::Http,
+    };
+    AgentRequestParser::parse(&view, &HarnessUsageConfig::default(), "request".into())
+        .agent
+        .unwrap()
+}
+
+fn inspect_prompt(
+    payload: &Value,
+    truncated: bool,
+) -> abyss_plugin_protocol::inspection::AgentRequestProjection {
+    let mut call = exchange(HOST, TARGET, UA, "KIRO_CLI");
+    let bytes = serde_json::to_vec(payload).unwrap().into();
+    *call.request.body_mut() = if truncated {
+        CapturedBody::from_truncated_bytes(bytes)
+    } else {
+        CapturedBody::from_bytes(bytes)
+    };
+    inspect(&call)
 }
 
 fn prompt(origin: &str) -> Value {
@@ -51,8 +64,8 @@ fn prompt(origin: &str) -> Value {
 #[test]
 fn orders_history_and_separates_tool_input_context_and_prompt() {
     let mut payload = prompt("KIRO_CLI");
-    let input = parse_request(&payload, false).unwrap();
-    assert_eq!(input.metadata.model.as_deref(), Some("auto"));
+    let input = inspect_prompt(&payload, false);
+    assert_eq!(input.model.as_deref(), Some("auto"));
     assert_eq!(
         role_texts(&input.conversation),
         [
@@ -79,7 +92,7 @@ fn orders_history_and_separates_tool_input_context_and_prompt() {
         ("plain prompt", "plain prompt"),
     ] {
         payload["conversationState"]["currentMessage"]["userInputMessage"]["content"] = json!(wire);
-        let input = parse_request(&payload, true).unwrap();
+        let input = inspect_prompt(&payload, true);
         assert_eq!(
             input.conversation.completeness,
             ContentCompleteness::Partial
@@ -102,66 +115,8 @@ fn tool_results_do_not_hide_or_replay_the_latest_privacy_command() {
     ] {
         payload["conversationState"]["currentMessage"]["userInputMessage"]["content"] =
             json!(content);
-        let input = parse_request(&payload, false).unwrap();
+        let input = inspect_prompt(&payload, false);
         assert_eq!(role_texts(&input.conversation).last(), Some(&expected));
-    }
-}
-
-#[test]
-fn keeps_frame_order_ignores_metering_and_stops_at_corruption() {
-    let answer = frame("assistantResponseEvent", &json!({"content":"hello "}));
-    let mut corrupt = answer.clone();
-    *corrupt.last_mut().unwrap() ^= 1;
-    let frames = [
-        answer.clone(),
-        frame(
-            "meteringEvent",
-            &json!({"content":"unrelated","usage":2_i32}),
-        ),
-        frame("assistantResponseEvent", &json!({"content":"world"})),
-        frame(
-            "toolUseEvent",
-            &json!({"toolUseId":"tool","name":"read","input":"{"}),
-        ),
-        frame("toolUseEvent", &json!({"toolUseId":"tool","input":"}"})),
-        frame(
-            "messageMetadataEvent",
-            &json!({
-                "utteranceId": "reply",
-                "tokenUsage": {
-                    "uncachedInputTokens": 3_i32,
-                    "cacheReadInputTokens": 2_i32,
-                    "outputTokens": 1_i32
-                }
-            }),
-        ),
-    ]
-    .concat();
-    let decoded = KiroResponse::decode(&CapturedBody::from_bytes(frames.clone().into()));
-    assert_eq!(decoded.utterance_id.as_deref(), Some("reply"));
-    assert_eq!(decoded.usage.total_tokens, 6);
-    assert_eq!(
-        decoded.conversation.completeness,
-        ContentCompleteness::Complete
-    );
-    assert_eq!(
-        role_texts(&decoded.conversation),
-        [
-            (EntryRole::Assistant, "hello world"),
-            (EntryRole::ToolCall, "{}")
-        ]
-    );
-    for suffix in [vec![0, 1], [corrupt, answer].concat()] {
-        let wire = [frames.as_slice(), &suffix].concat();
-        let partial = KiroResponse::decode(&CapturedBody::from_bytes(wire.into()));
-        assert_eq!(
-            partial.conversation.completeness,
-            ContentCompleteness::Partial
-        );
-        assert_eq!(
-            role_texts(&partial.conversation),
-            role_texts(&decoded.conversation)
-        );
     }
 }
 
@@ -325,11 +280,11 @@ fn both_engines_reuse_inspection_and_obey_capture_controls() {
         assert_eq!(context.harness.unwrap().id, "kiro-cli");
         assert_eq!(
             context.agent.unwrap().protocol,
-            "kiro_generate_assistant_response"
+            "aws_generate_assistant_response"
         );
         call.request.body_mut().extensions_mut().insert(prepared);
         assert!(matches!(
-            parse_exchange(&call).unwrap().request,
+            parse_exchange(&call).unwrap().request_conversation,
             Cow::Borrowed(_)
         ));
         let disabled = parser(
@@ -391,10 +346,26 @@ fn title_preserves_the_first_user_command_and_root_session() {
     });
     *call.request.body_mut() =
         CapturedBody::from_bytes(serde_json::to_vec(&payload).unwrap().into());
+    // The protocol itself has no knowledge of title calls or root sessions.
     let parsed = parse_exchange(&call).unwrap();
-    assert_eq!(parsed.session_id, "main-session");
+    assert_eq!(parsed.session_id, "session-1");
     assert_eq!(
-        role_texts(&parsed.request.conversation),
+        role_texts(&parsed.request_conversation),
+        [(EntryRole::User, text)]
+    );
+    let parser = parser(HooksConfig::default());
+    let scope = parser
+        .scope_with_payload(&call.flow, &call.request, false, call.request.body().json())
+        .unwrap();
+    let events = parser.inspect_http(&call, &scope).unwrap();
+    assert_eq!(events.len(), 2);
+    assert!(
+        events
+            .iter()
+            .all(|event| event.session_id == "main-session")
+    );
+    assert_eq!(
+        role_texts(events[0].conversation.as_ref().unwrap()),
         [
             (
                 EntryRole::System,
@@ -404,7 +375,7 @@ fn title_preserves_the_first_user_command_and_root_session() {
         ]
     );
     payload["conversationState"]["currentMessage"]["userInputMessage"]["modelId"] = json!("auto");
-    let ordinary = parse_request(&payload, false).unwrap();
+    let ordinary = inspect_prompt(&payload, false);
     assert_eq!(
         role_texts(&ordinary.conversation),
         [(EntryRole::User, text)]
@@ -543,6 +514,69 @@ async fn responses_keeps_the_root_session_and_privacy_command_for_title_and_chat
         assert_eq!(
             events[1].conversation.as_ref().unwrap().entries[0].text,
             "answer"
+        );
+    }
+}
+
+#[test]
+fn other_clients_keep_wire_text_and_session_on_both_routes() {
+    let text = "<session_context>\nclock\n</session_context>\n\n%abyss% test";
+    let mut aws = exchange(HOST, TARGET, UA, "AI_EDITOR");
+    let mut payload = prompt("AI_EDITOR");
+    let state = &mut payload["conversationState"];
+    state["rootConversationId"] = json!("other-root");
+    state["currentMessage"]["userInputMessage"]["content"] = json!(text);
+    *aws.request.body_mut() =
+        CapturedBody::from_bytes(serde_json::to_vec(&payload).unwrap().into());
+    let mut openai = responses(HOST, UA, "KIRO_CLI", "AI_EDITOR", "auto", text);
+    openai
+        .request
+        .headers_mut()
+        .insert("session-id", "other-session".parse().unwrap());
+    let policy: HooksConfig = serde_json::from_value(json!({"harness_usage":{"config":{
+        "harnesses":{"another-client":{"matchers":[{"process_names":["other"]}]}}
+    }}}))
+    .unwrap();
+    let parser = parser(policy.clone());
+    for (mut call, protocol, session) in [
+        (aws, "aws_generate_assistant_response", "session-1"),
+        (openai, "openai_responses", "other-session"),
+    ] {
+        call.flow.source_process = Some(SourceProcess::new(None, Some("other".to_owned()), None));
+        let head = call.request.clone().map(|_| ());
+        let view = RequestView {
+            flow: &call.flow,
+            head: &head,
+            body: call.request.body(),
+            transport: RequestTransport::Http,
+        };
+        let prepared = AgentRequestParser::prepare(&view);
+        let context = AgentRequestParser::parse_prepared(
+            &prepared,
+            &view,
+            &policy.harness_usage.config,
+            "req".into(),
+        );
+        assert_eq!(context.harness.unwrap().id, "another-client");
+        let agent = context.agent.unwrap();
+        assert_eq!(agent.protocol, protocol);
+        assert_eq!(
+            role_texts(&agent.conversation).last(),
+            Some(&(EntryRole::User, text))
+        );
+        call.request.body_mut().extensions_mut().insert(prepared);
+        let scope = parser
+            .scope_with_payload(&call.flow, &call.request, false, call.request.body().json())
+            .unwrap();
+        let events = parser.inspect_http(&call, &scope).unwrap();
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            assert_eq!(event.agent.name, "another-client");
+            assert_eq!(event.session_id, session);
+        }
+        assert_eq!(
+            role_texts(events[0].conversation.as_ref().unwrap()).last(),
+            Some(&(EntryRole::User, text))
         );
     }
 }

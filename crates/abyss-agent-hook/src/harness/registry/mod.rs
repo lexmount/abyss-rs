@@ -14,6 +14,8 @@ mod kiro_cli;
 mod opencode;
 mod workbuddy;
 
+pub use kiro_cli::KiroCliAdapter;
+
 use abyss_mitm::FlowContext;
 use http::{HeaderMap, Method, Request, Uri};
 
@@ -54,6 +56,11 @@ pub(super) trait HarnessDetector {
 pub struct HarnessRegistry;
 
 impl HarnessRegistry {
+    /// Routes where shared client headers are insufficient for attribution.
+    pub(crate) fn needs_payload<B>(flow: &FlowContext, head: &Request<B>) -> bool {
+        kiro_cli::CliRoute::detect(flow, head.method(), head.uri(), head.headers()).is_some()
+    }
+
     /// Recognition can be reused independently of observation enablement.
     pub(crate) fn recognize_request<B>(
         flow: &FlowContext,

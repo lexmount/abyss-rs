@@ -1,4 +1,4 @@
-//! Project Kiro history and the current message without retaining the raw context object.
+//! Project AWS conversation history and the current message without retaining the raw context object.
 
 use abyss_plugin_protocol::event::{ConversationEntry, EntryRole};
 use serde_json::Value;
@@ -50,8 +50,7 @@ struct Input {
 
 impl Input {
     fn user(&mut self, user: &Value) {
-        // Results answer the preceding tool call. Delivery inspects the last
-        // non-context entry for a new user privacy command.
+        // Results answer the preceding tool call and precede any new user text.
         for result in user["userInputMessageContext"]["toolResults"]
             .as_array()
             .into_iter()
@@ -66,15 +65,8 @@ impl Input {
                 }
             }
         }
-        if let Some(text) = user["content"].as_str() {
-            let (context, prompt) = split_prompt(text, user["modelId"].as_str());
-            if let Some(context) = context {
-                self.entries
-                    .push(Projection::text(EntryRole::System, context));
-            }
-            if !prompt.is_empty() {
-                self.entries.push(Projection::text(EntryRole::User, prompt));
-            }
+        if let Some(text) = user["content"].as_str().filter(|text| !text.is_empty()) {
+            self.entries.push(Projection::text(EntryRole::User, text));
         }
         for image in user["images"].as_array().into_iter().flatten() {
             if let (Some(format), Some(bytes)) =
@@ -98,60 +90,4 @@ impl Input {
             ));
         }
     }
-}
-
-/// A Kiro Responses request identifies its conversation in namespaced
-/// metadata. Title and model calls have distinct conversation IDs.
-pub fn responses_session_id(payload: &Value) -> Option<&str> {
-    let metadata = payload.get("metadata")?;
-    string_field(metadata, "kiro:root_conversation_id")
-        .or_else(|| string_field(metadata, "kiro:conversation_id"))
-}
-
-/// Keep the standard Responses item IDs, tool calls and images. Split only
-/// user entries that carry the same envelopes as the AWS JSON protocol.
-pub fn split_responses_prompts(entries: &mut Vec<ConversationEntry>, model: Option<&str>) {
-    let original = std::mem::take(entries);
-    entries.reserve(original.len());
-    for entry in original {
-        if entry.role == EntryRole::User
-            && let (Some(context), prompt) = split_prompt(&entry.text, model)
-        {
-            entries.push(Projection::text(EntryRole::System, context));
-            entries.push(ConversationEntry {
-                text: prompt.to_owned(),
-                ..entry
-            });
-            continue;
-        }
-        entries.push(entry);
-    }
-}
-
-/// Split only complete, leading CLI envelopes. Preserve whitespace and literal
-/// delimiter text inside the user's prompt, including a second context block.
-fn split_prompt<'a>(text: &'a str, model: Option<&str>) -> (Option<&'a str>, &'a str) {
-    // V3 embeds the first user input in a dedicated title call. Exposing it
-    // as a user entry also preserves the personal delivery privacy prefix.
-    if model == Some("simple-task")
-        && text.starts_with("You write a short title for a coding assistant session.")
-        && let Some((instructions, first)) = text.split_once("\n\n<first_message>\n")
-        && let Some(prompt) = first.strip_suffix("\n</first_message>")
-    {
-        return (Some(instructions), prompt);
-    }
-    if text.starts_with("--- CONTEXT ENTRY BEGIN ---\n")
-        && let Some((context, message)) = text.split_once("\n\n--- USER MESSAGE BEGIN ---\n")
-        && context.ends_with("--- CONTEXT ENTRY END ---")
-        && let Some(prompt) = message.strip_suffix("\n--- USER MESSAGE END ---")
-    {
-        return (Some(context), prompt);
-    }
-    if let Some((context, prompt)) = text
-        .strip_prefix("<session_context>\n")
-        .and_then(|rest| rest.split_once("\n</session_context>\n\n"))
-    {
-        return (Some(context), prompt);
-    }
-    (None, text)
 }

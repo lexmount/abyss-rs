@@ -71,6 +71,7 @@ class Provider(socketserver.BaseRequestHandler):
 
 
 def send(broker, origin, source="KIRO_CLI", compressed=False, responses=False):
+    prompt = "<session_context>\nclock\n</session_context>\n\nkiro prompt"
     if responses:
         path = "/v1/responses"
         headers = b"X-Amzn-Kiro-Origin: KIRO_CLI\r\nContent-Type: application/json\r\n"
@@ -84,7 +85,7 @@ def send(broker, origin, source="KIRO_CLI", compressed=False, responses=False):
             "input": [
                 {
                     "role": "user",
-                    "content": "<session_context>\nclock\n</session_context>\n\nkiro prompt",
+                    "content": prompt,
                 }
             ],
         }
@@ -94,10 +95,11 @@ def send(broker, origin, source="KIRO_CLI", compressed=False, responses=False):
             b"X-Amz-Target: AmazonCodeWhispererStreamingService.GenerateAssistantResponse\r\n"
             b"Content-Type: application/x-amz-json-1.0\r\n"
         )
-        message = {"origin": source, "modelId": "auto", "content": "kiro prompt"}
+        message = {"origin": source, "modelId": "auto", "content": prompt}
         state = {
             "currentMessage": {"userInputMessage": message},
-            "conversationId": "c1",
+            "conversationId": "child",
+            "rootConversationId": "c1",
         }
         payload = {"conversationState": state}
     body = json.dumps(payload).encode()
@@ -167,7 +169,7 @@ def checks(broker, origin, endpoint, responses):
                 )
                 assert "Bearer fixture" not in json.dumps(event)
                 entries = event["conversation"]["entries"]
-                if responses and role == "user":
+                if role == "user":
                     assert entries[0]["role"] == "system"
                     assert entries[0]["text"] == ("clock" if retain else "")
                 entry = entries[-1]
@@ -176,7 +178,17 @@ def checks(broker, origin, endpoint, responses):
                 assert ("conversation_text" in event.get("omitted", [])) != retain
             if inspect:
                 assert plugin.contexts[0]["harness"]["id"] == "kiro-cli"
-                assert plugin.contexts[0]["agent"]["model"] == "auto"
+                agent = plugin.contexts[0]["agent"]
+                assert agent["model"] == "auto"
+                assert agent["protocol"] == (
+                    "openai_responses"
+                    if responses
+                    else "aws_generate_assistant_response"
+                )
+                assert [item["text"] for item in agent["conversation"]["entries"]] == [
+                    "clock",
+                    "kiro prompt",
+                ]
         finally:
             plugin.close()
 

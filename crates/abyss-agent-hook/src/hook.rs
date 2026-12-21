@@ -15,13 +15,16 @@ use crate::{
     config::{HarnessUsageHookConfig, HooksRuntimeConfig},
     delivery::{AgentEventSink, EventDelivery},
     event::{ExchangePassthrough, NormalizableExchange, NormalizedUsageEvent, normalize_exchange},
-    harness::{AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry},
+    harness::{
+        AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry, KiroCliAdapter,
+    },
     protocol::{
-        AnthropicProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
-        ProtocolDetector,
+        AnthropicProtocol, AwsProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol,
+        OpenAiProtocol, ProtocolDetector,
         anthropic::{
             ClaudeWebContext, parse_anthropic_messages_exchange, parse_claude_web_exchange,
         },
+        aws::parse_exchange as parse_aws_exchange,
         gemini::parse_code_assist_exchange,
         openai::{
             OpenAiWebSocketAccumulator, parse_openai_exchange, parse_openai_websocket_message,
@@ -147,11 +150,7 @@ impl AgentResponseParser {
         head: &http::Request<()>,
         transport: ResponseTransport<'_>,
     ) -> Option<ResponseScope> {
-        // Q and Kiro share headers. Read the bounded body only on their
-        // generation route, before publishing a harness to a response plugin.
-        if crate::kiro::is_generation(flow, head.method(), head.uri(), head.headers())
-            || crate::kiro::is_responses(flow, head.method(), head.uri(), head.headers())
-        {
+        if HarnessRegistry::needs_payload(flow, head) {
             let body = Self::request_body(head, transport).await?;
             return self.scope_with_payload(flow, head, true, body.json());
         }
@@ -221,115 +220,88 @@ impl AgentResponseParser {
             return Vec::new();
         };
         let provider = ProviderResolver::resolve(&http_host(exchange), protocol);
-        let content = &scope.content;
-        let passthrough = || {
-            ExchangePassthrough::new(
-                exchange.request.uri(),
-                exchange.request.headers(),
-                exchange.response.headers(),
-                exchange.request_sent_at,
-                exchange.response_ended_at,
-            )
-        };
-
+        let cli = KiroCliAdapter::for_request(
+            detection.harness_id.as_str(),
+            &exchange.flow,
+            &exchange.request,
+            exchange.request.body().json(),
+        );
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
                 parse_openai_exchange(exchange, protocol).map(|mut parsed| {
-                    if detection.harness_id.as_str() == crate::BuiltInHarness::KiroCli.id() {
-                        crate::protocol::kiro::project_responses_exchange(exchange, &mut parsed);
+                    if let Some(cli) = cli {
+                        cli.project_exchange(
+                            &mut parsed.request_conversation,
+                            &mut parsed.session_id,
+                        );
                     }
-                    let declaration =
-                        http_declaration(detection, exchange, parsed.client_metadata.as_ref());
-                    self.normalize(
-                        &parsed,
-                        content,
-                        detection,
+                    self.normalize_http(
+                        exchange,
+                        scope,
                         &provider,
-                        &declaration,
-                        &passthrough(),
+                        &parsed,
+                        parsed.client_metadata.as_ref(),
                     )
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
-                parse_anthropic_messages_exchange(exchange).map(|parsed| {
-                    let declaration = http_declaration(detection, exchange, None);
-                    self.normalize(
-                        &parsed,
-                        content,
-                        detection,
-                        &provider,
-                        &declaration,
-                        &passthrough(),
-                    )
-                })
+                parse_anthropic_messages_exchange(exchange)
+                    .map(|parsed| self.normalize_http(exchange, scope, &provider, &parsed, None))
             }
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeWeb(
                 ClaudeWebProtocol::ConversationCompletion,
             )) => parse_claude_web_exchange(exchange).map(|mut parsed| {
                 self.claude_web_context
                     .attach_referenced_images(&mut parsed);
-                let declaration = http_declaration(detection, exchange, None);
-                self.normalize(
-                    &parsed,
-                    content,
-                    detection,
-                    &provider,
-                    &declaration,
-                    &passthrough(),
-                )
+                self.normalize_http(exchange, scope, &provider, &parsed, None)
             }),
             // Code session calls are observed only from the event stream, which
             // also reports the messages Desktop sends to the session.
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
-            LlmProtocol::KiroGenerateAssistantResponse => {
-                crate::protocol::kiro::parse_exchange(exchange).map(|parsed| {
-                    let declaration = http_declaration(detection, exchange, None);
-                    self.normalize(
-                        &parsed,
-                        content,
-                        detection,
-                        &provider,
-                        &declaration,
-                        &passthrough(),
-                    )
+            LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse) => {
+                parse_aws_exchange(exchange).map(|mut parsed| {
+                    if let Some(cli) = cli {
+                        cli.project_exchange(
+                            parsed.request_conversation.to_mut(),
+                            &mut parsed.session_id,
+                        );
+                    }
+                    self.normalize_http(exchange, scope, &provider, &parsed, None)
                 })
             }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
-                    let declaration = http_declaration(detection, exchange, parsed.labels.as_ref());
-                    self.normalize(
-                        &parsed,
-                        content,
-                        detection,
-                        &provider,
-                        &declaration,
-                        &passthrough(),
-                    )
+                    self.normalize_http(exchange, scope, &provider, &parsed, parsed.labels.as_ref())
                 }),
         }
         .unwrap_or_default()
     }
 
-    fn normalize<E>(
+    /// Apply the same declaration and content policy after any client projection.
+    fn normalize_http(
         &self,
-        parsed: &E,
-        content: &crate::config::HarnessUsageContentConfig,
-        detection: &HarnessDetection,
+        exchange: &HttpExchange,
+        scope: &ResponseScope,
         provider: &LlmProvider,
-        declaration: &AgentDeclaration,
-        passthrough: &ExchangePassthrough,
-    ) -> Vec<NormalizedUsageEvent>
-    where
-        E: NormalizableExchange,
-    {
+        parsed: &impl NormalizableExchange,
+        client_metadata: Option<&serde_json::Value>,
+    ) -> Vec<NormalizedUsageEvent> {
+        let declaration = http_declaration(&scope.detection, exchange, client_metadata);
+        let passthrough = ExchangePassthrough::new(
+            exchange.request.uri(),
+            exchange.request.headers(),
+            exchange.response.headers(),
+            exchange.request_sent_at,
+            exchange.response_ended_at,
+        );
         normalize_exchange(
             &self.config,
             parsed,
-            content,
-            detection,
+            &scope.content,
+            &scope.detection,
             provider,
-            declaration,
-            passthrough,
+            &declaration,
+            &passthrough,
         )
     }
 
@@ -372,7 +344,8 @@ impl AgentResponseParser {
             turn.request_at,
             turn.response_at,
         );
-        Some(self.normalize(
+        Some(normalize_exchange(
+            &self.config,
             &parsed,
             content,
             detection,

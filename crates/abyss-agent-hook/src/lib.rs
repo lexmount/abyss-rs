@@ -18,7 +18,6 @@ mod grok_build;
 pub(crate) mod harness;
 mod hook;
 mod http_metadata;
-mod kiro;
 pub(crate) mod protocol;
 pub(crate) mod provider;
 mod request;

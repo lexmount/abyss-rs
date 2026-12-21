@@ -22,9 +22,10 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use crate::{
     HarnessUsageConfig, HarnessUsageContentConfig,
     event::normalizer::{AgentEventConversionError, normalized_image_attachments},
-    harness::{DeclarationSource, HarnessRegistry},
+    harness::{DeclarationSource, HarnessRegistry, KiroCliAdapter},
     protocol::{
-        AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol, ProtocolDetector,
+        AnthropicProtocol, AwsProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
+        ProtocolDetector,
         model::request::{ParsedAgentRequest, RequestContent},
         request::RequestParser,
         shared::http::{flow_server_name, request_host},
@@ -112,18 +113,10 @@ impl AgentRequestParser {
         };
         let harness = Self::harness(request, config, client_metadata);
         if let (Some(client), Some(agent)) = (&harness, &mut agent)
-            && client.id == crate::BuiltInHarness::KiroCli.id()
-            && crate::kiro::is_responses(
-                request.flow,
-                request.head.method(),
-                request.head.uri(),
-                request.head.headers(),
-            )
+            && let Some(cli) =
+                KiroCliAdapter::for_request(&client.id, request.flow, request.head, json)
         {
-            crate::protocol::kiro::split_responses_prompts(
-                &mut agent.conversation.entries,
-                agent.model.as_deref(),
-            );
+            cli.project(&mut agent.conversation);
         }
         let mut context = AgentRequestContext {
             flow_id: request.flow.flow_id.to_string(),
@@ -249,7 +242,9 @@ impl AgentRequestParser {
                     "claude_code_session"
                 }
                 LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => "gemini_code_assist",
-                LlmProtocol::KiroGenerateAssistantResponse => "kiro_generate_assistant_response",
+                LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse) => {
+                    "aws_generate_assistant_response"
+                }
             }
             .to_owned(),
             provider: ProviderResolver::resolve(host, protocol),

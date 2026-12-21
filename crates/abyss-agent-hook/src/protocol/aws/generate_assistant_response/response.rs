@@ -1,4 +1,4 @@
-//! Decode Kiro's Amazon Event Stream incrementally over the bounded HTTP capture.
+//! Decode Amazon Event Stream frames incrementally over the bounded HTTP capture.
 
 use abyss_mitm::CapturedBody;
 use abyss_plugin_protocol::event::{Conversation, EntryRole};
@@ -10,14 +10,14 @@ use crate::protocol::{
     shared::json::string_field,
 };
 
-pub(super) struct KiroResponse {
+pub(super) struct GenerateAssistantResponse {
     pub conversation: Conversation,
     pub utterance_id: Option<String>,
     pub conversation_id: Option<String>,
     pub usage: TokenUsage,
 }
 
-impl KiroResponse {
+impl GenerateAssistantResponse {
     pub fn decode(body: &CapturedBody) -> Self {
         let mut response = Self {
             conversation: Projection::empty(),

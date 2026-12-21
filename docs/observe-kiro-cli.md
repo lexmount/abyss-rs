@@ -43,6 +43,22 @@ destination_hosts = [
 Sign-in, management and telemetry hosts stay outside this addition.
 Interception applies to the selected hosts. Event attribution is narrower.
 
+## Protocol and client boundaries
+
+[GenerateAssistantResponse](../crates/abyss-agent-hook/src/protocol/aws/generate_assistant_response/mod.rs)
+owns the AWS JSON request and binary response. It recognizes the operation
+without inferring a client from a service name. It preserves user text and
+uses the service conversation ID. The shared Responses parser continues to
+handle the other wire format. Request inspection reports
+`aws_generate_assistant_response` or `openai_responses` independently of the
+`kiro-cli` harness ID.
+
+The [Kiro CLI adapter](../crates/abyss-agent-hook/src/harness/registry/kiro_cli/adapter.rs)
+runs after attribution, before content policy and event hashing. Both
+request inspection and observation use the same rules for the client's
+context, title prompts and root conversation. Prepared projections keep
+the original wire text so a different harness cannot inherit those rules.
+
 ## Detection and parsing
 
 Kiro CLI 3.13 can send two different wire formats. Both require a POST to
@@ -64,10 +80,10 @@ This excludes IDE requests and older Q clients with a shared SDK tag.
 A custom `kiro-cli` policy with explicit process matchers continues to use
 those matchers in place of the built-in detector.
 
-The parser reuses a prepared request when available. It reads history in
-order, then the current message, separating CLI context from user input.
+The AWS parser reuses a prepared request when available. It reads history in
+order, then the current message. The adapter separates context from user input.
 V3 may send the first message to a title model before the main call returns.
-The parser splits the dedicated title envelope into instructions and user
+The adapter splits the dedicated title envelope into instructions and user
 input and uses `rootConversationId` when present. This preserves the personal
 delivery worker's [usage-only prefix](../crates/abyss-delivery-plugin/README.md#personal-session-privacy)
 in either arrival order. AWS JSON falls back to `conversationId`. Responses
@@ -90,7 +106,8 @@ brokers need a new broker build.
 
 ## Validation
 
-* [Unit cases](../crates/abyss-agent-hook/src/protocol/kiro/tests.rs) cover
+* [AWS parser tests](../crates/abyss-agent-hook/src/protocol/aws/generate_assistant_response/tests.rs)
+  and [CLI adapter tests](../crates/abyss-agent-hook/src/harness/registry/kiro_cli/tests.rs) cover
   both engines, conflicting client evidence, context and title handling,
   content settings, tool fragments, truncated frames and invalid checksums.
 * [Broker regression](../scripts/blackbox_kiro_cli.py) runs under

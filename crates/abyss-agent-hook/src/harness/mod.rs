@@ -10,4 +10,4 @@ pub mod registry;
 pub use declaration::{AgentDeclaration, DeclarationSource};
 pub use detection::HarnessDetection;
 pub use id::{BuiltInHarness, HarnessId};
-pub use registry::HarnessRegistry;
+pub use registry::{HarnessRegistry, KiroCliAdapter};
