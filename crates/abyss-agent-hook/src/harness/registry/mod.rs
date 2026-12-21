@@ -10,6 +10,7 @@ mod cursor;
 mod deepseek_harness;
 mod grok_build;
 mod hermes;
+mod kiro_cli;
 mod opencode;
 mod workbuddy;
 
@@ -59,7 +60,7 @@ impl HarnessRegistry {
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
         let request = HarnessRequest::new(flow, request);
-        let detectors: [&dyn HarnessDetector; 13] = [
+        let detectors: [&dyn HarnessDetector; 14] = [
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -73,6 +74,7 @@ impl HarnessRegistry {
             &opencode::OpenCodeDetector,
             &crush::CrushDetector,
             &antigravity::AntigravityDetector,
+            &kiro_cli::KiroCliDetector,
         ];
         let enabled = |detection: &HarnessDetection| {
             !apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str())

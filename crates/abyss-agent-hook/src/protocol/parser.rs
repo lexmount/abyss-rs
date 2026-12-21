@@ -28,12 +28,17 @@ pub trait ProtocolParser {
 
 /// Finds the request projection carried by forwarding control for this dialect.
 pub fn prepared_request<P: ProtocolParser>(body: &CapturedBody) -> Option<&RequestContent> {
+    prepared_for(body, P::PROTOCOL)
+}
+
+/// Also used by dialects with binary response framing outside the JSON/SSE parser.
+pub fn prepared_for(body: &CapturedBody, expected: LlmProtocol) -> Option<&RequestContent> {
     let (protocol, content) = body
         .extensions()
         .get::<ParsedAgentRequest>()?
         .projection
         .as_ref()?;
-    (*protocol == P::PROTOCOL).then_some(content.as_ref())
+    (*protocol == expected).then_some(content.as_ref())
 }
 
 /// Uses a prepared request when available; otherwise parses at the observation boundary.

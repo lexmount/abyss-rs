@@ -327,6 +327,7 @@ mod tests {
         for harness in [
             BuiltInHarness::DeepSeekHarness,
             BuiltInHarness::GrokBuild,
+            BuiltInHarness::KiroCli,
             BuiltInHarness::Hermes,
             BuiltInHarness::Cursor,
             BuiltInHarness::OpenCode,
@@ -351,6 +352,10 @@ mod tests {
             omitted.mitm.unwrap().tls_decryption,
         ] {
             for host in [
+                "runtime.us-east-1.kiro.dev",
+                "runtime.eu-central-1.kiro.dev",
+                "q.us-east-1.amazonaws.com",
+                "q.eu-central-1.amazonaws.com",
                 "open.bigmodel.cn",
                 "api.z.ai",
                 "api.moonshot.cn",
@@ -377,6 +382,10 @@ mod tests {
                 );
             }
             for host in [
+                "runtime.us-east-1.kiro.dev.example",
+                "management.us-east-1.kiro.dev",
+                "telemetry.eu-central-1.kiro.dev",
+                "s3.us-east-1.amazonaws.com",
                 "bigmodel.cn",
                 "z.ai",
                 "api.z.ai.example",

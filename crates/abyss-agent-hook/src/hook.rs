@@ -179,6 +179,9 @@ impl AgentResponseParser {
         protocol: Option<LlmProtocol>,
     ) -> Vec<NormalizedUsageEvent> {
         let detection = &scope.detection;
+        if !detection.matches_payload(exchange.request.body().json()) {
+            return Vec::new();
+        }
         if self.claude_web_context.record_upload(exchange) {
             return Vec::new();
         }
@@ -243,6 +246,19 @@ impl AgentResponseParser {
             // Code session calls are observed only from the event stream, which
             // also reports the messages Desktop sends to the session.
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
+            LlmProtocol::KiroGenerateAssistantResponse => {
+                crate::protocol::kiro::parse_exchange(exchange).map(|parsed| {
+                    let declaration = http_declaration(detection, exchange, None);
+                    self.normalize(
+                        &parsed,
+                        content,
+                        detection,
+                        &provider,
+                        &declaration,
+                        &passthrough(),
+                    )
+                })
+            }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
                     let declaration = http_declaration(detection, exchange, parsed.labels.as_ref());

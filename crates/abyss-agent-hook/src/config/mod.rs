@@ -473,6 +473,7 @@ mod tests {
             "cursor",
             "workbuddy",
             "opencode",
+            "kiro-cli",
             "antigravity-cli",
             "antigravity-desktop",
         ] {

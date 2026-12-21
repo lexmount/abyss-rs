@@ -38,6 +38,9 @@ impl RequestParser {
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
                 return claude_code_session::parse_input(payload, truncated);
             }
+            LlmProtocol::KiroGenerateAssistantResponse => {
+                return super::kiro::parse_request(payload?, truncated);
+            }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => {
                 CodeAssistParser::parse_request(payload, truncated)
             }

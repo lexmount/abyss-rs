@@ -180,8 +180,9 @@ impl AgentRequestParser {
         config: &HarnessUsageConfig,
         client_metadata: Option<&serde_json::Value>,
     ) -> Option<RequestHarness> {
-        HarnessRegistry::recognize_request(request.flow, request.head, config, false).map(
-            |detection| {
+        HarnessRegistry::recognize_request(request.flow, request.head, config, false)
+            .filter(|detection| detection.matches_payload(request.body.json()))
+            .map(|detection| {
                 let declaration = HarnessRegistry::declare(
                     &detection.harness_id,
                     &DeclarationSource {
@@ -200,8 +201,7 @@ impl AgentRequestParser {
                     parent_subagent_id: declaration.parent_subagent_id,
                     purpose: declaration.purpose,
                 }
-            },
-        )
+            })
     }
 
     fn project(
@@ -230,6 +230,7 @@ impl AgentRequestParser {
                     "claude_code_session"
                 }
                 LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => "gemini_code_assist",
+                LlmProtocol::KiroGenerateAssistantResponse => "kiro_generate_assistant_response",
             }
             .to_owned(),
             provider: ProviderResolver::resolve(host, protocol),

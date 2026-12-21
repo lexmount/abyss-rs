@@ -2,6 +2,7 @@
 
 mod anthropic;
 mod gemini;
+mod kiro;
 mod openai;
 
 use abyss_plugin_protocol::event::{

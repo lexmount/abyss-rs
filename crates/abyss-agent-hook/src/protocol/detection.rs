@@ -9,6 +9,7 @@ pub enum LlmProtocol {
     OpenAi(OpenAiProtocol),
     Anthropic(AnthropicProtocol),
     Gemini(GeminiProtocol),
+    KiroGenerateAssistantResponse,
 }
 
 /// OpenAI-compatible wire dialects.
@@ -91,6 +92,9 @@ impl ProtocolDetector {
         model_only: bool,
     ) -> Option<LlmProtocol> {
         let path = request.uri().path().trim_end_matches('/');
+        if crate::kiro::is_generation(flow, request.method(), request.uri(), request.headers()) {
+            return Some(LlmProtocol::KiroGenerateAssistantResponse);
+        }
         if super::openai::chatgpt::matches_request(flow, request) {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::ChatGptConversation));
         }
