@@ -22,7 +22,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use crate::{
     HarnessUsageConfig, HarnessUsageContentConfig,
     event::normalizer::{AgentEventConversionError, normalized_image_attachments},
-    harness::{DeclarationSource, HarnessRegistry, KiroCliAdapter},
+    harness::{DeclarationSource, HarnessRegistry},
     protocol::{
         AnthropicProtocol, AwsProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
         ProtocolDetector,
@@ -91,7 +91,7 @@ impl AgentRequestParser {
         };
         let authority = request_host(request.head.headers(), request.head.uri())
             .or_else(|| flow_server_name(request.flow));
-        let (mut agent, parsing_status) = match (parsed.projection.as_ref(), payload) {
+        let (agent, parsing_status) = match (parsed.projection.as_ref(), payload) {
             (None, _) => (None, RequestParsingStatus::UnknownProtocol),
             (Some(_), None) => (None, RequestParsingStatus::InvalidPayload),
             (Some((protocol, content)), Some(_)) => Self::project(
@@ -112,12 +112,6 @@ impl AgentRequestParser {
                 .or_else(|| payload.and_then(|value| value.get("client_metadata"))),
         };
         let harness = Self::harness(request, config, client_metadata);
-        if let (Some(client), Some(agent)) = (&harness, &mut agent)
-            && let Some(cli) =
-                KiroCliAdapter::for_request(&client.id, request.flow, request.head, json)
-        {
-            cli.project(&mut agent.conversation);
-        }
         let mut context = AgentRequestContext {
             flow_id: request.flow.flow_id.to_string(),
             request_id,

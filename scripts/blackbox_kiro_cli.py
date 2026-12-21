@@ -23,6 +23,7 @@ from blackbox_request_blocking import Plugin as ResponsePlugin
 from blackbox_request_blocking import exact, read_frame
 
 HOST = "runtime.us-east-1.kiro.dev"
+PROMPT = "<session_context>\nclock\n</session_context>\n\nkiro prompt"
 
 
 def frame(kind, payload):
@@ -71,7 +72,6 @@ class Provider(socketserver.BaseRequestHandler):
 
 
 def send(broker, origin, source="KIRO_CLI", compressed=False, responses=False):
-    prompt = "<session_context>\nclock\n</session_context>\n\nkiro prompt"
     if responses:
         path = "/v1/responses"
         headers = b"X-Amzn-Kiro-Origin: KIRO_CLI\r\nContent-Type: application/json\r\n"
@@ -85,7 +85,7 @@ def send(broker, origin, source="KIRO_CLI", compressed=False, responses=False):
             "input": [
                 {
                     "role": "user",
-                    "content": prompt,
+                    "content": PROMPT,
                 }
             ],
         }
@@ -95,7 +95,7 @@ def send(broker, origin, source="KIRO_CLI", compressed=False, responses=False):
             b"X-Amz-Target: AmazonCodeWhispererStreamingService.GenerateAssistantResponse\r\n"
             b"Content-Type: application/x-amz-json-1.0\r\n"
         )
-        message = {"origin": source, "modelId": "auto", "content": prompt}
+        message = {"origin": source, "modelId": "auto", "content": PROMPT}
         state = {
             "currentMessage": {"userInputMessage": message},
             "conversationId": "child",
@@ -160,19 +160,15 @@ def checks(broker, origin, endpoint, responses):
             )
             assert [event["side"] for event in events] == ["request", "response"]
             for event, role, text in zip(
-                events, ["user", "assistant"], ["kiro prompt", "kiro answer"]
+                events, ["user", "assistant"], [PROMPT, "kiro answer"]
             ):
                 assert event["agent"]["name"] == "kiro-cli"
                 assert event["agent"]["version"] == "3.13.0"
-                assert event["session_id"] == "c1" and event["response_id"] == (
+                assert event["session_id"] == "child" and event["response_id"] == (
                     "turn-2" if responses else "turn-1"
                 )
                 assert "Bearer fixture" not in json.dumps(event)
-                entries = event["conversation"]["entries"]
-                if role == "user":
-                    assert entries[0]["role"] == "system"
-                    assert entries[0]["text"] == ("clock" if retain else "")
-                entry = entries[-1]
+                (entry,) = event["conversation"]["entries"]
                 assert entry["role"] == role
                 assert entry["text"] == (text if retain else "")
                 assert ("conversation_text" in event.get("omitted", [])) != retain
@@ -185,10 +181,8 @@ def checks(broker, origin, endpoint, responses):
                     if responses
                     else "aws_generate_assistant_response"
                 )
-                assert [item["text"] for item in agent["conversation"]["entries"]] == [
-                    "clock",
-                    "kiro prompt",
-                ]
+                (entry,) = agent["conversation"]["entries"]
+                assert entry["role"] == "user" and entry["text"] == PROMPT
         finally:
             plugin.close()
 
@@ -212,7 +206,9 @@ def main():
     finally:
         proxy.close()
         origin.close()
-    print("PASS: Kiro CLI relay, inspection, attribution and content omission")
+    print(
+        "PASS: Kiro CLI relay, verbatim messages, session IDs, attribution and content omission"
+    )
 
 
 if __name__ == "__main__":

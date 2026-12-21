@@ -129,8 +129,32 @@ impl SessionPreferences {
             .flat_map(|part| part.text.bytes())
             .take(PREFIX.len())
             .eq(PREFIX.bytes())
+            || (event.agent.name == "kiro-cli"
+                && Self::kiro_contains_command(&entries[start].text, &event.llm.model))
             || (event.agent.name == "deepseek-harness"
                 && Self::title_contains_command(&conversation.entries))
+    }
+
+    /// Check only the start of the embedded user input. Leave captured entries intact.
+    fn kiro_contains_command(text: &str, model: &str) -> bool {
+        if model == "simple-task"
+            && text.starts_with("You write a short title for a coding assistant session.")
+            && let Some((_, first)) = text.split_once("\n\n<first_message>\n")
+        {
+            return first.starts_with(PREFIX) && first.ends_with("\n</first_message>");
+        }
+        if let Some(context) = text.strip_prefix("<session_context>\n") {
+            return context
+                .split_once("\n</session_context>\n\n")
+                .is_some_and(|(_, input)| input.starts_with(PREFIX));
+        }
+        text.strip_prefix("--- CONTEXT ENTRY BEGIN ---\n")
+            .and_then(|body| {
+                body.split_once("--- CONTEXT ENTRY END ---\n\n--- USER MESSAGE BEGIN ---\n")
+            })
+            .is_some_and(|(_, input)| {
+                input.starts_with(PREFIX) && input.ends_with("\n--- USER MESSAGE END ---")
+            })
     }
 
     /// DSH can finish its title call before the main request. It sends the
@@ -288,6 +312,39 @@ mod tests {
             preferences.projection(&event).await.unwrap(),
             Projection::Captured
         ));
+    }
+
+    #[test]
+    fn kiro_checks_the_user_prefix_without_changing_the_captured_prompt() {
+        for (model, text) in [
+            (
+                "auto",
+                "<session_context>\nclock\n</session_context>\n\n%abyss% private",
+            ),
+            (
+                "auto",
+                "--- CONTEXT ENTRY BEGIN ---\nclock\n--- CONTEXT ENTRY END ---\n\n--- USER MESSAGE BEGIN ---\n%abyss% private\n--- USER MESSAGE END ---",
+            ),
+            (
+                "simple-task",
+                "You write a short title for a coding assistant session.\n\n<first_message>\n%abyss% private\n</first_message>",
+            ),
+        ] {
+            let mut event = request(json!([{"role":"user","text":text}]));
+            event.llm.model = model.into();
+            assert!(!SessionPreferences::requested(&event));
+            event.agent.name = "kiro-cli".into();
+            assert!(SessionPreferences::requested(&event));
+            for ordinary in [
+                text.replace("%abyss%", "explain %abyss%"),
+                format!("quoted: {text}"),
+                text.replace("clock", "%abyss%")
+                    .replace("%abyss% private", "public"),
+            ] {
+                event.conversation.as_mut().unwrap().entries[0].text = ordinary;
+                assert!(!SessionPreferences::requested(&event));
+            }
+        }
     }
 
     #[test]

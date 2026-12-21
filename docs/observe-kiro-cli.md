@@ -53,11 +53,11 @@ handle the other wire format. Request inspection reports
 `aws_generate_assistant_response` or `openai_responses` independently of the
 `kiro-cli` harness ID.
 
-The [Kiro CLI adapter](../crates/abyss-agent-hook/src/harness/registry/kiro_cli/adapter.rs)
-runs after attribution, before content policy and event hashing. Both
-request inspection and observation use the same rules for the client's
-context, title prompts and root conversation. Prepared projections keep
-the original wire text so a different harness cannot inherit those rules.
+The harness registry identifies the client. Both inspection and observation
+use the protocol's original message entries. A context block embedded in a
+user message stays in that message. A title prompt stays a title prompt.
+No client-specific pass splits messages, reassigns roles or replaces the
+service conversation ID with a root ID.
 
 ## Detection and parsing
 
@@ -73,7 +73,6 @@ a response plugin or publishing events.
 * A signed-in V3 session can use `/v1/responses` on the Kiro runtime hosts.
   Both `x-amzn-kiro-origin` and the top-level JSON origin must identify
   `KIRO_CLI`. The existing Responses parser handles input items and SSE.
-  Only the detected Kiro client gets the CLI envelope and session handling.
   The profile header is redacted alongside other account identifiers.
 
 This excludes IDE requests and older Q clients with a shared SDK tag.
@@ -81,13 +80,15 @@ A custom `kiro-cli` policy with explicit process matchers continues to use
 those matchers in place of the built-in detector.
 
 The AWS parser reuses a prepared request when available. It reads history in
-order, then the current message. The adapter separates context from user input.
-V3 may send the first message to a title model before the main call returns.
-The adapter splits the dedicated title envelope into instructions and user
-input and uses `rootConversationId` when present. This preserves the personal
-delivery worker's [usage-only prefix](../crates/abyss-delivery-plugin/README.md#personal-session-privacy)
-in either arrival order. AWS JSON falls back to `conversationId`. Responses
-uses `metadata["kiro:root_conversation_id"]` or `metadata["kiro:conversation_id"]`.
+order, then the current message, and takes the service's `conversationId`.
+Responses on the runtime hosts can supply `metadata["kiro:conversation_id"]`
+when the usual session headers are absent. Calls with distinct conversation
+IDs remain separate in the dashboard, including title calls.
+
+As with DSH, only the personal delivery worker checks for a
+[usage-only command](../crates/abyss-delivery-plugin/README.md#personal-session-privacy)
+inside a client wrapper. It checks the prefix without editing the event.
+The existing capture settings and destination opt-in still apply.
 
 The Smithy decoder validates lengths and both checksums for each
 [Amazon Event Stream](https://smithy.io/2.0/aws/amazon-eventstream.html)
@@ -102,13 +103,14 @@ supplies the event identity when neither ID is available.
 The common event normalizer handles retention, omissions and credential
 redaction. The provider remains the destination host. No event schema
 change, storage migration or SDK release is needed. Consumers pinning older
-brokers need a new broker build.
+brokers need a new broker build. Update the personal delivery worker too
+when using the opt-in privacy setting.
 
 ## Validation
 
 * [AWS parser tests](../crates/abyss-agent-hook/src/protocol/aws/generate_assistant_response/tests.rs)
-  and [CLI adapter tests](../crates/abyss-agent-hook/src/harness/registry/kiro_cli/tests.rs) cover
-  both engines, conflicting client evidence, context and title handling,
+  and [CLI attribution tests](../crates/abyss-agent-hook/src/harness/registry/kiro_cli/tests.rs) cover
+  both engines, conflicting client evidence, verbatim context and title prompts,
   content settings, tool fragments, truncated frames and invalid checksums.
 * [Broker regression](../scripts/blackbox_kiro_cli.py) runs under
   `make test-blackbox-request-blocking`. A loopback provider, real proxy

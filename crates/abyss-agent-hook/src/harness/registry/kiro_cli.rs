@@ -1,16 +1,13 @@
 //! Kiro CLI uses the AWS SDK's legacy Amazon Q application identifier.
 //! The decoded origin confirms the client for both wire formats.
 
-mod adapter;
 #[cfg(test)]
 mod tests;
-
-pub use adapter::KiroCliAdapter;
 
 use crate::{
     harness::{BuiltInHarness, HarnessDetection},
     http_metadata::{flow_server_name, request_host},
-    protocol::aws,
+    protocol::{aws, shared::http::is_kiro_runtime_host},
 };
 use abyss_mitm::FlowContext;
 use http::{HeaderMap, Method, Uri};
@@ -38,7 +35,7 @@ impl CliRoute {
             && header(headers, "x-amzn-kiro-origin") == Some("KIRO_CLI")
             && request_host(headers, uri)
                 .or_else(|| flow_server_name(flow))
-                .is_some_and(|host| aws::is_runtime_host(&host)))
+                .is_some_and(|host| is_kiro_runtime_host(&host)))
         .then_some(Self::Responses)
     }
 }

@@ -14,8 +14,6 @@ mod kiro_cli;
 mod opencode;
 mod workbuddy;
 
-pub use kiro_cli::KiroCliAdapter;
-
 use abyss_mitm::FlowContext;
 use http::{HeaderMap, Method, Request, Uri};
 

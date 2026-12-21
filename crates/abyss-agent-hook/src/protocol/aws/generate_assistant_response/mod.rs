@@ -16,7 +16,7 @@ use crate::protocol::{
     parser::prepared_for,
     shared::{
         digest::sha256_bytes_hex,
-        http::{flow_server_name, header, request_host},
+        http::{flow_server_name, header, is_kiro_runtime_host, request_host},
         json::string_field,
     },
 };
@@ -40,7 +40,7 @@ pub fn matches_request(
         && request_host(headers, uri)
             .or_else(|| flow_server_name(flow))
             .is_some_and(|host| {
-                super::is_runtime_host(&host)
+                is_kiro_runtime_host(&host)
                     || matches!(
                         host.as_str(),
                         "q.us-east-1.amazonaws.com" | "q.eu-central-1.amazonaws.com"
@@ -66,7 +66,7 @@ pub fn parse_exchange(exchange: &HttpExchange) -> Option<ParsedAwsExchange<'_>> 
     }
     let body = exchange.request.body();
     let state = body.json()?.get("conversationState")?;
-    // A client can adapt the conversation without copying cached image bytes.
+    // Borrow both the prepared messages and any attached images.
     let (model, request_conversation, request_images) = if let Some(request) = prepared_for(
         body,
         LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse),

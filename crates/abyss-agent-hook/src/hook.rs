@@ -15,9 +15,7 @@ use crate::{
     config::{HarnessUsageHookConfig, HooksRuntimeConfig},
     delivery::{AgentEventSink, EventDelivery},
     event::{ExchangePassthrough, NormalizableExchange, NormalizedUsageEvent, normalize_exchange},
-    harness::{
-        AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry, KiroCliAdapter,
-    },
+    harness::{AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry},
     protocol::{
         AnthropicProtocol, AwsProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol,
         OpenAiProtocol, ProtocolDetector,
@@ -212,7 +210,6 @@ impl AgentResponseParser {
         scope: &ResponseScope,
         protocol: Option<LlmProtocol>,
     ) -> Vec<NormalizedUsageEvent> {
-        let detection = &scope.detection;
         if self.claude_web_context.record_upload(exchange) {
             return Vec::new();
         }
@@ -220,21 +217,9 @@ impl AgentResponseParser {
             return Vec::new();
         };
         let provider = ProviderResolver::resolve(&http_host(exchange), protocol);
-        let cli = KiroCliAdapter::for_request(
-            detection.harness_id.as_str(),
-            &exchange.flow,
-            &exchange.request,
-            exchange.request.body().json(),
-        );
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
-                parse_openai_exchange(exchange, protocol).map(|mut parsed| {
-                    if let Some(cli) = cli {
-                        cli.project_exchange(
-                            &mut parsed.request_conversation,
-                            &mut parsed.session_id,
-                        );
-                    }
+                parse_openai_exchange(exchange, protocol).map(|parsed| {
                     self.normalize_http(
                         exchange,
                         scope,
@@ -259,15 +244,8 @@ impl AgentResponseParser {
             // also reports the messages Desktop sends to the session.
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
             LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse) => {
-                parse_aws_exchange(exchange).map(|mut parsed| {
-                    if let Some(cli) = cli {
-                        cli.project_exchange(
-                            parsed.request_conversation.to_mut(),
-                            &mut parsed.session_id,
-                        );
-                    }
-                    self.normalize_http(exchange, scope, &provider, &parsed, None)
-                })
+                parse_aws_exchange(exchange)
+                    .map(|parsed| self.normalize_http(exchange, scope, &provider, &parsed, None))
             }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
@@ -277,7 +255,7 @@ impl AgentResponseParser {
         .unwrap_or_default()
     }
 
-    /// Apply the same declaration and content policy after any client projection.
+    /// Apply the same declaration and content policy to every HTTP protocol.
     fn normalize_http(
         &self,
         exchange: &HttpExchange,

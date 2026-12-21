@@ -1,4 +1,4 @@
-//! CLI attribution, prompt projection and session correlation across wire formats.
+//! CLI attribution and preservation of protocol messages and session IDs across wire formats.
 
 use std::borrow::Cow;
 
@@ -62,7 +62,7 @@ fn prompt(origin: &str) -> Value {
 }
 
 #[test]
-fn orders_history_and_separates_tool_input_context_and_prompt() {
+fn inspection_preserves_history_tool_results_and_the_entire_user_message() {
     let mut payload = prompt("KIRO_CLI");
     let input = inspect_prompt(&payload, false);
     assert_eq!(input.model.as_deref(), Some("auto"));
@@ -74,22 +74,17 @@ fn orders_history_and_separates_tool_input_context_and_prompt() {
             (EntryRole::ToolCall, r#"{"n":1}"#),
             (EntryRole::ToolResult, "result"),
             (
-                EntryRole::System,
-                "--- CONTEXT ENTRY BEGIN ---\nClock\n--- CONTEXT ENTRY END ---"
+                EntryRole::User,
+                payload["conversationState"]["currentMessage"]["userInputMessage"]["content"]
+                    .as_str()
+                    .unwrap()
             ),
-            (EntryRole::User, " question "),
         ]
     );
-    for (wire, expected) in [
-        (
-            "<session_context>\nmodel\n</session_context>\n\nhello\n",
-            "hello\n",
-        ),
-        (
-            "literal --- USER MESSAGE BEGIN ---\ntext",
-            "literal --- USER MESSAGE BEGIN ---\ntext",
-        ),
-        ("plain prompt", "plain prompt"),
+    for wire in [
+        "<session_context>\nmodel\n</session_context>\n\nhello\n",
+        "literal --- USER MESSAGE BEGIN ---\ntext",
+        "plain prompt",
     ] {
         payload["conversationState"]["currentMessage"]["userInputMessage"]["content"] = json!(wire);
         let input = inspect_prompt(&payload, true);
@@ -97,20 +92,21 @@ fn orders_history_and_separates_tool_input_context_and_prompt() {
             input.conversation.completeness,
             ContentCompleteness::Partial
         );
-        assert!(role_texts(&input.conversation).contains(&(EntryRole::User, expected)));
+        assert_eq!(
+            role_texts(&input.conversation).last(),
+            Some(&(EntryRole::User, wire))
+        );
     }
 }
 
 #[test]
-fn tool_results_do_not_hide_or_replay_the_latest_privacy_command() {
+fn tool_results_precede_any_new_user_content() {
     let mut payload = prompt("KIRO_CLI");
     payload["conversationState"]["history"][0]["userInputMessage"]["content"] =
         json!("%abyss% earlier");
+    let text = "<session_context>\nclock\n</session_context>\n\n%abyss% private";
     for (content, expected) in [
-        (
-            "<session_context>\nclock\n</session_context>\n\n%abyss% private",
-            (EntryRole::User, "%abyss% private"),
-        ),
+        (text, (EntryRole::User, text)),
         ("", (EntryRole::ToolResult, "result")),
     ] {
         payload["conversationState"]["currentMessage"]["userInputMessage"]["content"] =
@@ -334,7 +330,7 @@ fn both_engines_reuse_inspection_and_obey_capture_controls() {
 }
 
 #[test]
-fn title_preserves_the_first_user_command_and_root_session() {
+fn aws_title_keeps_its_original_message_and_conversation_id() {
     let mut call = exchange(HOST, TARGET, UA, "KIRO_CLI");
     let mut payload = prompt("KIRO_CLI");
     let state = &mut payload["conversationState"];
@@ -346,11 +342,8 @@ fn title_preserves_the_first_user_command_and_root_session() {
     });
     *call.request.body_mut() =
         CapturedBody::from_bytes(serde_json::to_vec(&payload).unwrap().into());
-    // The protocol itself has no knowledge of title calls or root sessions.
-    let parsed = parse_exchange(&call).unwrap();
-    assert_eq!(parsed.session_id, "session-1");
     assert_eq!(
-        role_texts(&parsed.request_conversation),
+        role_texts(&inspect(&call).conversation),
         [(EntryRole::User, text)]
     );
     let parser = parser(HooksConfig::default());
@@ -359,25 +352,9 @@ fn title_preserves_the_first_user_command_and_root_session() {
         .unwrap();
     let events = parser.inspect_http(&call, &scope).unwrap();
     assert_eq!(events.len(), 2);
-    assert!(
-        events
-            .iter()
-            .all(|event| event.session_id == "main-session")
-    );
+    assert!(events.iter().all(|event| event.session_id == "session-1"));
     assert_eq!(
         role_texts(events[0].conversation.as_ref().unwrap()),
-        [
-            (
-                EntryRole::System,
-                "You write a short title for a coding assistant session."
-            ),
-            (EntryRole::User, "%abyss% private")
-        ]
-    );
-    payload["conversationState"]["currentMessage"]["userInputMessage"]["modelId"] = json!("auto");
-    let ordinary = inspect_prompt(&payload, false);
-    assert_eq!(
-        role_texts(&ordinary.conversation),
         [(EntryRole::User, text)]
     );
 }
@@ -447,7 +424,7 @@ async fn responses_only_identifies_the_runtime_cli_with_consistent_origins() {
 }
 
 #[tokio::test]
-async fn responses_keeps_the_root_session_and_privacy_command_for_title_and_chat() {
+async fn responses_preserves_title_and_chat_content_item_ids_and_session() {
     let parser = parser(HooksConfig::default());
     for (model, text) in [
         (
@@ -478,10 +455,10 @@ async fn responses_keeps_the_root_session_and_privacy_command_for_title_and_chat
         let agent = context.agent.unwrap();
         assert_eq!(agent.protocol, "openai_responses");
         assert_eq!(
-            agent.conversation.entries[1].item_id.as_deref(),
+            agent.conversation.entries[0].item_id.as_deref(),
             Some("msg_1")
         );
-        assert_eq!(agent.conversation.entries[1].text, "%abyss% test");
+        assert_eq!(role_texts(&agent.conversation), [(EntryRole::User, text)]);
         let scope = parser
             .inspection_scope(
                 &call.flow,
@@ -495,7 +472,7 @@ async fn responses_keeps_the_root_session_and_privacy_command_for_title_and_chat
         let events = parser.inspect_http(&call, &scope).unwrap();
         assert_eq!(events.len(), 2);
         for (event, expected) in events.iter().zip(passive.iter()) {
-            assert_eq!(event.session_id, "main");
+            assert_eq!(event.session_id, "child");
             assert_eq!(event.agent.name, "kiro-cli");
             assert_eq!(
                 role_texts(event.conversation.as_ref().unwrap()),
@@ -508,9 +485,8 @@ async fn responses_keeps_the_root_session_and_privacy_command_for_title_and_chat
             );
         }
         let input = events[0].conversation.as_ref().unwrap();
-        assert_eq!(input.entries[0].role, EntryRole::System);
-        assert_eq!(input.entries[1].role, EntryRole::User);
-        assert_eq!(input.entries[1].text, "%abyss% test");
+        assert_eq!(role_texts(input), [(EntryRole::User, text)]);
+        assert_eq!(input.entries[0].item_id.as_deref(), Some("msg_1"));
         assert_eq!(
             events[1].conversation.as_ref().unwrap().entries[0].text,
             "answer"
