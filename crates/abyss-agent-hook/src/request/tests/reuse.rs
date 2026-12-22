@@ -18,7 +18,7 @@ use crate::{
     AgentEventSink, AgentRequestParser, DeviceIdentity, HarnessUsageConfig, HarnessUsageHook,
     HarnessUsageHookConfig, HooksConfig, HooksRuntimeConfig,
     protocol::{
-        AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
+        AnthropicProtocol, AwsProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
         anthropic::{claude_web::ClaudeWebParser, messages::MessagesParser},
         gemini::code_assist::CodeAssistParser,
         openai::{
@@ -233,8 +233,9 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeWeb(_)) => {
                 request_content::<ClaudeWebParser>(&request_body)
             }
-            LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => {
-                unreachable!("session streams have no request projection")
+            LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession)
+            | LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse) => {
+                unreachable!("these streams have dedicated exchange tests")
             }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => {
                 request_content::<CodeAssistParser>(&request_body)

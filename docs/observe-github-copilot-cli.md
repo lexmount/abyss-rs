@@ -12,7 +12,11 @@ model request starts its User-Agent with `copilot-agent-runtime/<version>`.
 This applies to GitHub's Copilot API and to custom (BYOK) providers, and to
 all three wire APIs the CLI speaks: Chat Completions, Responses and
 Anthropic Messages. The detector accepts only this leading product. The
-version is the remaining token with no further `/`. A model name, the Copilot
+shared leading-product parser also used by Crush and Kimi Code reads a
+nonempty version token with no further `/`. The registry retains Kiro's
+payload-based detection. The CLI status and TUI list Copilot alongside
+Kimi Code and Kiro, with a single toggle per harness. The three READMEs
+list Copilot CLI in Tier 2. A model name, the Copilot
 API host and generic headers do not identify the client, because other
 clients and gateways can send them.
 
@@ -50,7 +54,8 @@ destination_hosts = [
 ]
 ```
 
-Existing policies need this rule added by hand. BYOK providers and GitHub
+Existing policies with a MITM section need this rule added by hand. The
+CLI seeds the defaults when the entire section is absent. BYOK providers and GitHub
 Enterprise data-residency hosts need rules for their own hosts. Plain-HTTP
 local providers (for example Ollama or llama.cpp) need only the proxy.
 
@@ -61,8 +66,9 @@ honours `SSL_CERT_FILE`.
 
 These hosts serve every Copilot client, not only the CLI. Copilot in IDEs
 or desktop apps that reaches them through the broker is decrypted too, but
-it is not attributed to `copilot-cli`, so no events are published for it.
-Clients that do not trust the broker CA fail TLS on these hosts. Disable
+the shared host alone cannot produce a `copilot-cli` event.
+Clients that do not trust the broker CA can fail TLS with `UnknownCA`.
+Disabling harness capture leaves the TLS decision unchanged. Disable
 the `decrypt-github-copilot` rule to pass these hosts through unchanged.
 
 Earlier policies could define `copilot-cli` as a custom harness with process
@@ -88,14 +94,15 @@ backend migration or companion PR is required.
 - The [detector unit test](../crates/abyss-agent-hook/src/harness/registry/copilot_cli.rs)
   covers the User-Agent grammar.
 - [Configuration tests](../crates/abyss-broker-config/tests/file_defaults.rs)
-  check the packaged and seeded host lists.
+  check the packaged and seeded host lists, login passthrough, explicit
+  policy preservation and the disabled rule. The [TUI test](../scripts/blackbox_tui.py)
+  checks the settings page with all three CLI entries.
 - Live validation: run a multi-turn Copilot CLI session with tool calls
   through an isolated broker, delivery plugin and backend, using a BYOK
   OpenAI-compatible local model. Resume it with `--resume <session-id>`.
   Then compare the stored session, conversation entries, tool calls and
   token usage with the CLI's own session log. Real `codex` and `dsh` runs
-  confirm that their attribution is unchanged. See the PR's validation
-  evidence.
+  confirm that their attribution is unchanged. See the [PR validation evidence](https://github.com/lexmount/abyss-rs/pull/152).
 - Live capture of GitHub's own Copilot API was not possible, because it
   requires a Copilot-entitled GitHub account. Header and host behaviour for
   that path come from the CLI's documented environment and its bundled

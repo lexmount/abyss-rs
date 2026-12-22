@@ -60,9 +60,9 @@ class CrushMatrixTests(unittest.TestCase):
             {case["provider"] for case in live}, {"openai", "deepseek", "kimi", "qwen"}
         )
         workflows = ROOT / ".github/workflows"
-        workflow = (workflows / "agent-model-matrix.yml").read_text()
-        self.assertIn("matrix.harness != 'crush'", workflow)
-        self.assertIn("if: matrix.harness == 'crush'", workflow)
+        workflow = (workflows / "agent-model-cell.yml").read_text()
+        self.assertIn("inputs.harness != 'crush'", workflow)
+        self.assertIn("if: inputs.harness == 'crush'", workflow)
         self.assertIn("bash scripts/ci/install_crush.sh", workflow)
         self.assertIn("xxhash", workflow)
         installer = (ROOT / "scripts/ci/install_crush.sh").read_text()

@@ -168,6 +168,8 @@ async fn the_generic_session_header_needs_the_copilot_runtime() {
         ("deepseek-harness/0.2.0", Some("deepseek-harness")),
         ("opencode/1.1.50", Some("opencode")),
         ("GitHubCopilotChat/0.30.0", None),
+        ("GitHubDesktop/3.4.0 copilot-agent-runtime/1.0.129", None),
+        ("kimi-code-cli/2.10.2", Some("kimi-code")),
         ("copilot-sdk-client/1.0", None),
     ] {
         let scenario = Scenario::new(json!({}));

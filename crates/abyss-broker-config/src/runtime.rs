@@ -149,6 +149,17 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
                 ],
             ),
             tls_rule(
+                "decrypt-kiro-models",
+                TlsDecryptionAction::Intercept,
+                true,
+                &[
+                    "runtime.us-east-1.kiro.dev",
+                    "runtime.eu-central-1.kiro.dev",
+                    "q.us-east-1.amazonaws.com",
+                    "q.eu-central-1.amazonaws.com",
+                ],
+            ),
+            tls_rule(
                 "decrypt-deepseek-api",
                 TlsDecryptionAction::Intercept,
                 true,

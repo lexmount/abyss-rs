@@ -1,5 +1,7 @@
 # Kimi with DSH
 
+For the first-party client, see [Observing Kimi Code CLI](observe-kimi-code.md).
+
 Abyss observes Kimi's Moonshot API through the shared OpenAI Responses,
 Chat Completions, and Anthropic Messages parsers. Harness, provider, and model
 remain independent: DSH requests to the China endpoint produce

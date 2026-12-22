@@ -185,9 +185,9 @@ class HermesClientTests(unittest.TestCase):
             "GITHUB_PATH",
         ):
             self.assertIn(expected, script)
-        workflow = (ROOT / ".github/workflows/agent-model-matrix.yml").read_text()
-        self.assertIn("if: matrix.harness != 'hermes'", workflow)
-        self.assertIn("if: matrix.harness == 'hermes'", workflow)
+        workflow = (ROOT / ".github/workflows/agent-model-cell.yml").read_text()
+        self.assertIn("if: inputs.harness != 'hermes'", workflow)
+        self.assertIn("if: inputs.harness == 'hermes'", workflow)
         self.assertIn("bash scripts/ci/install_hermes.sh", workflow)
 
 
@@ -265,7 +265,10 @@ class HermesVerificationTests(unittest.TestCase):
 
     def test_responses_proof_split_at_message_boundary(self):
         self.case = MatrixCatalog().cases(
-            harness="hermes", provider="openai", model=self.case.model, protocol="responses"
+            harness="hermes",
+            provider="openai",
+            model=self.case.model,
+            protocol="responses",
         )[0]
         response = self.events[-1]["conversation"]
         response["entries"] = [
