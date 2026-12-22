@@ -183,7 +183,7 @@ def websocket_turns(broker):
 
 
 def check_crush(broker, plugin):
-    """Publish two clients' calls to the same provider without mixing identities."""
+    """Publish Crush, DSH and Goose calls to one provider without mixing identities."""
     body = json.dumps(
         {"model": "requested", "messages": [{"role": "user", "content": "amber"}]}
     )

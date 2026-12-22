@@ -223,6 +223,94 @@ mod tests {
     use super::HarnessRegistry;
 
     #[test]
+    fn goose_respects_stronger_identities_and_outranks_a_copied_prompt() {
+        let goose_flow = |process: Option<&str>| {
+            FlowContext::from_optional_addrs(
+                None,
+                None,
+                OriginalDestination::from(SocketAddr::from(([127, 0, 0, 1], 443))),
+                TransparentProtocol::PlainHttp,
+                process.map(|name| SourceProcess::new(None, Some(name.to_owned()), None)),
+            )
+        };
+        let request = |user_agent: Option<&str>| {
+            let mut builder =
+                Request::post("/v1/chat/completions").header("agent-session-id", "20261222_9");
+            if let Some(agent) = user_agent {
+                builder = builder.header("user-agent", agent);
+            }
+            builder.body(()).unwrap()
+        };
+        let matchers = serde_json::json!([{"process_names": ["goose-desktop"]}]);
+        // (policy, process, user agent, audit result, inspection result)
+        for (policy, process, agent, audit, inspection) in [
+            // A disabled legacy custom `goose` keeps its own identity.
+            (
+                serde_json::json!({"goose": {"enabled": false, "matchers": [{"process_names": ["goose"]}]}}),
+                Some("goose"),
+                None,
+                None,
+                Some("goose"),
+            ),
+            // A disabled built-in client is never relabeled as Goose.
+            (
+                serde_json::json!({"deepseek-harness": {"enabled": false}}),
+                None,
+                Some("deepseek-harness/0.2.0"),
+                None,
+                Some("deepseek-harness"),
+            ),
+            // A disabled matching custom harness suppresses the fallback.
+            (
+                serde_json::json!({"goose-desktop": {"enabled": false, "matchers": matchers}}),
+                Some("goose-desktop"),
+                None,
+                None,
+                Some("goose-desktop"),
+            ),
+            // A disabled built-in Goose is still recognized for inspection.
+            (
+                serde_json::json!({"goose": {"enabled": false}}),
+                None,
+                None,
+                None,
+                Some("goose"),
+            ),
+            (
+                serde_json::json!({}),
+                None,
+                None,
+                Some("goose"),
+                Some("goose"),
+            ),
+        ] {
+            let config = serde_json::from_value::<HarnessUsageConfig>(
+                serde_json::json!({"harnesses": policy}),
+            )
+            .unwrap();
+            let flow = goose_flow(process);
+            let request = request(agent);
+            let payload = serde_json::json!({"system": "You are an agent in the Continue CLI."});
+            for (apply_audit_policy, expected) in [(true, audit), (false, inspection)] {
+                for body in [None, Some(&payload)] {
+                    let detected = HarnessRegistry::recognize_with_payload(
+                        &flow,
+                        &request,
+                        &config,
+                        apply_audit_policy,
+                        body,
+                    );
+                    assert_eq!(
+                        detected.as_ref().map(|item| item.harness_id.as_str()),
+                        expected,
+                        "{policy} audit={apply_audit_policy} body={body:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn codex_backend_does_not_identify_http_or_websocket_callers() {
         let flow = FlowContext::from_optional_addrs(
             None,

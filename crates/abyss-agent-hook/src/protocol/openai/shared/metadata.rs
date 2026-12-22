@@ -49,6 +49,8 @@ pub fn session_id(headers: &HeaderMap) -> Option<String> {
             header(headers, "x-agent-id").map(str::to_owned)
         })
         .or_else(|| header(headers, "x-conversation-id").map(str::to_owned))
+        // Goose's generic header is the last resort after every product source.
+        .or_else(|| crate::goose::session_id(headers).map(str::to_owned))
 }
 
 fn metadata_header_value(headers: &HeaderMap, key: &str) -> Option<String> {

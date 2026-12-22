@@ -155,6 +155,7 @@ async fn messages_turn_keeps_the_goose_session_tool_and_usage() {
         "The marker text is: GOOSE_FIXTURE_MARKER_7319."
     );
     // Goose recorded 3806 input (2761 cached), 38 output and 3844 total.
+    assert_eq!(total(&events, |e| e.token_usage.total_tokens), 3844);
     assert_eq!(total(&events, |e| e.token_usage.output_tokens), 38);
     assert_eq!(total(&events, |e| e.token_usage.cache_read_tokens), 2761);
     assert_eq!(
@@ -210,21 +211,81 @@ async fn generic_session_values_and_other_clients_are_not_goose() {
             ],
             Some(("crush", "crush-session")),
         ),
+        // Cursor Local's conversation header outranks the Goose fallback.
+        (
+            vec![
+                ("user-agent", "Cursor-CLI/1"),
+                ("x-agent-id", "cursor-conversation"),
+                ("agent-session-id", "20261222_9"),
+            ],
+            Some(("cursor", "cursor-conversation")),
+        ),
+        // Generic product session headers keep the session they declare.
+        (
+            vec![
+                ("x-conversation-id", "conversation-1"),
+                ("agent-session-id", "20261222_9"),
+            ],
+            Some(("goose", "conversation-1")),
+        ),
+        (
+            vec![
+                ("session-id", "declared-session"),
+                ("agent-session-id", "20261222_9"),
+            ],
+            Some(("goose", "declared-session")),
+        ),
         (
             vec![("agent-session-id", "20261222_9")],
             Some(("goose", "20261222_9")),
         ),
     ] {
-        let scenario = Scenario::new(json!({}));
-        scenario
-            .http(&headers, "/v1/chat/completions", "reply")
-            .await;
-        let events = scenario.sink.0.lock();
-        assert_eq!(events.len(), if expected.is_some() { 2 } else { 0 });
-        for event in events.iter() {
-            let (agent, session) = expected.unwrap();
-            assert_eq!(event.agent.name, agent, "{headers:?}");
-            assert_eq!(event.session_id, session, "{headers:?}");
+        for path in ["/v1/chat/completions", "/v1/messages", "/v1/responses"] {
+            let scenario = Scenario::new(json!({}));
+            scenario.http(&headers, path, "reply").await;
+            let events = scenario.sink.0.lock();
+            assert_eq!(events.len(), if expected.is_some() { 2 } else { 0 });
+            for event in events.iter() {
+                let (agent, session) = expected.unwrap();
+                assert_eq!(event.agent.name, agent, "{path} {headers:?}");
+                assert_eq!(event.session_id, session, "{path} {headers:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn disabling_or_replacing_another_client_does_not_relabel_it_as_goose() {
+    let dsh = [
+        ("user-agent", "deepseek-harness/0.2.0"),
+        ("x-deepseek-harness-session-id", "dsh-session"),
+        ("agent-session-id", "20261222_9"),
+    ];
+    let crush = [
+        (
+            "user-agent",
+            "Charm-Crush/v1.1.0 (https://charm.land/crush)",
+        ),
+        ("x-session-id", "crush-session"),
+        ("agent-session-id", "20261222_9"),
+    ];
+    for (policy, headers) in [
+        (json!({"deepseek-harness": {"enabled": false}}), &dsh),
+        (json!({"crush": {"enabled": false}}), &crush),
+        // A legacy custom matcher replaces the built-in Crush detector.
+        (
+            json!({"crush": {"matchers": [{"process_names": ["custom-client"]}]}}),
+            &crush,
+        ),
+    ] {
+        for path in ["/v1/chat/completions", "/v1/messages", "/v1/responses"] {
+            let scenario =
+                Scenario::new(json!({"harness_usage": {"config": {"harnesses": policy}}}));
+            scenario.http(headers, path, "reply").await;
+            assert!(
+                scenario.sink.0.lock().is_empty(),
+                "{path} {policy} relabeled as Goose"
+            );
         }
     }
 }
@@ -281,4 +342,50 @@ async fn existing_custom_goose_matchers_replace_the_builtin_detector() {
     assert!(events.iter().all(|event| event.agent.name == "goose"));
     assert!(events.iter().all(|event| event.session_id == "20261222_2"));
     drop(events);
+}
+
+#[tokio::test]
+async fn tool_arguments_in_the_history_do_not_move_a_goose_session() {
+    let mut exchanges: Value = serde_json::from_str(MESSAGES).unwrap();
+    // A tool taking its own scope argument, such as a tmux or database tool.
+    exchanges[1]["request"]["messages"][1]["content"][0]["input"]["session_id"] =
+        json!("tool-scope");
+    exchanges[1]["request"]["messages"][1]["content"][0]["input"]["thread_id"] =
+        json!("tool-thread");
+    let scenario = Scenario::new(json!({}));
+    scenario.replay(&exchanges.to_string(), None).await;
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 4);
+    assert_goose_session(&events, "20261222_2");
+    drop(events);
+}
+
+#[tokio::test]
+async fn a_configured_custom_identity_outranks_the_goose_header() {
+    let scenario = Scenario::new(json!({"harness_usage": {"config": {
+        "harnesses": {"goose-desktop": {"matchers": [{"process_names": ["goose-desktop"]}]}}
+    }}}));
+    let desktop = SourceProcess::new(None, Some("goose-desktop".to_owned()), None);
+    scenario.replay(MESSAGES, Some(&desktop)).await;
+    scenario.replay(MESSAGES, None).await;
+    let agents: Vec<String> = scenario
+        .sink
+        .0
+        .lock()
+        .iter()
+        .map(|event| event.agent.name.clone())
+        .collect();
+    assert_eq!(agents.len(), 8);
+    assert!(agents[..4].iter().all(|agent| agent == "goose-desktop"));
+    assert!(agents[4..].iter().all(|agent| agent == "goose"));
+
+    // Disabling the matching custom identity must not hand it to Goose.
+    let disabled = Scenario::new(json!({"harness_usage": {"config": {
+        "harnesses": {"goose-desktop": {
+            "enabled": false,
+            "matchers": [{"process_names": ["goose-desktop"]}]
+        }}
+    }}}));
+    disabled.replay(MESSAGES, Some(&desktop)).await;
+    assert!(disabled.sink.0.lock().is_empty());
 }

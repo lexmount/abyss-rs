@@ -28,11 +28,26 @@ underscore and a decimal counter (`YYYYMMDD_N`; older releases used
 `YYYYMMDD_HHMMSS`, which has the same shape). Opaque tokens such as UUIDs are
 left unattributed.
 
-The Goose detector runs after every product-specific detector. A request
-that also carries another client's identity, such as a DSH `User-Agent`,
-keeps that identity. The shared session resolver reads the same header with
-the same shape check, after every product session header, so all calls of
-one Goose session, including resumed turns, land in one Abyss session.
+The Goose match is the registry's last resort. When another built-in detector
+also matches, for example a DSH `User-Agent`, the registry discards the Goose
+match before policy filtering, so the request keeps the other client's
+identity. Disabling that client, or replacing it with a legacy custom
+matcher, never relabels its traffic as `goose`; this is the same rule as the
+Hermes and Grok Build overlaps. A matching custom harness with another name,
+such as a `goose-desktop` process matcher, also takes precedence, including
+when it is disabled. The Goose match applies only when no other built-in or
+custom identity matched.
+
+The Chat Completions, Responses and Messages session resolvers read the same
+header, with the same shape check, after every product session header and
+request-metadata session. On Messages it ranks above the recursive body scans
+for `session_id`, `thread_id` and `conversation_id`, because those scans also
+read tool arguments in the history. It still yields to Cursor Local's
+`X-Agent-Id` and to the `X-Conversation-Id`, `Session-Id`, `Session_Id` and
+`Thread-Id` headers. All calls of one Goose session, including resumed turns,
+therefore land in one Abyss session. Goose does not use the Responses
+WebSocket transport, so that path is unchanged.
+
 Goose runs each subagent in its own session with its own `YYYYMMDD_N` ID, so
 subagent model calls appear as separate Abyss sessions, as they do in
 `goose session list`.
