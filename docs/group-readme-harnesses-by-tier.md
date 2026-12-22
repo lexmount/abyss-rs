@@ -6,7 +6,9 @@ break alone would be easy to mistake for automatic wrapping. The
 [English](../README.md), [Chinese](../README.zh-CN.md) and
 [Japanese](../README.ja.md) READMEs now give each tier its own paragraph.
 A bold label and a line break keep the tier name above its badges at any
-width, using the same markup as the vendor list.
+width. Use “Harness · Tier 1” and “Harness · Tier 2” in all three languages.
+The English vendor heading reads “Vendors”. The other two keep their
+localized headings.
 
 Tier 1 includes Antigravity, ChatGPT, Claude Code, Claude Desktop, Codex,
 DeepSeek Harness, Hermes and WorkBuddy. All other harnesses go in Tier 2.
@@ -16,7 +18,7 @@ only the documentation. It leaves the vendor list, runtime behavior and
 downstream integrations unchanged.
 
 Compare each language with its previous revision. Check that each original
-badge occurs exactly once, in the correct tier, and that the vendor block
-is unchanged. Inspect both groups at desktop and phone widths in GitHub's
-rendered pages. The [pull request](https://github.com/lexmount/abyss-rs/pulls?q=is%3Apr+head%3Adocs%2Fgroup-readme-harnesses-by-tier)
+badge occurs exactly once, in the correct tier, and that the vendor badges
+are unchanged. Inspect the labels and wrapping at desktop and phone widths
+on GitHub. The [pull request](https://github.com/lexmount/abyss-rs/pulls?q=is%3Apr+head%3Adocs%2Fgroup-readme-harnesses-by-tier)
 links the previews and records the checks.

@@ -84,7 +84,7 @@ for configuration, capture controls, and lifecycle commands.
 ## Supported Harnesses and Models
 
 <p>
-  <strong>harness · Tier 1</strong><br>
+  <strong>Harness · Tier 1</strong><br>
   <a href="https://antigravity.google/" title="Desktop, CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/antigravity-color.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/antigravity-color.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Antigravity</kbd></a>
   <a href="docs/chatgpt-desktop-conversations.md" title="Desktop, Web"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/openai.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/openai.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;ChatGPT</kbd></a>
   <a href="https://github.com/anthropics/claude-code" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/claudecode-color.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/claudecode-color.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Claude&nbsp;Code</kbd></a>
@@ -96,7 +96,7 @@ for configuration, capture controls, and lifecycle commands.
 </p>
 
 <p>
-  <strong>harness · Tier 2</strong><br>
+  <strong>Harness · Tier 2</strong><br>
   <a href="docs/observe-crush.md" title="CLI"><kbd><img src="https://raw.githubusercontent.com/charmbracelet/crush/7ff8bf3f17bade3bdb4616e0d3205beb27b8f6da/internal/ui/notification/crush-icon-solo.png" width="16" height="16" valign="middle" alt="">&nbsp;Crush</kbd></a>
   <a href="docs/cursor.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/cursor.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/cursor.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Cursor&nbsp;Local</kbd></a>
   <a href="docs/observe-grok-build.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/grok.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/grok.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Grok&nbsp;Build&nbsp;CLI</kbd></a>
@@ -105,7 +105,7 @@ for configuration, capture controls, and lifecycle commands.
 </p>
 
 <p>
-  <strong>vendors</strong><br>
+  <strong>Vendors</strong><br>
   <a href="https://developers.openai.com/api/docs/models"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/openai.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/openai.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;OpenAI&nbsp;(GPT&nbsp;/&nbsp;o-series)</kbd></a>
   <a href="https://platform.claude.com/docs/en/models/overview"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/claude-color.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/claude-color.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Anthropic&nbsp;(Claude)</kbd></a>
   <a href="https://api-docs.deepseek.com/"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/deepseek-color.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/deepseek-color.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;DeepSeek</kbd></a>
