@@ -26,6 +26,18 @@ async fn direct_providers_keep_the_cli_session_before_content_filtering() {
             Scenario::response("response"),
         ),
         (
+            "/v1/responses",
+            json!({"model":"probe-model","input":[
+                {"role":"developer","content":system},{"role":"user","content":"hello"}
+            ]}),
+            Scenario::response("developer"),
+        ),
+        (
+            "/v1/responses",
+            json!({"model":"probe-model","instructions":system,"input":"hello"}),
+            Scenario::response("instructions"),
+        ),
+        (
             "/v1/messages",
             json!({"model":"probe-model","system":[{"type":"text","text":system}],"messages":[{"role":"user","content":"hello"}]}),
             json!({"id":"message","model":"probe-model","content":[{"type":"text","text":"hello"}]}),
@@ -47,7 +59,7 @@ async fn direct_providers_keep_the_cli_session_before_content_filtering() {
             .unwrap();
     }
     let events = scenario.sink.0.lock();
-    assert_eq!(events.len(), 6);
+    assert_eq!(events.len(), 10);
     for event in events.iter() {
         assert_eq!(event.session_id, SESSION);
         assert_eq!(event.agent.name, "command-code-cli");

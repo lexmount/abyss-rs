@@ -24,13 +24,14 @@ impl HarnessDetector for CommandCodeDetector {
     }
 }
 
-/// Direct-provider requests declare the local session directory in a system block.
+/// Direct-provider requests declare the local session directory in the system prompt.
 /// Read only the session UUID, before capture policy omits the system prompt.
 pub(super) fn session_id(conversation: &Conversation) -> Option<&str> {
     conversation
         .entries
         .iter()
-        .filter(|entry| entry.role == EntryRole::System)
+        // Responses `instructions` and AI SDK reasoning-model prompts arrive as developer entries.
+        .filter(|entry| matches!(entry.role, EntryRole::System | EntryRole::Developer))
         .find_map(|entry| scratchpad_session(&entry.text))
 }
 

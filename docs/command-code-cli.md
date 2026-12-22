@@ -46,7 +46,9 @@ so existing harnesses keep their results.
 `HarnessRegistry::conversation_session` reads a session that an Agent
 declares inside its request conversation. For `command-code-cli` it returns
 the UUID parent of the declared scratchpad directory. The value must be a
-canonical 36-character UUID, and it is read only from system entries.
+canonical 36-character UUID. It is read only from system and developer
+entries: the Responses parser maps `instructions` and `developer` messages,
+which the AI SDK uses for OpenAI reasoning models, to developer entries.
 `normalize_exchange` applies sessions in this order:
 
 1. A session the client declares in its headers (`AgentDeclaration.session_id`).
@@ -58,10 +60,12 @@ system text, and before either event ID is derived. A policy that disables
 conversation text capture therefore still groups the session correctly, and
 no prompt text or local path is exported.
 
-Both identity and session reading run on the parsed protocol conversation.
-The same rule therefore covers all three BYOK wire protocols without changing
-the parsers. This differs from the Kimi Code session, which reads an OpenAI
-`prompt_cache_key`. Command Code's declaration is protocol-independent.
+Session reading runs on the parsed protocol conversation, so the same rule
+applies to all three BYOK wire protocols without changing the parsers. This
+differs from the Kimi Code session, which reads an OpenAI `prompt_cache_key`.
+Only Chat Completions was captured live. The Responses (system, developer and
+`instructions` forms) and Messages shapes are covered by hook tests built from
+the captured scratchpad block.
 
 ## Policy and compatibility
 
@@ -97,7 +101,8 @@ See [Validation results](#validation-results) below. Automated coverage:
 - `crates/abyss-agent-hook/src/harness/registry/command_code.rs`: scratchpad
   parsing and malformed paths.
 - `crates/abyss-agent-hook/tests/client_sessions/command_code.rs`: all three
-  wire protocols with conversation capture disabled, User-Agent boundaries,
+  wire protocols, including Responses developer and `instructions` prompts,
+  with conversation capture disabled, User-Agent boundaries,
   policy disablement, and legacy custom matchers.
 - `scripts/blackbox_agent_parsing.py`: a real broker and plugin socket replay
   the CLI's recorded tool call and tool-result follow-up from

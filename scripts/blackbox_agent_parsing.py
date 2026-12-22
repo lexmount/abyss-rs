@@ -69,7 +69,9 @@ class Provider(socketserver.BaseRequestHandler):
         replay = getattr(self.server, "stream_response", None)
         if replay is None:
             response = json.dumps(
-                response_for(path, "answer", getattr(self.server, "response_model", "provider-model"))
+                response_for(
+                    path, "answer", getattr(self.server, "response_model", "provider-model")
+                )
             ).encode()
             content_type = b"application/json"
         else:
@@ -347,7 +349,9 @@ def command_code_cli(broker, origin, endpoint):
     def send(payload, response):
         conn = http.client.HTTPConnection(*broker.address, timeout=10)
         try:
-            conn.request("POST", "http://plain.invalid/v1/chat/completions", json.dumps(payload), headers)
+            conn.request(
+                "POST", "http://plain.invalid/v1/chat/completions", json.dumps(payload), headers
+            )
             forwarded = conn.getresponse()
             assert forwarded.status == 200 and forwarded.read() == response
         finally:
@@ -374,9 +378,12 @@ def command_code_cli(broker, origin, endpoint):
                 received["token_usage"]["output_tokens"],
             ) == usage[name]
             exchanges[name] = (sent, received)
-        call = next(e for e in exchanges["call"][1]["conversation"]["entries"] if e["role"] == "tool_call")
-        result = next(e for e in exchanges["result"][0]["conversation"]["entries"] if e["role"] == "tool_result")
-        answer = next(e for e in exchanges["result"][1]["conversation"]["entries"] if e["role"] == "assistant")
+        def entry(event, role):
+            return next(e for e in event["conversation"]["entries"] if e["role"] == role)
+
+        call = entry(exchanges["call"][1], "tool_call")
+        result = entry(exchanges["result"][0], "tool_result")
+        answer = entry(exchanges["result"][1], "assistant")
         assert call["name"] == "read_file"
         assert call["call_id"] == result["call_id"] == "J9asE2mV9hOXNIf2xwpI214Vvz3rJxKv"
         assert "azurite-7248" in result["text"] and "azurite-7248" in answer["text"]
