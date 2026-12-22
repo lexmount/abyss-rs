@@ -485,6 +485,7 @@ impl StatusCommandRunner {
             BuiltInHarness::ClaudeCode.id(),
             BuiltInHarness::DeepSeekHarness.id(),
             BuiltInHarness::GrokBuild.id(),
+            BuiltInHarness::KimiCode.id(),
             BuiltInHarness::KiroCli.id(),
             BuiltInHarness::Hermes.id(),
             BuiltInHarness::Cursor.id(),
@@ -634,6 +635,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "claude-code" | "claude-cli" => Ok(BuiltInHarness::ClaudeCode.into()),
         "deepseek-harness" => Ok(BuiltInHarness::DeepSeekHarness.into()),
         "grok-build" => Ok(BuiltInHarness::GrokBuild.into()),
+        "kimi-code" => Ok(BuiltInHarness::KimiCode.into()),
         "kiro-cli" => Ok(BuiltInHarness::KiroCli.into()),
         "hermes" => Ok(BuiltInHarness::Hermes.into()),
         "cursor" => Ok(BuiltInHarness::Cursor.into()),
@@ -683,6 +685,7 @@ mod tests {
         for name in [
             "deepseek-harness",
             "grok-build",
+            "kimi-code",
             "kiro-cli",
             "hermes",
             "cursor",

@@ -34,6 +34,10 @@ Linux reuses the matching installed CA and a healthy, authenticated CLI-owned
 broker without sudo. First-time CA installation, service startup, an explicit
 service-user selection, or a requested port change can still require sudo.
 
+[Kimi Code CLI](observe-kimi-code.md) uses the built-in `kimi-code` harness.
+The same Moonshot API hosts can serve [DeepSeek Harness](kimi.md). Each
+client has its own capture switch and content overrides.
+
 [Kiro CLI](observe-kiro-cli.md) uses the built-in `kiro-cli` harness.
 Its setup guide covers the model hosts, certificate bundle and how to
 enable observation with an existing policy.

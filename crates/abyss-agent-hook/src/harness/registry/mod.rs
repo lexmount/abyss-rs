@@ -11,6 +11,7 @@ mod cursor;
 mod deepseek_harness;
 mod grok_build;
 mod hermes;
+mod kimi_code;
 mod kiro_cli;
 mod opencode;
 mod workbuddy;
@@ -81,7 +82,7 @@ impl HarnessRegistry {
             payload,
             ..HarnessRequest::new(flow, request)
         };
-        let detectors: [&dyn HarnessDetector; 15] = [
+        let detectors: &[&dyn HarnessDetector] = &[
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -95,6 +96,7 @@ impl HarnessRegistry {
             &opencode::OpenCodeDetector,
             &crush::CrushDetector,
             &antigravity::AntigravityDetector,
+            &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,
             &cline_cli::ClineCliDetector,
         ];

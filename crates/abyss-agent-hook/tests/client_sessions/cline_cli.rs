@@ -140,6 +140,7 @@ async fn task_header_cannot_redirect_another_clients_session_or_fallback() {
             "opencode",
         ),
         ("Charm-Crush/v1.1.0", None, "crush"),
+        ("kimi-code-cli/2.10.2", None, "kimi-code"),
     ] {
         let scenario = Scenario::new(json!({}));
         let mut headers = vec![

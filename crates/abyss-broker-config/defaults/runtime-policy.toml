@@ -130,6 +130,9 @@ enabled = true
 [hooks.harness_usage.config.harnesses.grok-build]
 enabled = true
 
+[hooks.harness_usage.config.harnesses.kimi-code]
+enabled = true
+
 [hooks.harness_usage.config.harnesses.kiro-cli]
 enabled = true
 

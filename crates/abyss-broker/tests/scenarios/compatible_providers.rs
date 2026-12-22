@@ -65,10 +65,13 @@ fn kimi_protocol_streams_reach_plugin_with_disjoint_cache_and_thinking_usage() {
             5,
         ),
     ] {
-        let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
-        StreamScenario {
+        let mut fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        let session = "session_f3b166ea-79a1-4d67-a369-69b4fb2aea46";
+        fixture["request"]["prompt_cache_key"] = json!(session);
+        let request = fixture["request"].to_string();
+        let scenario = StreamScenario {
             path: fixture["path"].as_str().unwrap(),
-            request: &fixture["request"].to_string(),
+            request: &request,
             response,
             model: "kimi-k3",
             call_id: "kimi-call-1",
@@ -78,8 +81,11 @@ fn kimi_protocol_streams_reach_plugin_with_disjoint_cache_and_thinking_usage() {
             reasoning_tokens,
             thinking: "Read the file.",
             tool_name: "read",
+        };
+        scenario.verify();
+        if scenario.path.ends_with("/chat/completions") {
+            scenario.verify_client("kimi-code-cli/2.10.2", "kimi-code", session);
         }
-        .verify();
     }
 }
 
@@ -156,6 +162,14 @@ fn minimax_streams_preserve_reasoning_tools_and_cache_accounting() {
 
 impl StreamScenario<'_> {
     fn verify(&self) {
+        self.verify_client(
+            "deepseek-harness/0.2.0-rc.2",
+            "deepseek-harness",
+            "provider-blackbox-session",
+        );
+    }
+
+    fn verify_client(&self, user_agent: &str, harness: &str, session: &str) {
         let api_addr = reserve_api_loopback_addr();
         let startup_path = super::runtime_root_path(api_addr).join("provider-startup.json");
         let mut broker = BrokerProcess::spawn_with_options(
@@ -189,10 +203,13 @@ impl StreamScenario<'_> {
             .timeout(HTTP_TIMEOUT)
             .build()
             .unwrap();
-        let response = client
+        let mut request = client
             .post(format!("http://{upstream_addr}{}", self.path))
-            .header("user-agent", "deepseek-harness/0.2.0-rc.2")
-            .header("x-deepseek-harness-session-id", "provider-blackbox-session")
+            .header("user-agent", user_agent);
+        if harness == "deepseek-harness" {
+            request = request.header("x-deepseek-harness-session-id", session);
+        }
+        let response = request
             .header("content-type", "application/json")
             .header("accept-encoding", "gzip, br")
             .header("content-encoding", "gzip")
@@ -215,6 +232,16 @@ impl StreamScenario<'_> {
 
         let request = super::read_plugin_event(&mut plugin);
         let response = super::read_plugin_event(&mut plugin);
+        for event in [&request, &response] {
+            assert_eq!(
+                event["agent"]["name"], harness,
+                "the shared provider must preserve the caller"
+            );
+            assert_eq!(
+                event["session_id"], session,
+                "both events must retain the client session"
+            );
+        }
         self.verify_events(&request, &response);
         let call = response["conversation"]["entries"]
             .as_array()
@@ -294,18 +321,6 @@ impl StreamScenario<'_> {
     }
 
     fn verify_events(&self, request: &serde_json::Value, response: &serde_json::Value) {
-        assert_eq!(
-            request["agent"]["name"], "deepseek-harness",
-            "provider selection must preserve Harness attribution"
-        );
-        assert_eq!(
-            request["session_id"], "provider-blackbox-session",
-            "request must carry the client session"
-        );
-        assert_eq!(
-            response["session_id"], request["session_id"],
-            "request and response must share a session"
-        );
         assert_eq!(
             response["llm"]["model"], self.model,
             "provider model must survive delivery"
