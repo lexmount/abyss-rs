@@ -1,5 +1,5 @@
 //! Kimi wire contracts exercised through the public Agent Hook boundary.
-//! Fixtures are synthetic and credential-free; live DSH verification is separate.
+//! Fixtures are synthetic and credential-free; live client verification is separate.
 
 use std::{convert::Infallible, future::Future, net::SocketAddr, sync::Arc};
 
@@ -68,6 +68,26 @@ impl KimiScenario {
     }
 
     async fn exchange(&self, host: &str, path: &str, request: &Value, response: &str) {
+        self.exchange_as(
+            host,
+            path,
+            request,
+            response,
+            Request::builder()
+                .header("user-agent", "deepseek-harness/0.2.0-rc.2")
+                .header("x-deepseek-harness-session-id", "dsh-kimi-session"),
+        )
+        .await;
+    }
+
+    async fn exchange_as(
+        &self,
+        host: &str,
+        path: &str,
+        request: &Value,
+        response: &str,
+        client: http::request::Builder,
+    ) {
         let flow = FlowContext::from_optional_addrs(
             None,
             None,
@@ -79,12 +99,10 @@ impl KimiScenario {
         );
         let exchange = HttpExchange::new(
             flow,
-            Request::builder()
+            client
                 .method("POST")
                 .uri(path)
                 .header("host", host)
-                .header("user-agent", "deepseek-harness/0.2.0-rc.2")
-                .header("x-deepseek-harness-session-id", "dsh-kimi-session")
                 .body(CapturedBody::from_bytes(
                     request.to_string().into_bytes().into(),
                 ))
@@ -234,5 +252,135 @@ async fn kimi_content_off_keeps_usage_and_roles_without_thinking_tools_or_text()
         assert_eq!(events[0].token_usage.cache_read_tokens, 60);
         assert_eq!(events[0].token_usage.cache_write_tokens, 30);
         assert_eq!(events[1].token_usage.output_tokens, 12);
+    }
+}
+
+const SESSION: &str = "session_6e7f9047-2db4-4ce7-9e38-6bab52fbd13d";
+
+fn cli() -> http::request::Builder {
+    Request::builder()
+        .header("user-agent", "kimi-code-cli/2.10.2")
+        .header("x-msh-platform", "kimi_code_cli")
+        .header("x-msh-device-id", "private-id")
+        .header("x-msh-device-name", "private-name")
+}
+
+#[tokio::test]
+async fn kimi_code_and_dsh_keep_separate_identities_on_the_same_model() {
+    let scenario = KimiScenario::new(HooksConfig::default());
+    let mut fixture: Value = serde_json::from_str(FIXTURES[0].0).unwrap();
+    fixture["request"]["prompt_cache_key"] = json!(SESSION);
+    fixture["followup"]["prompt_cache_key"] = json!(SESSION);
+    let host = "api.moonshot.cn";
+    let path = "/v1/chat/completions";
+    let request = &fixture["request"];
+    let stream = FIXTURES[0].1;
+    // Provider metadata and the cache key also occur on generic SDK requests.
+    scenario
+        .exchange_as(
+            host,
+            path,
+            request,
+            stream,
+            Request::builder()
+                .header("user-agent", "OpenAI/JS 6.0")
+                .header("x-msh-platform", "kimi_code_cli"),
+        )
+        .await;
+    assert!(scenario.sink.events.lock().is_empty());
+
+    scenario
+        .exchange_as(host, path, request, stream, cli())
+        .await;
+    scenario
+        .exchange_as(
+            host,
+            path,
+            &fixture["followup"],
+            &fixture["reply"].to_string(),
+            cli(),
+        )
+        .await;
+    scenario
+        .exchange_as(
+            host,
+            path,
+            request,
+            stream,
+            Request::builder().header("user-agent", "deepseek-harness/0.2.0-rc.2"),
+        )
+        .await;
+
+    let events = scenario.sink.events.lock();
+    assert_eq!(events.len(), 6);
+    for event in &events[..4] {
+        assert_eq!(event.agent.name, "kimi-code");
+        assert_eq!(event.agent.version.as_deref(), Some("2.10.2"));
+        assert_eq!(event.llm.provider.wire_name(), host);
+        assert_eq!(event.llm.model, "kimi-k3");
+        assert_eq!(event.session_id, SESSION);
+        assert!(!serde_json::to_string(event).unwrap().contains("private-"));
+    }
+    assert_eq!(
+        events[0].conversation.as_ref().unwrap().entries[0].text,
+        "Read probe.txt."
+    );
+    let reply = &events[3].conversation.as_ref().unwrap().entries;
+    assert_eq!(
+        entries(reply, EntryRole::Assistant)[0].text,
+        "KIMI_PROBE_OK"
+    );
+    for event in &events[4..] {
+        assert_eq!(event.agent.name, "deepseek-harness");
+        assert!(event.session_id.starts_with("flow-"));
+    }
+}
+
+#[tokio::test]
+async fn kimi_code_obeys_harness_and_content_overrides_on_a_gateway() {
+    let mut fixture: Value = serde_json::from_str(FIXTURES[0].0).unwrap();
+    fixture["request"]["prompt_cache_key"] = json!(SESSION);
+    for config in [
+        json!({"enabled": false}),
+        json!({"matchers": [{"process_names": ["my-other-client"]}]}),
+        json!({"content": {"conversation_text": false, "tool_calls": false}}),
+    ] {
+        let policy = serde_json::from_value(json!({
+            "harness_usage": {"config": {"harnesses": {"kimi-code": config}}}
+        }))
+        .unwrap();
+        let scenario = KimiScenario::new(policy);
+        scenario
+            .exchange_as(
+                "gateway.example",
+                "/v1/chat/completions",
+                &fixture["request"],
+                FIXTURES[0].1,
+                cli().header("session-id", "explicit"),
+            )
+            .await;
+        let events = scenario.sink.events.lock();
+        if config.get("content").is_none() {
+            assert!(events.is_empty());
+            continue;
+        }
+        assert_eq!(events.len(), 2);
+        for event in &*events {
+            assert_eq!(event.session_id, "explicit");
+            assert_eq!(event.llm.provider.wire_name(), "gateway.example");
+            assert_eq!(event.agent.name, "kimi-code");
+            assert!(event.token_usage.total_tokens > 0);
+            assert!(event.omitted.contains(&ContentCategory::ConversationText));
+            assert!(event.omitted.contains(&ContentCategory::ToolContent));
+            assert!(
+                event
+                    .conversation
+                    .as_ref()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .all(|e| e.text.is_empty())
+            );
+        }
     }
 }

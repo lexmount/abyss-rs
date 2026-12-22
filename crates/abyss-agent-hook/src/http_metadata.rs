@@ -33,3 +33,13 @@ pub fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
 }
+
+/// Reads a single product/version pair at the start of a User-Agent.
+/// Embedded SDK tokens and multi-segment product names do not qualify.
+pub fn leading_product_version<'a>(user_agent: &'a str, product: &str) -> Option<&'a str> {
+    let (name, version) = user_agent
+        .split_ascii_whitespace()
+        .next()?
+        .split_once('/')?;
+    (name == product && !version.is_empty() && !version.contains('/')).then_some(version)
+}

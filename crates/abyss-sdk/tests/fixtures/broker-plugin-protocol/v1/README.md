@@ -416,7 +416,8 @@ them.
 The values are verbatim except for credential redaction, applied once by the
 collector: the values of `authorization`, `proxy-authorization`, `cookie`,
 `set-cookie`, `api-key`, `x-api-key`, `x-goog-api-key`, `anthropic-api-key`,
-`chatgpt-account-id`, and of any header whose name contains `token`, become
+`chatgpt-account-id`, `x-amzn-kiro-profile`, `x-msh-device-name`,
+`x-msh-device-id`, and of any header whose name contains `token`, become
 `<redacted>` and the names are kept. The content policy does not govern
 headers. The list is omitted when empty.
 

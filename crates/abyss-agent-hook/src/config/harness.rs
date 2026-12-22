@@ -110,7 +110,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
             // Their explicit source matchers still replace the built-in detectors.
             let legacy_custom = matches!(
                 harness_id.as_str(),
-                "chatgpt-web" | "crush" | "grok-build" | "kiro-cli"
+                "chatgpt-web" | "crush" | "grok-build" | "kimi-code" | "kiro-cli"
             ) && !harness.matchers.is_empty();
             if harness_id.is_reserved() && !legacy_custom {
                 if !harness.matchers.is_empty() {
