@@ -223,8 +223,8 @@ fingerprints, including when capture for that client is disabled. Other ambiguou
 matches are skipped. Request headers provide attribution, not authenticated process identity.
 
 [Freebuff CLI](observe-freebuff.md) uses `freebuff` for model calls
-through a user-supplied provider. Its chat session comes from the opening
-entries of each request because the calls carry no session header.
+through a user-supplied provider. Calls without an explicit session
+use the standard OpenAI HTTP `flow-` fallback.
 
 [Grok Build CLI](observe-grok-build.md) uses `grok-build`. Its client
 identifier takes precedence over the Cursor compatibility User-Agent

@@ -1,4 +1,4 @@
-//! Freebuff BYOK attribution, chat sessions, tool calls and usage, replayed
+//! Freebuff BYOK attribution, flow IDs, tool calls and usage, replayed
 //! from one recorded Freebuff 0.2.39 chat with an OpenAI-compatible provider.
 
 use abyss_mitm::{CapturedBody, HttpExchange, MitmHook, SourceProcess};
@@ -25,21 +25,15 @@ fn recording() -> Box<[Value]> {
 }
 
 impl Scenario {
-    /// Replays one recorded exchange, optionally with another User-Agent or body.
-    async fn freebuff(&self, exchange: &Value, user_agent: Option<&str>, request: Option<&Value>) {
-        self.freebuff_from(exchange, user_agent, request, None)
-            .await;
-    }
-
-    async fn freebuff_from(
+    /// Replays a recorded exchange with optional client and process overrides.
+    async fn freebuff(
         &self,
         exchange: &Value,
         user_agent: Option<&str>,
-        request: Option<&Value>,
         source: Option<SourceProcess>,
     ) {
         let agent = user_agent.unwrap_or_else(|| exchange["user_agent"].as_str().unwrap());
-        let body = request.unwrap_or_else(|| &exchange["request"]).to_string();
+        let body = exchange["request"].to_string();
         let mut flow = Self::flow();
         flow.source_process = source;
         let exchange = HttpExchange::new(
@@ -83,7 +77,7 @@ fn prompts(event: &AgentEvent) -> Box<[&str]> {
 }
 
 #[tokio::test]
-async fn one_chat_is_one_freebuff_session_across_compaction_and_continue() {
+async fn requests_without_session_ids_use_the_shared_flow_fallback() {
     let scenario = Scenario::new(json!({}));
     let exchanges = recording();
     // Opening request, tool follow-up, compaction, later prompt, after --continue.
@@ -93,15 +87,18 @@ async fn one_chat_is_one_freebuff_session_across_compaction_and_continue() {
     }
     let events = scenario.sink.0.lock();
     assert_eq!(events.len(), 2 * exchanges.len());
-    let session = events[0].session_id.as_str();
-    assert!(session.starts_with("freebuff-"), "{session}");
     for event in events.iter() {
         assert_eq!(event.agent.name, "freebuff");
         assert_eq!(event.agent.version, None);
-        assert_eq!(event.session_id, session);
         assert_eq!(event.llm.model, "qwen3-local");
     }
     let exchanges = events.as_chunks::<2>().0;
+    let mut sessions = std::collections::HashSet::new();
+    for [request, response] in exchanges {
+        assert!(request.session_id.starts_with("flow-"));
+        assert_eq!(request.session_id, response.session_id);
+        assert!(sessions.insert(&request.session_id));
+    }
     let instruction = entries(&exchanges[2][0], EntryRole::User)
         .next_back()
         .unwrap();
@@ -185,18 +182,18 @@ async fn tool_calls_results_and_usage_follow_the_recording() {
 }
 
 #[tokio::test]
-async fn another_opening_prompt_is_another_session() {
+async fn the_same_request_gets_the_same_fallback_as_opencode() {
     let scenario = Scenario::new(json!({}));
     let exchange = &recording()[0];
-    let mut other = exchange["request"].clone();
-    other["messages"][1]["content"][0]["text"] = json!("Explain this codebase");
     scenario.freebuff(exchange, None, None).await;
-    scenario.freebuff(exchange, None, Some(&other)).await;
+    scenario
+        .freebuff(exchange, Some("opencode/1.1.50"), None)
+        .await;
     let events = scenario.sink.0.lock();
     assert_eq!(events.len(), 4);
-    assert_eq!(events[0].session_id, events[1].session_id);
-    assert_eq!(events[2].session_id, events[3].session_id);
-    assert_ne!(events[0].session_id, events[2].session_id);
+    assert_eq!(events[0].agent.name, "freebuff");
+    assert_eq!(events[2].agent.name, "opencode");
+    assert_eq!(events[0].session_id, events[2].session_id);
 }
 
 #[tokio::test]
@@ -243,16 +240,14 @@ async fn an_existing_custom_freebuff_matcher_keeps_replacing_detection() {
     // The built-in marker alone no longer attributes the request.
     scenario.freebuff(exchange, None, None).await;
     assert!(scenario.sink.0.lock().is_empty());
-    // The configured source matcher still does, with the chat's session.
+    // The configured source matcher still does.
     let source = SourceProcess::new(None, Some("freebuff".to_owned()), None);
-    scenario
-        .freebuff_from(exchange, None, None, Some(source))
-        .await;
+    scenario.freebuff(exchange, None, Some(source)).await;
     let events = scenario.sink.0.lock();
     assert_eq!(events.len(), 2);
     for event in events.iter() {
         assert_eq!(event.agent.name, "freebuff");
-        assert!(event.session_id.starts_with("freebuff-"));
+        assert!(event.session_id.starts_with("flow-"));
     }
 }
 

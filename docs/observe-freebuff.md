@@ -31,7 +31,8 @@ recorded for this change. They remain unattributed until they can be recorded.
 
 ## Client attribution
 
-`src/freebuff.rs` owns the marker. The first User-Agent product must be
+The [Freebuff detector](../crates/abyss-agent-hook/src/harness/registry/freebuff.rs)
+checks the marker. The first User-Agent product must be
 `ai-sdk/openai-compatible/<one segment>/freebuff-byok`. Other suffixes
 (`freebuff-chatgpt`, `codebuff`, or no suffix), other AI SDK providers, and a
 marker that is not the first product are rejected. No other built-in detector
@@ -40,54 +41,21 @@ provider host, model and path do not identify the client. Freebuff's tool
 schemas and system prompt are not used.
 
 An earlier policy may define `freebuff` as a custom Harness with source
-matchers. As with `crush` and `grok-build`, the configuration still accepts
+matchers. As with `crush`, `grok-build` and `kiro-cli`, the configuration still accepts
 those matchers, and they replace built-in detection for that ID.
 
 ## Sessions
 
-BYOK requests have no session header or body field. Each request resends the
-chat from its start:
+Freebuff 0.2.39 BYOK traffic declares no session or turn ID. The shared
+[OpenAI HTTP parser](../crates/abyss-agent-hook/src/protocol/openai/shared/http.rs)
+uses an explicit response session or a recognized session header when present.
+Otherwise the request and response share `flow-` followed by the first 16 hex
+digits of the existing request hash (method, host, path and body).
 
-1. the system prompt, which Freebuff renders once when the chat starts
-   (current date, OS, recently read files) and keeps in the saved chat;
-2. the opening user prompt;
-3. reminders, assistant tool calls, tool results and later prompts.
-
-Recordings of Freebuff 0.2.39 showed that the leading system and user entries
-stay the same for tool follow-ups, later prompts and `freebuff --continue` in a
-new process. Freebuff saves the opening prompt with `keepDuringTruncation`. A
-new chat in the same project on the same day has the same system prompt but a
-different opening prompt.
-
-At the end of a turn, Freebuff may send a context-compaction request. Its last
-user entry asks the model to "Stop working on the task. Write a structured
-summary of this whole conversation". The request keeps the same leading
-entries, so it lands in the chat's session as an ordinary exchange. Freebuff
-declares nothing that marks it as compaction, so its events carry no
-`compaction` purpose. In the recordings, the summary reply was not written
-back into the saved history.
-
-A compaction request ends with a new user entry and declares no purpose,
-so the backend can show an extra turn within the same session. The Qwen
-recording includes this case. The live DeepSeek run had three prompts,
-three turns and five model calls without a compaction request.
-
-The OpenAI HTTP assembler looks for a session in this order: response, header,
-then Freebuff. For Freebuff BYOK requests, the session is
-`freebuff-<first 32 hex digits of SHA-256>`. The digest covers the JSON array
-of `(role, text)` pairs up to and including the first user entry. When that
-entry is missing (for example, a body that cannot be decoded), the existing
-per-request `flow-…` fallback stays. Session derivation follows the User-Agent
-marker, not the Harness attribution. A request that a custom `freebuff`
-matcher attributes still gets the chat session when it carries the marker.
-
-Limitations:
-
-- Two chats in the same project, started on the same day with the same
-  recently read files and the same opening prompt, share a session.
-- If a later Freebuff version rewrites the leading entries, for example by
-  replacing the opening prompt with a compaction summary, the chat continues
-  in a new session.
+A tool follow-up, compaction request, later prompt or `freebuff --continue`
+can therefore appear in a separate session as the request body changes.
+Identical requests can reuse a flow ID. Abyss does not infer a Freebuff chat
+or turn ID from the prompt history.
 
 Freebuff replaces provider tool-call IDs with its own IDs in the history it
 sends back. It also fills tool defaults into those calls' arguments, such as
@@ -114,35 +82,32 @@ companion PR is needed: events use the existing contract.
 
 | Component | Change |
 | --- | --- |
-| `abyss-agent-hook` | `freebuff` ID, detector, marker and session module, OpenAI HTTP session fallback, legacy custom-matcher compatibility |
+| `abyss-agent-hook` | `freebuff` ID, BYOK detector, legacy custom-matcher compatibility |
 | `abyss-broker-config` | Default policy entry |
 | `abyss-cli` | Harness selection, status list and TUI settings row |
 
 ## Verification
 
-- Unit tests in `src/freebuff.rs` cover marker boundaries and session digests.
+- Detector unit tests cover User-Agent product and version boundaries.
 - [Hook tests](../crates/abyss-agent-hook/tests/client_sessions/freebuff.rs)
   replay [recorded Freebuff traffic](../crates/abyss-agent-hook/tests/fixtures/freebuff).
   The recording is one chat: the opening request, a tool follow-up, the
   compaction request, a later prompt, and a turn after `freebuff --continue`.
   Long prompt text and tool schemas are shortened, and llama.cpp `timings`
   diagnostics are dropped. Message structure, tool IDs, SSE chunks and usage are
-  as captured. The tests check identity, one session across all five requests,
-  separate chats, tool calls and results, token usage, look-alike clients, and
-  the disable, legacy-matcher and content policies.
+  as captured. The tests check attribution, shared flow IDs within each
+  exchange, distinct IDs across the five different requests, parity with
+  OpenCode, tool calls and results, token usage, look-alike clients, and the
+  disable, legacy-matcher and content policies.
 - The [broker black box](../scripts/blackbox_agent_parsing.py) sends recorded
-  Freebuff requests through real broker and plugin sockets. It checks that two
-  requests of one chat share a session, another opening prompt gets another,
-  and tool calls pair with their results.
-- Live check: run Freebuff 0.2.39 with a BYOK connection to a local
-  OpenAI-compatible model through the broker, delivery plugin and backend.
-  Use a multi-turn chat with tool calls, resume it with `--continue`, then
-  compare the stored session with the CLI. In the recorded run, three prompts
-  produced 18 events from nine model calls: eight replies that Freebuff saved,
-  plus the compaction request. All 30 pass/fail checks passed. They cover the
-  session and its ID, attribution, replies, tool calls and results, and
-  prompts against Freebuff's saved chat. They also cover token counts against
-  the model server and the `codex`/`dsh` regression. One more item records the
-  backend's turn reconstruction (four turns, 5/1/2/1 exchanges) and is an
-  observation, not a pass/fail check. Real `codex` and `dsh` runs check that
-  their attribution does not change. Commands and results are in the PR.
+  Freebuff requests through real broker and plugin sockets. It checks the flow
+  fallback for changed requests, explicit session header precedence, and tool
+  call and result pairing.
+- For live verification, route Freebuff 0.2.39 through the broker to a BYOK
+  model. Ask it to read the first line of a two-line `notes.txt` file with
+  `read_files`, then run `wc -l notes.txt`. Restart with `freebuff --continue`
+  and ask which file it inspected. Compare the delivered events in the SQLite
+  backend with the saved chat and the provider's usage for every exchange.
+  Check real Codex and DSH traffic separately for attribution regressions.
+  See [PR #153](https://github.com/lexmount/abyss-rs/pull/153) for the
+  verification results on the submitted revision.
