@@ -29,6 +29,9 @@ pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
             (agent.starts_with("opencode/") || crate::crush::version(agent).is_some())
                 .then_some(session)
         })
+        // Goose's generic header ranks below every product session header,
+        // matching its place after every product identity in detection.
+        .or_else(|| crate::goose::session_id(headers))
 }
 
 /// The Kiro runtime serves both AWS JSON and Responses.

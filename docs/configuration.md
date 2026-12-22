@@ -226,6 +226,10 @@ matches are skipped. Request headers provide attribution, not authenticated proc
 through a user-supplied provider. Calls without an explicit session
 use the standard OpenAI HTTP `flow-` fallback.
 
+[Goose](observe-goose.md) uses `goose`. Its `Agent-Session-Id` header
+identifies it only with Goose's `YYYYMMDD_N` session shape, and every product
+identity takes precedence over it.
+
 [Grok Build CLI](observe-grok-build.md) uses `grok-build`. Its client
 identifier takes precedence over the Cursor compatibility User-Agent
 even when observation is disabled.

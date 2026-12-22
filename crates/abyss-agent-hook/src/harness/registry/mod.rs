@@ -12,6 +12,7 @@ mod crush;
 mod cursor;
 mod deepseek_harness;
 mod freebuff;
+mod goose;
 mod grok_build;
 mod hermes;
 mod kimi_code;
@@ -137,32 +138,41 @@ impl HarnessRegistry {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::Cursor.id());
         }
-        detections.retain(built_in_applies);
+        // An identified client owns its traffic even when policy disables
+        // it or replaces its detector. Never hand it to the Goose fallback.
+        let built_in_matched = !detections.is_empty();
+        if let Some(detection) = detections.into_iter().find(built_in_applies) {
+            return Some(detection);
+        }
 
-        for (harness_id, harness) in &config.harnesses {
-            if harness.matchers.is_empty()
-                || (apply_audit_policy && !harness.enabled.unwrap_or(true))
-            {
-                continue;
-            }
-            if harness
-                .matchers
-                .iter()
-                .any(|matcher| HarnessMatcher::new(matcher).matches(flow))
-            {
-                detections.push(HarnessDetection {
+        let mut custom = config
+            .harnesses
+            .iter()
+            .filter(|(_, harness)| {
+                harness
+                    .matchers
+                    .iter()
+                    .any(|matcher| HarnessMatcher::new(matcher).matches(flow))
+            })
+            .peekable();
+        if custom.peek().is_some() {
+            return custom
+                .find(|(_, harness)| !apply_audit_policy || harness.enabled.unwrap_or(true))
+                .map(|(harness_id, _)| HarnessDetection {
                     harness_id: harness_id.clone(),
                     version: None,
                 });
-            }
+        }
+        if built_in_matched {
+            return None;
         }
 
-        // A copied system prompt must not override a header, process or custom matcher.
-        detections.into_iter().next().or_else(|| {
-            continue_cli::ContinueCliDetector
-                .detect(&request)
-                .filter(built_in_applies)
-        })
+        // The Goose session header outranks a copied Continue prompt. Apply
+        // policy after recognition so disabling Goose cannot relabel its traffic.
+        goose::GooseDetector
+            .detect(&request)
+            .or_else(|| continue_cli::ContinueCliDetector.detect(&request))
+            .filter(built_in_applies)
     }
 }
 

@@ -480,11 +480,13 @@ impl StatusCommandRunner {
         println!("Proxy: {proxy}");
         println!("Dashboard: {}", dashboard_url.as_deref().unwrap_or("-"));
         println!("Harnesses:");
+        let configured = &hooks.harness_usage.config.harnesses;
         let harnesses = [
             BuiltInHarness::Codex.id(),
             BuiltInHarness::ClaudeCode.id(),
             BuiltInHarness::DeepSeekHarness.id(),
             BuiltInHarness::Freebuff.id(),
+            BuiltInHarness::Goose.id(),
             BuiltInHarness::GrokBuild.id(),
             BuiltInHarness::KimiCode.id(),
             BuiltInHarness::KiroCli.id(),
@@ -500,14 +502,7 @@ impl StatusCommandRunner {
             BuiltInHarness::ContinueCli.id(),
         ]
         .into_iter()
-        .chain(
-            hooks
-                .harness_usage
-                .config
-                .harnesses
-                .keys()
-                .map(HarnessId::as_str),
-        )
+        .chain(configured.keys().map(HarnessId::as_str))
         .collect::<std::collections::BTreeSet<_>>();
         for harness in harnesses {
             println!("  {harness}: {}", enabled_label(&hooks, harness));
@@ -638,6 +633,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "claude-code" | "claude-cli" => Ok(BuiltInHarness::ClaudeCode.into()),
         "deepseek-harness" => Ok(BuiltInHarness::DeepSeekHarness.into()),
         "freebuff" => Ok(BuiltInHarness::Freebuff.into()),
+        "goose" => Ok(BuiltInHarness::Goose.into()),
         "grok-build" => Ok(BuiltInHarness::GrokBuild.into()),
         "kimi-code" => Ok(BuiltInHarness::KimiCode.into()),
         "kiro-cli" => Ok(BuiltInHarness::KiroCli.into()),
@@ -691,6 +687,7 @@ mod tests {
         for name in [
             "deepseek-harness",
             "freebuff",
+            "goose",
             "grok-build",
             "kimi-code",
             "kiro-cli",

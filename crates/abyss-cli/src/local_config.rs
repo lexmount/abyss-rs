@@ -327,6 +327,7 @@ mod tests {
         for harness in [
             BuiltInHarness::DeepSeekHarness,
             BuiltInHarness::Freebuff,
+            BuiltInHarness::Goose,
             BuiltInHarness::GrokBuild,
             BuiltInHarness::KimiCode,
             BuiltInHarness::KiroCli,

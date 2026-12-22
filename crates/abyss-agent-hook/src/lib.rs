@@ -15,6 +15,7 @@ mod copilot_cli;
 mod crush;
 mod delivery;
 pub(crate) mod event;
+mod goose;
 mod grok_build;
 pub(crate) mod harness;
 mod hook;
