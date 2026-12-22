@@ -1,0 +1,36 @@
+{
+  "model": "probe-model",
+  "messages": [
+    {
+      "role": "system",
+      "content": "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/project/6b10361d-2b58-483e-b4b9-23e01c35c08a/scratchpad\n</scratchpad>"
+    },
+    {
+      "role": "user",
+      "content": "Use read_file on color.txt and report its contents."
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_read_color",
+          "type": "function",
+          "function": {
+            "name": "read_file",
+            "arguments": "{\"file_path\":\"color.txt\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_read_color",
+      "content": "Read 1/1 file, 1 line\n1: cerulean-7351"
+    }
+  ],
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  }
+}

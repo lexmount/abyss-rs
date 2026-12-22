@@ -1,0 +1,87 @@
+//! Reduced system-message shapes captured from Command Code 1.100.1 direct providers.
+
+use super::*;
+
+const SESSION: &str = "50967978-be85-4351-8a49-0ed7816a2794";
+const USER_AGENT: &str = "command-code/1.100.1 ai-sdk/openai-compatible/2.0.96 ai-sdk/provider-utils/4.0.69 runtime/node.js/24";
+
+#[tokio::test]
+async fn direct_providers_keep_the_cli_session_before_content_filtering() {
+    let scenario = Scenario::new(json!({"harness_usage": {"config": {"content": {
+        "conversation_text": false
+    }}}}));
+    let system = format!(
+        "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/project/{SESSION}/scratchpad\n</scratchpad>"
+    );
+    let messages = json!([{"role":"system","content":system},{"role":"user","content":"hello"}]);
+    for (path, request, response) in [
+        (
+            "/v1/chat/completions",
+            json!({"model":"probe-model","messages":messages}),
+            json!({"id":"completion","model":"probe-model","choices":[{"message":{"role":"assistant","content":"hello"}}]}),
+        ),
+        (
+            "/v1/responses",
+            json!({"model":"probe-model","input":messages}),
+            Scenario::response("response"),
+        ),
+        (
+            "/v1/messages",
+            json!({"model":"probe-model","system":[{"type":"text","text":system}],"messages":[{"role":"user","content":"hello"}]}),
+            json!({"id":"message","model":"probe-model","content":[{"type":"text","text":"hello"}]}),
+        ),
+    ] {
+        let req = Request::post(path)
+            .header("host", "provider.example")
+            .header("user-agent", USER_AGENT)
+            .body(CapturedBody::from_bytes(request.to_string().into()))
+            .unwrap();
+        let res = Response::builder()
+            .header("content-type", "application/json")
+            .body(CapturedBody::from_bytes(response.to_string().into()))
+            .unwrap();
+        scenario
+            .hook
+            .on_http_exchange(&HttpExchange::new(Scenario::flow(), req, res))
+            .await
+            .unwrap();
+    }
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 6);
+    for event in events.iter() {
+        assert_eq!(event.session_id, SESSION);
+        assert_eq!(event.agent.name, "command-code-cli");
+        assert_eq!(event.agent.version.as_deref(), Some("1.100.1"));
+        assert!(event.omitted.contains(&ContentCategory::ConversationText));
+    }
+}
+
+#[tokio::test]
+async fn direct_provider_identity_requires_the_leading_product_and_obeys_policy() {
+    for user_agent in [
+        "ai-sdk/6 command-code/1.100.1",
+        "command-code/",
+        "command-code-desktop/1.100.1",
+    ] {
+        let scenario = Scenario::new(json!({}));
+        scenario
+            .http(
+                &[("user-agent", user_agent)],
+                "/v1/chat/completions",
+                "completion",
+            )
+            .await;
+        assert!(scenario.sink.0.lock().is_empty(), "{user_agent}");
+    }
+    let disabled = Scenario::new(
+        json!({"harness_usage":{"config":{"harnesses":{"command-code-cli":{"enabled":false}}}}}),
+    );
+    disabled
+        .http(
+            &[("user-agent", USER_AGENT)],
+            "/v1/chat/completions",
+            "completion",
+        )
+        .await;
+    assert!(disabled.sink.0.lock().is_empty());
+}

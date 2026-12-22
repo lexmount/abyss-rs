@@ -1,0 +1,7 @@
+data: {"id": "chatcmpl-result", "model": "probe-model", "object": "chat.completion.chunk", "created": 1234567890, "choices": [{"index": 0, "delta": {"role": "assistant", "content": "cerulean-7351"}, "finish_reason": null}]}
+
+data: {"id": "chatcmpl-result", "model": "probe-model", "object": "chat.completion.chunk", "created": 1234567890, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+
+data: {"id": "chatcmpl-result", "model": "probe-model", "object": "chat.completion.chunk", "created": 1234567890, "choices": [], "usage": {"prompt_tokens": 42, "completion_tokens": 8, "total_tokens": 50}}
+
+data: [DONE]

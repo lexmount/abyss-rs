@@ -6,6 +6,7 @@ mod claude_code;
 mod claude_desktop;
 mod cline_cli;
 mod codex;
+mod command_code;
 mod continue_cli;
 mod crush;
 mod cursor;
@@ -18,6 +19,7 @@ mod opencode;
 mod workbuddy;
 
 use abyss_mitm::FlowContext;
+use abyss_plugin_protocol::event::Conversation;
 use http::{HeaderMap, Method, Request, Uri};
 
 use crate::{config::HarnessUsageConfig, http_metadata::header};
@@ -100,6 +102,7 @@ impl HarnessRegistry {
             &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,
             &cline_cli::ClineCliDetector,
+            &command_code::CommandCodeDetector,
         ];
         let built_in_applies = |detection: &HarnessDetection| {
             (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
@@ -181,6 +184,21 @@ impl HarnessRegistry {
                 antigravity::declare(source)
             }
             _ => AgentDeclaration::default(),
+        }
+    }
+
+    /// Reads the native session an Agent declares inside its request
+    /// conversation. Agents that declare no session there yield `None`.
+    #[must_use]
+    pub fn conversation_session<'a>(
+        harness_id: &HarnessId,
+        conversation: &'a Conversation,
+    ) -> Option<&'a str> {
+        match harness_id.as_str() {
+            id if id == BuiltInHarness::CommandCodeCli.id() => {
+                command_code::session_id(conversation)
+            }
+            _ => None,
         }
     }
 }

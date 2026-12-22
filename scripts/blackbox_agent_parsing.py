@@ -66,18 +66,22 @@ class Provider(socketserver.BaseRequestHandler):
         data = exact(self.request, int(headers.get(b"content-length", b"0")))
         self.server.bodies.append(data)
         path = head.split(b" ", 2)[1].decode()
-        response = json.dumps(
-            response_for(
-                path, "answer", getattr(self.server, "response_model", "provider-model")
-            )
-        ).encode()
+        replay = getattr(self.server, "stream_response", None)
+        if replay is None:
+            response = json.dumps(
+                response_for(path, "answer", getattr(self.server, "response_model", "provider-model"))
+            ).encode()
+            content_type = b"application/json"
+        else:
+            response = replay
+            content_type = b"text/event-stream"
         coding = b""
         if b"content-encoding" in headers:
             assert json.loads(gzip.decompress(data))
             response = gzip.compress(response)
             coding = b"Content-Encoding: gzip\r\n"
         self.request.sendall(
-            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+            b"HTTP/1.1 200 OK\r\nContent-Type: " + content_type + b"\r\n"
             + coding
             + f"Content-Length: {len(response)}\r\nConnection: close\r\n\r\n".encode()
             + response
@@ -326,6 +330,51 @@ def checks(broker, origin, endpoint):
             plugin.close()
 
 
+def command_code_cli(broker, origin, endpoint):
+    """Replay the reduced tool exchange recorded from Command Code 1.100.1."""
+    fixtures = Path(__file__).parent / "fixtures/command-code-cli"
+    followup = json.loads((fixtures / "tool-result.json").read_bytes())
+    first = dict(followup, messages=followup["messages"][:2])
+    headers = {
+        "User-Agent": "command-code/1.100.1 ai-sdk/openai-compatible/2.0.96 "
+        "ai-sdk/provider-utils/4.0.69 runtime/node.js/24",
+        "Content-Type": "application/json",
+    }
+
+    def send(payload, response):
+        conn = http.client.HTTPConnection(*broker.address, timeout=10)
+        try:
+            conn.request("POST", "http://plain.invalid/v1/chat/completions", json.dumps(payload), headers)
+            forwarded = conn.getresponse()
+            assert forwarded.status == 200 and forwarded.read() == response
+        finally:
+            conn.close()
+
+    plugin = Plugin(endpoint, False)
+    try:
+        exchanges = []
+        for payload, name in [(first, "call"), (followup, "result")]:
+            origin.stream_response = (fixtures / f"tool-{name}.sse").read_bytes()
+            sent, received = plugin.observe(lambda: send(payload, origin.stream_response), 2)
+            for event in [sent, received]:
+                assert event["agent"]["name"] == "command-code-cli"
+                assert event["agent"]["version"] == "1.100.1"
+                assert event["session_id"] == "6b10361d-2b58-483e-b4b9-23e01c35c08a"
+                assert event["response_id"] == f"chatcmpl-{name}"
+            assert sent["side"] == "request" and received["side"] == "response"
+            assert sent["token_usage"]["input_tokens"] == 42
+            assert received["token_usage"]["output_tokens"] == 8
+            exchanges.append((sent, received))
+        call = next(e for e in exchanges[0][1]["conversation"]["entries"] if e["role"] == "tool_call")
+        result = next(e for e in exchanges[1][0]["conversation"]["entries"] if e["role"] == "tool_result")
+        assert call["name"] == "read_file"
+        assert call["call_id"] == result["call_id"] == "call_read_color"
+        assert "cerulean-7351" in result["text"]
+    finally:
+        origin.stream_response = None
+        plugin.close()
+
+
 def main():
     origin, tls_origin, proxy = (
         LocalServer(Provider),
@@ -343,6 +392,7 @@ def main():
                     "plugin_endpoint"
                 ]
                 checks(broker, origin, endpoint)
+                command_code_cli(broker, origin, endpoint)
             except BaseException:
                 print((directory / "broker.log").read_text()[-12000:])
                 raise

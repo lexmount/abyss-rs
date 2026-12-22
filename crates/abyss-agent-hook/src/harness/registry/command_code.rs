@@ -1,0 +1,77 @@
+//! Command Code CLI identity and native session attribution for direct providers.
+
+use abyss_plugin_protocol::event::{Conversation, EntryRole};
+
+use super::{HarnessDetector, HarnessRequest, header};
+use crate::harness::{BuiltInHarness, HarnessDetection};
+
+pub(super) struct CommandCodeDetector;
+
+impl HarnessDetector for CommandCodeDetector {
+    fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection> {
+        let product = header(request.headers, "user-agent")?
+            .split_ascii_whitespace()
+            .next()?;
+        let version = product.strip_prefix("command-code/")?;
+        if !version.as_bytes().first()?.is_ascii_digit()
+            || !version
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b".+-".contains(&byte))
+        {
+            return None;
+        }
+        Some(HarnessDetection {
+            harness_id: BuiltInHarness::CommandCodeCli.into(),
+            version: Some(version.to_owned()),
+        })
+    }
+}
+
+/// Direct-provider requests declare the local session directory in a system block.
+/// Read only the session UUID, before capture policy omits the system prompt.
+pub(super) fn session_id(conversation: &Conversation) -> Option<&str> {
+    conversation
+        .entries
+        .iter()
+        .filter(|entry| entry.role == EntryRole::System)
+        .find_map(|entry| scratchpad_session(&entry.text))
+}
+
+fn scratchpad_session(prompt: &str) -> Option<&str> {
+    let mut lines = prompt.lines();
+    lines.find(|line| *line == "<scratchpad>")?;
+    if lines.next()?
+        != "Session scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):"
+    {
+        return None;
+    }
+    let mut path = lines.next()?.rsplit(['/', '\\']);
+    if path.next()? != "scratchpad" {
+        return None;
+    }
+    let session = path.next()?;
+    (session.len() == 36 && uuid::Uuid::try_parse(session).is_ok()).then_some(session)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scratchpad_session;
+
+    #[test]
+    fn reads_only_the_uuid_parent_of_the_declared_scratchpad() {
+        let id = "50967978-be85-4351-8a49-0ed7816a2794";
+        let block = format!(
+            "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/project/{id}/scratchpad\n\n</scratchpad>"
+        );
+        assert_eq!(scratchpad_session(&block), Some(id));
+        assert_eq!(scratchpad_session(&block.replace(id, "project")), None);
+        assert_eq!(
+            scratchpad_session(&block.replace("/scratchpad\n", "/tools\n")),
+            None
+        );
+        assert_eq!(
+            scratchpad_session(&format!("read /tmp/project/{id}/scratchpad")),
+            None
+        );
+    }
+}
