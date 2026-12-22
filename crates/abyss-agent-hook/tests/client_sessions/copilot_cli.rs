@@ -74,7 +74,7 @@ impl Scenario {
 
 /// Per-event `(input, output, cache read)` tokens. Requests carry the prompt
 /// side and responses the generated side of each provider usage report.
-fn usage(events: &[AgentEvent]) -> Vec<(u64, u64, u64)> {
+fn usage(events: &[AgentEvent]) -> Box<[(u64, u64, u64)]> {
     events
         .iter()
         .map(|event| {
@@ -121,7 +121,7 @@ async fn captured_tool_round_trip_keeps_session_tool_ids_and_usage() {
     // Chat Completions reports cached tokens inside prompt_tokens; Abyss
     // stores them disjointly (2339 - 5 and 2397 - 2335).
     assert_eq!(
-        usage(&events),
+        usage(&events).as_ref(),
         [(2334, 0, 5), (0, 36, 0), (62, 0, 2335), (0, 18, 0)]
     );
 }
@@ -157,7 +157,7 @@ async fn every_byok_wire_api_is_attributed_to_its_own_session() {
         );
         let reply = &events[1].conversation.as_ref().unwrap().entries;
         assert!(reply.iter().any(|entry| entry.text.contains("pong")));
-        assert_eq!(usage(&events), tokens);
+        assert_eq!(usage(&events).as_ref(), tokens);
     }
 }
 
