@@ -97,6 +97,7 @@ for configuration, capture controls, and lifecycle commands.
 
 <p>
   <strong>Harness · Tier 2</strong><br>
+  <a href="docs/cline-cli.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/cline.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/cline.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Cline</kbd></a>
   <a href="docs/observe-crush.md" title="CLI"><kbd><img src="https://raw.githubusercontent.com/charmbracelet/crush/7ff8bf3f17bade3bdb4616e0d3205beb27b8f6da/internal/ui/notification/crush-icon-solo.png" width="16" height="16" valign="middle" alt="">&nbsp;Crush</kbd></a>
   <a href="docs/cursor.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/cursor.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/cursor.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Cursor&nbsp;Local</kbd></a>
   <a href="docs/observe-github-copilot-cli.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/githubcopilot.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/githubcopilot.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;GitHub&nbsp;Copilot&nbsp;CLI</kbd></a>
@@ -130,10 +131,10 @@ to install, configure, and start it independently.
 
 ## NetBird
 
-The [NetBird client](crates/abyss-netbird) can serve as the Broker's single
+The [NetBird client](go/abyss-netbird) can serve as the Broker's single
 authenticated SOCKS5 upstream. It handles Management, Signal, ICE, name
-resolution and access checks. The [WireGuard driver](crates/abyss-wireguard)
-runs over the selected direct UDP channel.
+resolution and access checks. The embedded SDK selects a direct or relayed
+WireGuard path. The [fixed WireGuard driver](crates/abyss-wireguard) stays separate.
 
 ## Plugin
 

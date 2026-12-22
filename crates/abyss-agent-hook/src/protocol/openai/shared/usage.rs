@@ -61,6 +61,12 @@ fn usage_from_object(object: &serde_json::Map<String, Value>) -> Option<TokenUsa
         .or_else(|| nested_int_field(object, "prompt_tokens_details", "cache_creation_tokens"))
         .or_else(|| nested_int_field(object, "input_tokens_details", "cache_write_tokens"))
         .or_else(|| nested_int_field(object, "prompt_tokens_details", "cache_write_tokens"))
+        // Cline's Chat Completions gateway includes cache creation in prompt_tokens.
+        // Nested native Messages usage reports a different (uncached) input count.
+        .or_else(|| {
+            int_field(object, "prompt_tokens")
+                .and_then(|_| int_field(object, "cache_creation_input_tokens"))
+        })
         .unwrap_or(0);
     let reasoning = nested_int_field(object, "output_tokens_details", "reasoning_tokens")
         .or_else(|| nested_int_field(object, "completion_tokens_details", "reasoning_tokens"))
@@ -106,6 +112,24 @@ mod tests {
     use serde_json::json;
 
     use super::best_usage;
+
+    #[test]
+    fn cline_gateway_separates_cache_creation_from_total_prompt_tokens() {
+        // First tool-call usage from Cline's recorded `safe-command-no-permission`
+        // stream: 10,194 prompt tokens = 3 uncached + 7,318 read + 2,873 written.
+        let usage = best_usage(&[json!({"usage": {
+            "prompt_tokens": 10_194_i32, "completion_tokens": 73_i32, "total_tokens": 10_267_i32,
+            "prompt_tokens_details": {"cached_tokens": 7_318_i32},
+            "completion_tokens_details": {"reasoning_tokens": 0_i32},
+            "cache_creation_input_tokens": 2_873_i32
+        }})])
+        .unwrap();
+        assert_eq!(usage.input_tokens, 3);
+        assert_eq!(usage.cache_read_tokens, 7_318);
+        assert_eq!(usage.cache_write_tokens, 2_873);
+        assert_eq!(usage.output_tokens, 73);
+        assert_eq!(usage.total_tokens, 10_267);
+    }
 
     #[test]
     fn compatible_cache_fields_partition_input_without_double_counting_aliases() {

@@ -1,0 +1,227 @@
+--- a/client/embed/embed.go
++++ b/client/embed/embed.go
+@@ -217,6 +217,7 @@
+ 		ManagementURL:       opts.ManagementURL,
+ 		PreSharedKey:        &opts.PreSharedKey,
+ 		DisableServerRoutes: &t,
++		DisableDNS:          &t,
+ 		DisableClientRoutes: &opts.DisableClientRoutes,
+ 		DisableIPv6:         &opts.DisableIPv6,
+ 		BlockInbound:        &opts.BlockInbound,
+@@ -510,3 +511,13 @@
++// AbyssPeers reads routing state without blocking policy sync on a health RPC.
++func (c *Client) AbyssPeers() []peer.State {
++	return c.recorder.GetPeerStates()
++}
++
++// AbyssRefreshWireGuard samples local handshakes and traffic counters only.
++func (c *Client) AbyssRefreshWireGuard() error {
++	return c.recorder.RefreshWireGuardStats()
++}
++
+ // Status returns the current status of the client.
+ func (c *Client) Status() (peer.FullStatus, error) {
+ 	c.mu.Lock()
+--- a/shared/management/client/grpc.go
++++ b/shared/management/client/grpc.go
+@@ -503,6 +503,7 @@
+ }
+ 
+ func (c *GrpcClient) receiveUpdatesEvents(stream proto.ManagementService_SyncClient, serverPubKey wgtypes.Key, msgHandler func(msg *proto.SyncResponse) error) error {
++	defer AbyssReject("management")
+ 	for {
+ 		update, err := stream.Recv()
+ 		if err == io.EOF {
+@@ -522,7 +523,15 @@
+ 			return err
+ 		}
+ 
++		if cfg := decryptedResp.GetNetbirdConfig(); cfg != nil {
++			cfg.Flow, cfg.Metrics = nil, nil
++		}
++		if len(decryptedResp.GetChecks()) != 0 {
++			AbyssReject("posture")
++			return errors.New("unsupported device checks")
++		}
+ 		if err := msgHandler(decryptedResp); err != nil {
++			AbyssReject("policy")
+ 			log.Errorf("failed handling an update message received from Management Service: %v", err.Error())
+ 		}
+ 	}
+@@ -646,6 +655,16 @@
+ 		return nil, err
+ 	}
+ 
++	cfg := loginResp.GetNetbirdConfig()
++	if !AbyssSignal(cfg.GetSignal()) {
++		AbyssReject("signal")
++		return nil, errors.New("invalid Signal configuration")
++	}
++	cfg.Flow, cfg.Metrics = nil, nil
++	if len(loginResp.GetChecks()) != 0 {
++		AbyssReject("posture")
++		return nil, errors.New("unsupported device checks")
++	}
+ 	return loginResp, nil
+ }
+ 
+@@ -1012,7 +1031,18 @@
+ 	}, nil
+ }
+ 
++// Installed once before a single embedded session. Never expose the host
++// inventory or accept posture collection in this process.
++var AbyssMeta func() *proto.PeerSystemMeta
++var AbyssReject func(stage string)
++var AbyssSignal func(*proto.HostConfig) bool
++var AbyssBeforeMap func(*proto.NetworkMap) *proto.NetworkMap
++var AbyssAfterMap func()
++
+ func infoToMetaData(info *system.Info) *proto.PeerSystemMeta {
++	if AbyssMeta != nil {
++		return AbyssMeta()
++	}
+ 	if info == nil {
+ 		return nil
+ 	}
+--- a/client/internal/engine.go
++++ b/client/internal/engine.go
+@@ -1252,6 +1252,10 @@
+ 		return nil
+ 	}
+ 
++	if e.networkSerial > nm.GetSerial() {
++		return fmt.Errorf("stale network map")
++	}
++	nm = mgm.AbyssBeforeMap(nm)
+ 	done = e.phase("checks")
+ 	err = e.updateChecksIfNew(update.Checks)
+ 	done()
+@@ -1276,6 +1280,7 @@
+ 		return err
+ 	}
+ 
++	mgm.AbyssAfterMap()
+ 	e.statusRecorder.PublishEvent(cProto.SystemEvent_INFO, cProto.SystemEvent_SYSTEM, "Network map updated", "", nil)
+ 
+ 	return nil
+@@ -1857,6 +1862,6 @@
+ 	done = e.phase("routes_apply")
+ 	dnsRouteFeatureFlag := toDNSFeatureFlag(networkMap)
+ 	if err := e.routeManager.UpdateRoutes(serial, serverRoutes, clientRoutes, dnsRouteFeatureFlag); err != nil {
+-		log.Errorf("failed to update routes: %v", err)
++		return fmt.Errorf("failed to update routes: %w", err)
+ 	}
+ 	done()
+--- a/client/system/static_info.go
++++ b/client/system/static_info.go
+@@ -1,15 +1,6 @@
+ //go:build (linux && !android) || windows || (darwin && !ios)
+ 
+ package system
+-
+-import (
+-	"sync"
+-)
+-
+-var (
+-	staticInfo StaticInfo
+-	once       sync.Once
+-)
+ 
+ // StaticInfo is an object that contains machine information that does not change
+ type StaticInfo struct {
+@@ -25,13 +16,7 @@
+ 	BuildVersion string
+ }
+ 
+-func updateStaticInfo() {
+-	once.Do(func() {
+-		staticInfo = newStaticInfo()
+-	})
+-}
++// The embedded client has no use for hardware inventory or cloud probes.
++func updateStaticInfo() {}
+ 
+-func getStaticInfo() StaticInfo {
+-	updateStaticInfo()
+-	return staticInfo
+-}
++func getStaticInfo() StaticInfo { return StaticInfo{} }
+--- a/client/system/info_darwin.go
++++ b/client/system/info_darwin.go
+@@ -3,15 +3,10 @@
+ package system
+ 
+ import (
+-	"bytes"
+ 	"context"
+-	"os"
+ 	"os/exec"
+ 	"runtime"
+ 	"strings"
+-	"time"
+-
+-	"golang.org/x/sys/unix"
+ 
+ 	log "github.com/sirupsen/logrus"
+ 
+@@ -22,55 +17,9 @@
+ 	go updateStaticInfo()
+ }
+ 
+-// GetInfo retrieves and parses the system information
+-func GetInfo(ctx context.Context) *Info {
+-	utsname := unix.Utsname{}
+-	err := unix.Uname(&utsname)
+-	if err != nil {
+-		log.Warnf("getInfo: %s", err)
+-	}
+-	sysName := string(bytes.Split(utsname.Sysname[:], []byte{0})[0])
+-	machine := string(bytes.Split(utsname.Machine[:], []byte{0})[0])
+-	release := string(bytes.Split(utsname.Release[:], []byte{0})[0])
+-	swVersion, err := exec.CommandContext(ctx, "sw_vers", "-productVersion").Output()
+-	if err != nil {
+-		log.Warnf("got an error while retrieving macOS version with sw_vers, error: %s. Using darwin version instead.\n", err)
+-		swVersion = []byte(release)
+-	}
+-
+-	addrs, err := networkAddresses()
+-	if err != nil {
+-		log.Warnf("failed to discover network addresses: %s", err)
+-	}
+-
+-	start := time.Now()
+-	si := getStaticInfo()
+-	if time.Since(start) > 1*time.Second {
+-		log.Warnf("updateStaticInfo took %s", time.Since(start))
+-	}
+-
+-	gio := &Info{
+-		Kernel:             sysName,
+-		OSVersion:          strings.TrimSpace(string(swVersion)),
+-		Platform:           machine,
+-		OS:                 sysName,
+-		GoOS:               runtime.GOOS,
+-		CPUs:               runtime.NumCPU(),
+-		KernelVersion:      release,
+-		NetworkAddresses:   addrs,
+-		SystemSerialNumber: si.SystemSerialNumber,
+-		SystemProductName:  si.SystemProductName,
+-		SystemManufacturer: si.SystemManufacturer,
+-		SystemHardwareUUID: si.SystemHardwareUUID,
+-		Environment:        si.Environment,
+-	}
+-
+-	systemHostname, _ := os.Hostname()
+-	gio.Hostname = extractDeviceName(ctx, systemHostname)
+-	gio.NetbirdVersion = version.NetbirdVersion()
+-	gio.UIVersion = extractUserAgent(ctx)
+-
+-	return gio
++// The Host supplies the pseudonym. Do not collect machine information.
++func GetInfo(context.Context) *Info {
++	return &Info{GoOS: runtime.GOOS, OS: "macOS", NetbirdVersion: version.NetbirdVersion()}
+ }
+ 
+ func sysInfo() (serialNumber string, productName string, manufacturer string) {

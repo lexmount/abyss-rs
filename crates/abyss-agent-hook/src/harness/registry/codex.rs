@@ -46,6 +46,7 @@ pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
     // the main thread.
     let parent = thread(PARENT_THREAD_ID);
     AgentDeclaration {
+        session_id: None,
         purpose: metadata
             .as_ref()
             .and_then(|metadata| string_field(metadata, "request_kind"))

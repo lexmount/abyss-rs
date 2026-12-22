@@ -4,6 +4,7 @@ mod antigravity;
 mod chatgpt;
 mod claude_code;
 mod claude_desktop;
+mod cline_cli;
 mod codex;
 mod copilot_cli;
 mod crush;
@@ -82,7 +83,7 @@ impl HarnessRegistry {
             payload,
             ..HarnessRequest::new(flow, request)
         };
-        let detectors: [&dyn HarnessDetector; 16] = [
+        let detectors: &[&dyn HarnessDetector] = &[
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -99,6 +100,7 @@ impl HarnessRegistry {
             &antigravity::AntigravityDetector,
             &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,
+            &cline_cli::ClineCliDetector,
         ];
         let enabled = |detection: &HarnessDetection| {
             !apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str())
@@ -166,6 +168,7 @@ impl HarnessRegistry {
         match harness_id.as_str() {
             id if id == BuiltInHarness::Codex.id() => codex::declare(source),
             id if id == BuiltInHarness::ClaudeCode.id() => claude_code::declare(source),
+            id if id == BuiltInHarness::ClineCli.id() => cline_cli::declare(source),
             id if id == BuiltInHarness::Hermes.id() => hermes::declare(source),
             id if id == BuiltInHarness::Cursor.id() => cursor::declare(source),
             id if id == BuiltInHarness::WorkBuddy.id() => workbuddy::declare(source),

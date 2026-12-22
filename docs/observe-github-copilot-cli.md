@@ -14,8 +14,9 @@ all three wire APIs the CLI speaks: Chat Completions, Responses and
 Anthropic Messages. The detector accepts only this leading product. The
 shared leading-product parser also used by Crush and Kimi Code reads a
 nonempty version token with no further `/`. The registry retains Kiro's
-payload-based detection. The CLI status and TUI list Copilot alongside
-Kimi Code and Kiro, with a single toggle per harness. The three READMEs
+payload-based detection and Cline's separate client-type and task headers.
+The CLI status and TUI list Copilot alongside Cline, Kimi Code and Kiro,
+with a single toggle per harness. The three READMEs
 list Copilot CLI in Tier 2. A model name, the Copilot
 API host and generic headers do not identify the client, because other
 clients and gateways can send them.
@@ -96,7 +97,7 @@ backend migration or companion PR is required.
 - [Configuration tests](../crates/abyss-broker-config/tests/file_defaults.rs)
   check the packaged and seeded host lists, login passthrough, explicit
   policy preservation and the disabled rule. The [TUI test](../scripts/blackbox_tui.py)
-  checks the settings page with all three CLI entries.
+  checks the settings page for Copilot, Kimi Code and Kiro.
 - Live validation: run a multi-turn Copilot CLI session with tool calls
   through an isolated broker, delivery plugin and backend, using a BYOK
   OpenAI-compatible local model. Resume it with `--resume <session-id>`.

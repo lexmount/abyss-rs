@@ -2,8 +2,8 @@
 
 A userspace NetBird client for a host application. It handles Management
 login and map updates, Signal, ICE, route and peer permissions, tunnel DNS
-and an authenticated loopback SOCKS5 listener. It shares the
-[WireGuard driver](../abyss-wireguard) with the fixed UDP implementation.
+and an authenticated loopback SOCKS5 listener. It embeds the official
+Go SDK and selects P2P or Relay automatically.
 It creates no system interface and makes no host routing or DNS changes.
 
 ## Session contract
@@ -28,7 +28,7 @@ selects a one-shot peer HTTP echo at an IPv4 address and port.
   and credential storage. Restore the previous upstream on shutdown or
   failure only if the caller still owns the active configuration.
 
-Only direct UDP candidates are supported. The client validates TCP targets
+The client validates TCP targets
 against exact peer addresses or unambiguous static IPv4 subnets. A changed
 map drops the current streams. Unsupported destinations fail closed.
 A failed lookup never falls back to the system resolver.
@@ -36,17 +36,22 @@ A failed lookup never falls back to the system resolver.
 ## Build and verify
 
 ```sh
-cargo build --locked -p abyss-netbird
-cargo test --locked -p abyss-netbird
-ABYSS_TEST_ICE_ROLE=controlled make test-blackbox-netbird
-ABYSS_TEST_ICE_ROLE=controlling make test-blackbox-netbird
+bash go/abyss-netbird/build.sh build ./abyss-netbird
+make test-netbird
+make test-blackbox-netbird
+./abyss-netbird --license
 ```
 
+Use Go 1.26.10 on Apple Silicon. The build checks the pinned SDK tarball
+and applies [the privacy and revocation hooks](sdk.patch) in a temporary
+copy. Set NETBIRD_SDK_ARCHIVE to a local copy to skip downloading it.
+See the [design](../../docs/netbird-go-sdk-relay.md).
+
 The [isolated exercise](../../scripts/blackbox_netbird.py) uses Docker,
-Python 3, ports 18471 and 53000, and a stock Linux peer. It checks the
-handshake, HTTP receipts, refusal without fallback and upstream restoration.
-Only the test build accepts a plaintext loopback Management origin.
-To run the peer diagnostic alone, use `python3 scripts/blackbox_netbird.py`.
+Python 3, ports 18471 and 53000 and a stock Linux routing peer. It checks
+both direct and relay paths through a static gateway, tunnel DNS, signed-in
+identity reuse, Broker receipts, rejection and revocation. Only the separate
+lab build accepts a plaintext loopback Management origin.
 
 Both macOS ARM64 endpoint archives include the helper. The public CLI
 installer leaves it out of the user's PATH. The host distributor handles

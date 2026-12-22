@@ -62,6 +62,7 @@ abyss dashboard
 
 <p>
   <strong>Harness · Tier 2</strong><br>
+  <a href="docs/cline-cli.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/cline.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/cline.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Cline</kbd></a>
   <a href="docs/observe-crush.md" title="CLI"><kbd><img src="https://raw.githubusercontent.com/charmbracelet/crush/7ff8bf3f17bade3bdb4616e0d3205beb27b8f6da/internal/ui/notification/crush-icon-solo.png" width="16" height="16" valign="middle" alt="">&nbsp;Crush</kbd></a>
   <a href="docs/cursor.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/cursor.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/cursor.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Cursor&nbsp;Local</kbd></a>
   <a href="docs/observe-github-copilot-cli.md" title="CLI"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/githubcopilot.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/githubcopilot.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;GitHub&nbsp;Copilot&nbsp;CLI</kbd></a>
