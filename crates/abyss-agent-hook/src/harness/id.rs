@@ -26,6 +26,8 @@ pub enum BuiltInHarness {
     KimiCode,
     /// Kiro CLI model calls.
     KiroCli,
+    /// Command Code CLI provider traffic.
+    CommandCodeCli,
     /// Hermes Agent model traffic.
     Hermes,
     /// Cursor Local provider traffic.
@@ -60,6 +62,7 @@ impl BuiltInHarness {
             Self::GrokBuild => "grok-build",
             Self::KimiCode => "kimi-code",
             Self::KiroCli => "kiro-cli",
+            Self::CommandCodeCli => "command-code-cli",
             Self::Hermes => "hermes",
             Self::Cursor => "cursor",
             Self::WorkBuddy => "workbuddy",
@@ -100,6 +103,7 @@ impl HarnessId {
                 | "grok-build"
                 | "kimi-code"
                 | "kiro-cli"
+                | "command-code-cli"
                 | "hermes"
                 | "cursor"
                 | "workbuddy"

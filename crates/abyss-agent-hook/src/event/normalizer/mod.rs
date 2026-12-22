@@ -19,7 +19,7 @@ use thiserror::Error;
 use crate::{
     config::{DeviceIdentity, HarnessUsageContentConfig, HarnessUsageHookConfig},
     event::{identifier::stable_event_id, passthrough::ExchangePassthrough},
-    harness::{AgentDeclaration, HarnessDetection},
+    harness::{AgentDeclaration, HarnessDetection, HarnessRegistry},
     protocol::model::image::ParsedImageAttachment,
     protocol::model::usage::TokenUsage,
     protocol::shared::digest::sha256_hex,
@@ -312,9 +312,16 @@ where
     E: NormalizableExchange,
 {
     let mut parts = parsed.event_parts(detection, provider);
-    // Apply the winning client's session before deriving either side's event ID.
-    if let Some(session) = &declaration.session_id {
-        parts.session_id.clone_from(session);
+    // A session the client declares in its headers wins; one it declares in
+    // its own conversation comes next. Read both before the content policy
+    // omits the text and before deriving either side's event ID.
+    let conversation = parts.request_conversation;
+    if let Some(session) = declaration
+        .session_id
+        .as_deref()
+        .or_else(|| HarnessRegistry::conversation_session(detection, conversation))
+    {
+        session.clone_into(&mut parts.session_id);
     }
     let continuation = parsed.continuation();
     // Only the traffic names these; without a declaration the events carry none.

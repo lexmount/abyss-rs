@@ -1,0 +1,74 @@
+{
+  "model": "probe-model",
+  "max_tokens": 512,
+  "messages": [
+    {
+      "role": "system",
+      "content": "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/-work-project/584f529b-42ad-4e9f-8cc0-3b92c98a3ff1/scratchpad\n\nUse this directory for ALL temporary file needs instead of /tmp or other system temp locations:\n- Intermediate results or data during multi-step tasks\n- Throwaway scripts, one-off configs, and analysis artifacts\n- Outputs that do not belong in the user's project\n\nReads and writes inside it need no permission prompts, and sub-agents in this session share the same directory — use relative file names inside it to hand intermediate results between agents. It is session-scoped and cleaned up with session retention, so keep durable deliverables in the project itself. Explicit user permission rules (deny/ask) still take precedence.\n</scratchpad>"
+    },
+    {
+      "role": "user",
+      "content": "Call read_file with file_path /work/project/notes.txt, then tell me the release codename. /no_think"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "read_file",
+        "description": "Reads the contents of a file — or of many files in one call — from the local filesystem, handling text, image, notebook, and other binary files appropriately.\nPass an ARRAY of absolute paths and/or glob patterns (or one glob pattern) to read many files in a single call: their contents come back concatenated under \"// File: <path> (<type>)\" headers, after a \"Read X/Y files\" summary and any per-file errors. Multi-file reads skip node_modules, build output and .gitignored files by default, extract documents, note other binary files instead of inlining them, and ignore offset/limit.\nText content is returned with each line prefixed by its 1-indexed line number as \"<line>: <content>\" (a file containing \"foo\" comes back as \"1: foo\"). The prefix is for reference only — never include it when quoting file content or when building edit_file old_string/new_string values.\nPass a negative offset to count back from the end: offset=-50 returns the last 50 lines, so the tail of a log needs one call rather than a length-finding read followed by a second read.\nBy default up to 2000 lines are returned from the start of the file; output is also capped at 128 KB and any single line longer than 2000 characters is truncated with a marker. When a read is truncated, a note states the exact offset to continue from — prefer one larger window over many tiny repeated slices, and use the grep tool instead to find specific content in large files.\nImage files (.png, .jpg, .jpeg, .gif, .webp, .bmp, .tiff) are shown directly to vision-capable models: read an image to actually see its contents, the same as if it had been attached — screenshots included. Jupyter notebooks (.ipynb) are returned as tagged cells with their outputs (plots attached as images) instead of raw JSON. Documents (.pdf, .docx, .pptx, .xlsx, .odt, .ods, .odp, .rtf, .epub and their legacy .doc/.ppt/.xls forms) are extracted to Markdown with headings, tables and lists preserved, windowed by offset/limit (negative offset for the tail) like any text read; a PDF with no text layer says so and tells you how to view its pages instead of returning nothing. The first document read on a machine fetches the converter into the user cache (one npm install, needs network); later reads reuse it. SVG files are read as text. Other binary files return their file type without loading the binary into memory.\nRe-reading the same window of an unchanged file returns a short \"file unchanged\" note instead of the content — the earlier read in this conversation is still current. An empty file returns an explicit note, as does an offset beyond the end of the file.\nThe tool validates that the provided path is absolute, inside the workspace, and points to an existing readable file; if the file is missing it retries macOS filename spelling variants and suggests similarly named siblings. Device/stream paths like /dev/stdin are refused.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "file_path": {
+              "type": "string",
+              "description": "The absolute path to the file to read. Must be a complete path starting from the root directory (/ on Unix/Linux/macOS or C:\\ on Windows). The path must be inside the workspace (the current directory or one of its added directories). May also be a single glob pattern, which reads every match. To read several files at once, use `paths` instead."
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Read MANY files in one call: absolute paths and/or glob patterns, e.g. [\"/repo/src/index.ts\", \"/repo/src/**/*.test.ts\"]. Use this instead of file_path (not alongside it) when you need more than one file; a pattern without a leading / resolves against target_directory."
+            },
+            "offset": {
+              "type": "number",
+              "description": "The 1-indexed line number to start reading from (the first line is 1). Omit to read from the start of the file. Truncation notes in the output state the exact offset to continue with when a file needs more than one read. A NEGATIVE offset counts back from the END of the file: offset=-50 starts 50 lines before the end, so offset=-50 alone returns the last 50 lines, and offset=-50 with limit=10 returns the first 10 of those. Use it to inspect the tail of a log or an append-only file without first reading it to learn how long it is."
+            },
+            "limit": {
+              "type": "number",
+              "description": "The maximum number of lines to read starting from offset. Must be a positive integer. Defaults to 2000 lines."
+            },
+            "exclude": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Multi-file reads: glob patterns to skip, e.g. [\"**/*.test.ts\"]."
+            },
+            "target_directory": {
+              "type": "string",
+              "description": "Multi-file reads: base directory for relative patterns (default: the current directory, and must be inside the workspace)."
+            },
+            "default_exclude": {
+              "type": "boolean",
+              "description": "Multi-file reads: set false to stop skipping node_modules, dist, build, coverage and other build artifacts (default true)."
+            },
+            "git_ignore": {
+              "type": "boolean",
+              "description": "Multi-file reads: set false to stop skipping .gitignored files (default true)."
+            }
+          },
+          "required": [
+            "file_path"
+          ]
+        }
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "stream": true,
+  "stream_options": {
+    "include_usage": true
+  }
+}

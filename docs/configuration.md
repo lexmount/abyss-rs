@@ -235,6 +235,13 @@ Cline CLI is built in as `cline-cli` and enabled by default. Its explicit
 precedence over built-in detection. See
 [Cline CLI session attribution](cline-cli.md) for provider support and limits.
 
+Command Code CLI is built in as `command-code-cli` and enabled by default.
+The leading `command-code/<version>` User-Agent product identifies the CLI on
+its BYOK provider requests; the AI SDK tokens that follow it do not. Existing
+custom `command-code-cli` matchers keep precedence over built-in detection.
+See [Command Code CLI observation](command-code-cli.md) for session
+attribution and limits.
+
 OpenCode is built in as `opencode` and enabled by default. Its native User-Agent
 identifies the client independently of the provider; native headers preserve
 sessions across tool calls and resumed processes. See [OpenCode setup and

@@ -145,6 +145,9 @@ enabled = true
 [hooks.harness_usage.config.harnesses.cline-cli]
 enabled = true
 
+[hooks.harness_usage.config.harnesses.command-code-cli]
+enabled = true
+
 [hooks.harness_usage.config.harnesses.opencode]
 enabled = true
 
