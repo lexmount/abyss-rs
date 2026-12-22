@@ -77,6 +77,7 @@ impl Setting {
             Hermes,
             KimiCode,
             KiroCli,
+            BuiltInHarness::MimoCode,
             OpenCode,
             WorkBuddy,
         ]

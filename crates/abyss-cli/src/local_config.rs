@@ -337,6 +337,7 @@ mod tests {
             BuiltInHarness::AntigravityCli,
             BuiltInHarness::AntigravityDesktop,
             BuiltInHarness::ContinueCli,
+            BuiltInHarness::MimoCode,
         ] {
             let entry = &policy.hooks.harness_usage.config.harnesses[harness.id()];
             assert_eq!(entry.enabled, Some(true));

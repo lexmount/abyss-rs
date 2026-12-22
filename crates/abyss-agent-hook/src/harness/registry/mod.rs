@@ -14,6 +14,7 @@ mod grok_build;
 mod hermes;
 mod kimi_code;
 mod kiro_cli;
+mod mimo_code;
 mod opencode;
 mod workbuddy;
 
@@ -100,6 +101,7 @@ impl HarnessRegistry {
             &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,
             &cline_cli::ClineCliDetector,
+            &mimo_code::MimoCodeDetector,
         ];
         let built_in_applies = |detection: &HarnessDetection| {
             (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
@@ -175,6 +177,7 @@ impl HarnessRegistry {
             id if id == BuiltInHarness::Cursor.id() => cursor::declare(source),
             id if id == BuiltInHarness::WorkBuddy.id() => workbuddy::declare(source),
             id if id == BuiltInHarness::OpenCode.id() => opencode::declare(source),
+            id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {
