@@ -252,6 +252,14 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(recognize(workbuddy(), CLI_HEADERS, &disabled), None);
+        let overlapping = serde_json::from_value::<HarnessUsageConfig>(json!({
+            "harnesses": {
+                "workbuddy": {"enabled": false},
+                "codebuddy-cli": {"matchers": [{"process_names": ["WorkBuddyAI.exe"]}]}
+            }
+        }))
+        .unwrap();
+        assert_eq!(recognize(workbuddy(), CLI_HEADERS, &overlapping), None);
         // The standalone CLI is never WorkBuddy, even with WorkBuddy disabled.
         let cli = Some(SourceProcess::new(None, Some("codebuddy".to_owned()), None));
         assert_eq!(
@@ -362,7 +370,7 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
         assert_eq!(declaration.launched_subagent, None);
-        assert_eq!(declaration.declared_subagent_id(), None);
+        assert_eq!(declaration.subagent_id, None);
     }
 
     #[test]

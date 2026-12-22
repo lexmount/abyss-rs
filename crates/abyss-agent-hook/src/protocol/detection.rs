@@ -9,6 +9,7 @@ pub enum LlmProtocol {
     OpenAi(OpenAiProtocol),
     Anthropic(AnthropicProtocol),
     Gemini(GeminiProtocol),
+    Aws(AwsProtocol),
 }
 
 /// OpenAI-compatible wire dialects.
@@ -25,6 +26,12 @@ pub enum AnthropicProtocol {
     Messages,
     ClaudeWeb(ClaudeWebProtocol),
     ClaudeCodeSession,
+}
+
+/// AWS JSON operations with a binary event stream.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AwsProtocol {
+    GenerateAssistantResponse,
 }
 
 /// Gemini `GenerateContent` endpoints.
@@ -91,6 +98,14 @@ impl ProtocolDetector {
         model_only: bool,
     ) -> Option<LlmProtocol> {
         let path = request.uri().path().trim_end_matches('/');
+        if super::aws::generate_assistant_response::matches_request(
+            flow,
+            request.method(),
+            request.uri(),
+            request.headers(),
+        ) {
+            return Some(LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse));
+        }
         if super::openai::chatgpt::matches_request(flow, request) {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::ChatGptConversation));
         }

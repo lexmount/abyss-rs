@@ -37,7 +37,12 @@ traffic instead of relabelling it as `codebuddy-cli`, and the standalone CLI run
 `codebuddy` is never WorkBuddy. Like other built-ins, `codebuddy-cli` accepts `enabled` and
 `content` settings. Policies written before the identity became built-in could define a custom
 `codebuddy-cli` harness; as for `crush` and `grok-build`, such explicit matchers are still accepted
-and replace the built-in detector, so those policies keep loading and matching as before.
+and replace the built-in detector. WorkBuddy process identity also takes precedence over a
+legacy CodeBuddy matcher that would otherwise include the embedded CLI.
+
+Recognition uses the same payload-aware registry as Kiro CLI. CodeBuddy needs no payload for
+identification. The shared HTTP normalization step resolves lineage after parsing and before
+emitting either event, so both sides receive the same root session and immediate parent.
 
 ## Sessions, subagents and turns
 
@@ -118,4 +123,4 @@ TLS intercept rule for the host the CLI uses.
 - The broker black box `codebuddy_cli` sends the CLI's headers through the real explicit broker and
   plugin socket, including a subagent call and WorkBuddy's embedded variant.
 - A live run of the real CLI through the broker and delivery plugin built from this change, with real
-  `codex` and `dsh` controls, is recorded in the task's HTML test report linked from the pull request.
+  `codex` and `dsh` controls, is recorded in the HTML test report delivered with [PR #151](https://github.com/lexmount/abyss-rs/pull/151).

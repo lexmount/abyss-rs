@@ -239,7 +239,9 @@ async fn policy_and_workbuddy_identity_control_attribution_of_the_same_capture()
     // WorkBuddy runs the same agent core; its process identity wins, and
     // disabling WorkBuddy must not relabel its traffic as the CLI.
     let default = Scenario::new(&json!({}));
-    for event in default.replay(&captures[0], Some("WorkBuddy")).await {
+    let events = default.replay(&captures[0], Some("WorkBuddy")).await;
+    assert_eq!(events.len(), 2);
+    for event in events {
         assert_eq!(event.agent.name, "workbuddy");
     }
     let workbuddy_disabled = Scenario::new(&json!({"workbuddy": {"enabled": false}}));
@@ -249,7 +251,9 @@ async fn policy_and_workbuddy_identity_control_attribution_of_the_same_capture()
             .await
             .is_empty()
     );
-    for event in workbuddy_disabled.replay(&captures[0], Some("node")).await {
+    let events = workbuddy_disabled.replay(&captures[0], Some("node")).await;
+    assert_eq!(events.len(), 2);
+    for event in events {
         assert_eq!(event.agent.name, "codebuddy-cli");
     }
 }

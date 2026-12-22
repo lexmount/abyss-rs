@@ -61,18 +61,6 @@ pub struct LaunchedSubagent {
     pub launcher_conversation_id: String,
 }
 
-impl AgentDeclaration {
-    /// The subagent the request declares, resolved or not.
-    #[must_use]
-    pub fn declared_subagent_id(&self) -> Option<&str> {
-        self.subagent_id.as_deref().or_else(|| {
-            self.launched_subagent
-                .as_ref()
-                .map(|launched| launched.conversation_id.as_str())
-        })
-    }
-}
-
 impl DeclarationSource<'_> {
     /// The request's own headers, else the connection's.
     #[must_use]

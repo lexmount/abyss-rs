@@ -1,0 +1,42 @@
+name: Select E2E provider slot
+
+on:
+  workflow_call:
+    inputs:
+      provider:
+        required: true
+        type: string
+    outputs:
+      group:
+        description: Repository concurrency group for the live job
+        value: ${{ jobs.select.outputs.group }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  select:
+    name: Select slot
+    runs-on: ubuntu-latest
+    # Serialize selection only. Live jobs take one of three separate locks.
+    concurrency:
+      group: abyss-e2e-admission-${{ inputs.provider }}
+      queue: max
+      cancel-in-progress: false
+    outputs:
+      group: ${{ steps.slot.outputs.group }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - id: slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVIDER: ${{ inputs.provider }}
+        shell: bash
+        run: |
+          group=$(python3 scripts/ci/provider_slot.py "$PROVIDER")
+          echo "Selected $group"
+          echo "group=$group" >> "$GITHUB_OUTPUT"
