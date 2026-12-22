@@ -156,3 +156,6 @@ enabled = true
 
 [hooks.harness_usage.config.harnesses.antigravity-desktop]
 enabled = true
+
+[hooks.harness_usage.config.harnesses.continue-cli]
+enabled = true

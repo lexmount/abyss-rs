@@ -148,12 +148,19 @@ impl AgentResponseParser {
         head: &http::Request<()>,
         transport: ResponseTransport<'_>,
     ) -> Option<ResponseScope> {
-        if HarnessRegistry::needs_payload(flow, head) {
-            let body = Self::request_body(head, transport).await?;
-            return self.scope_with_payload(flow, head, true, body.json());
+        if !HarnessRegistry::needs_payload(flow, head)
+            && let Some(scope) = self.scope(flow, head, true)
+        {
+            return Self::supports(flow, head, transport).await.then_some(scope);
         }
-        let scope = self.scope(flow, head, true)?;
-        Self::supports(flow, head, transport).await.then_some(scope)
+        if head.method() != http::Method::POST {
+            return None;
+        }
+        let body = Self::request_body(head, transport).await?;
+        let scope = self.scope_with_payload(flow, head, true, body.json())?;
+        ProtocolDetector::model_operation(flow, head)
+            .or_else(|| ProtocolDetector::detect_payload(body.json()))
+            .map(|_| scope)
     }
 
     /// Prefer the actual audit identity and content policy. Only inspection can

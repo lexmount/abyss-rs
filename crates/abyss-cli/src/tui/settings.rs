@@ -69,6 +69,7 @@ impl Setting {
             ClaudeDesktop,
             ClineCli,
             Codex,
+            BuiltInHarness::ContinueCli,
             Crush,
             Cursor,
             DeepSeekHarness,
