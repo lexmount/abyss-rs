@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/netbirdio/netbird/client/embed"
 	pb "github.com/netbirdio/netbird/shared/management/proto"
 	"google.golang.org/protobuf/proto"
 )
@@ -116,7 +117,7 @@ type credentials struct {
 	Password string `json:"password"`
 }
 
-func (g *generation) listen(c tunnel) (credentials, error) {
+func (g *generation) listen(c *embed.Client) (credentials, error) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil || !g.add(l) {
 		return credentials{}, stage("tunnel")
@@ -225,7 +226,7 @@ func request(client net.Conn) (netip.Addr, string, uint16, error) {
 	return addr, name, port, nil
 }
 
-func (g *generation) handle(c tunnel, client net.Conn, pass string) {
+func (g *generation) handle(c *embed.Client, client net.Conn, pass string) {
 	client.SetDeadline(time.Now().Add(4 * time.Second))
 	if !authenticate(client, pass) {
 		return
@@ -250,7 +251,8 @@ func (g *generation) handle(c tunnel, client net.Conn, pass string) {
 		}
 	}
 	target := netip.AddrPortFrom(addr, port)
-	if _, err = g.tcp(target, false); err != nil || ctx.Err() != nil {
+	link, err := g.tcp(target, false)
+	if err != nil || link.wait(ctx, c) != nil {
 		reply(2)
 		return
 	}

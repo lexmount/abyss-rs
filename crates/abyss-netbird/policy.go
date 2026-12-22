@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"net"
 	"net/netip"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/netbirdio/netbird/client/embed"
 	pb "github.com/netbirdio/netbird/shared/management/proto"
 	"github.com/netbirdio/netbird/shared/netiputil"
 )
@@ -25,7 +25,11 @@ type path struct {
 }
 
 func validName(name string) bool {
-	if !strings.Contains(name, ".") || len(name) > 253 {
+	return strings.Contains(name, ".") && validHost(name)
+}
+
+func validHost(name string) bool {
+	if len(name) > 253 {
 		return false
 	}
 	for _, label := range strings.Split(name, ".") {
@@ -146,11 +150,11 @@ func (p policy) routed(target netip.AddrPort, protocol pb.RuleProtocol) (path, e
 	}
 	var link path
 	for _, r := range p.Routes {
-		prefix, err := netip.ParsePrefix(r.Network)
-		if err != nil || !prefix.Contains(target.Addr()) {
+		prefix, ok := staticNetwork(r)
+		if !ok || !prefix.Contains(target.Addr()) {
 			continue
 		}
-		if prefix.Bits() == 0 || link.network.IsValid() || r.SkipAutoApply || len(r.Domains) > 0 {
+		if link.network.IsValid() {
 			return path{}, stage("route")
 		}
 		link = path{target: target, network: prefix.Masked()}
@@ -179,19 +183,18 @@ func (p policy) routed(target netip.AddrPort, protocol pb.RuleProtocol) (path, e
 	return link, p.authorize(ip, target.Port(), protocol, true)
 }
 
-func (p policy) tcp(target netip.AddrPort, peerOnly bool) (*pb.RemotePeerConfig, error) {
+func (p policy) tcp(target netip.AddrPort, peerOnly bool) (path, error) {
 	peer, err := p.peer(target.Addr())
 	if err != nil {
-		return nil, err
+		return path{}, err
 	}
 	if peer != nil {
-		return peer, p.authorize(target.Addr(), target.Port(), pb.RuleProtocol_TCP, true)
+		return path{target: target, gateway: peer}, p.authorize(target.Addr(), target.Port(), pb.RuleProtocol_TCP, true)
 	}
 	if peerOnly {
-		return nil, stage("peer")
+		return path{}, stage("peer")
 	}
-	link, err := p.routed(target, pb.RuleProtocol_TCP)
-	return link.gateway, err
+	return p.routed(target, pb.RuleProtocol_TCP)
 }
 
 func resolver(s *pb.NameServer) netip.AddrPort {
@@ -247,11 +250,7 @@ func (p policy) permits(name string, server netip.AddrPort) bool {
 }
 
 // Every dial receives a numeric address, including the resolver itself.
-type tunnel interface {
-	DialContext(context.Context, string, string) (net.Conn, error)
-}
-
-func (p policy) lookup(ctx context.Context, c tunnel, name string) (netip.Addr, error) {
+func (p policy) lookup(ctx context.Context, c *embed.Client, name string) (netip.Addr, error) {
 	if !validName(name) {
 		return netip.Addr{}, stage("policy")
 	}
@@ -272,14 +271,17 @@ func (p policy) lookup(ctx context.Context, c tunnel, name string) (netip.Addr, 
 	if err != nil || !p.permits(name, link.target) {
 		return netip.Addr{}, stage("policy")
 	}
-	_, ip, err := query(ctx, c, name, link.target)
+	_, ip, err := query(ctx, c, name, link)
 	return ip, err
 }
 
-func query(ctx context.Context, c tunnel, name string, server netip.AddrPort) (uint16, netip.Addr, error) {
+func query(ctx context.Context, c *embed.Client, name string, link path) (uint16, netip.Addr, error) {
+	if err := link.wait(ctx, c); err != nil {
+		return 0, netip.Addr{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	conn, err := c.DialContext(ctx, "udp4", server.String())
+	conn, err := c.DialContext(ctx, "udp4", link.target.String())
 	if err != nil {
 		return 0, netip.Addr{}, stage("dns")
 	}

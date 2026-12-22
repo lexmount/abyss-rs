@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -31,8 +30,9 @@ func origin(input string) (*url.URL, error) {
 	}
 	host := u.Hostname()
 	port, err := strconv.ParseUint(u.Port(), 10, 16)
-	_, isIP := netip.ParseAddr(host)
-	if err != nil || port == 0 || isIP == nil || !validName(host) || input != "https://"+host+":"+strconv.Itoa(int(port)) {
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	hasLetter := strings.IndexFunc(last, func(c rune) bool { return c >= 'a' && c <= 'z' }) >= 0
+	if err != nil || port == 0 || !hasLetter || !validHost(host) || input != "https://"+host+":"+strconv.Itoa(int(port)) {
 		return nil, stage("input")
 	}
 	return u, nil

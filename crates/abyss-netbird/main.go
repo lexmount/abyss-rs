@@ -129,7 +129,7 @@ func run(args []string) error {
 			fail(reason)
 		}
 	}
-	mgmt.AbyssBeforeMap = maps.before
+	mgmt.AbyssBeforeMap = maps.transportMap
 	mgmt.AbyssAfterMap = maps.after
 	ctx, cancel := context.WithTimeout(context.Background(), 365*time.Second)
 	defer cancel()

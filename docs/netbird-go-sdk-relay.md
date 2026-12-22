@@ -21,6 +21,11 @@ metadata to a pseudonymous host, platform and versions, rejects posture
 requests, and synchronously invalidates old connections before the engine
 applies a changed map. Both legacy and component maps use the engine's
 decoder. Treat a failed sync or disconnection as loss of authorization.
+Keep the original map for access checks. Strip DNS, manual, dynamic and
+default routes from the SDK view to prevent background lookups. Turn off
+flow and metric exports. Before sending a DNS transaction or making a
+TCP connection, require the corresponding connected peer and unique
+installed prefix. A route change can finish after the map handler returns.
 Review these hooks and dependency replacements on each SDK upgrade.
 
 Only the authenticated loopback TCP CONNECT listener can initiate a

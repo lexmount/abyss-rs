@@ -77,30 +77,7 @@ func (g *generation) serve(c *embed.Client, target netip.AddrPort, host string, 
 func (g *generation) verify(c *embed.Client, host string, link path) (event, error) {
 	ctx, cancel := context.WithTimeout(g.ctx, 30*time.Second)
 	defer cancel()
-	// Wait for the selected gateway before the first query so ICE startup
-	// does not consume the resolver deadline.
-	for {
-		state, err := c.Status()
-		if err != nil {
-			return nil, stage("tunnel")
-		}
-		connected := false
-		for _, peer := range state.Peers {
-			if peer.PubKey == link.gateway.WgPubKey && peer.ConnStatus == embed.PeerStatusConnected {
-				connected = true
-				break
-			}
-		}
-		if connected {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return nil, stage("tunnel")
-		case <-time.After(150 * time.Millisecond):
-		}
-	}
-	id, ip, err := query(ctx, c, host, link.target)
+	id, ip, err := query(ctx, c, host, link)
 	if err != nil || !g.valid(ip) {
 		return nil, stage("dns")
 	}
@@ -115,13 +92,16 @@ func (g *generation) verify(c *embed.Client, host string, link path) (event, err
 }
 
 func (g *generation) probe(c *embed.Client, target netip.AddrPort) error {
-	peer, err := g.tcp(target, true)
+	link, err := g.tcp(target, true)
 	if err != nil {
 		return err
 	}
-	emit(event{"event": "negotiating", "target": target, "peer": fingerprint(peer.WgPubKey)})
+	emit(event{"event": "negotiating", "target": target, "peer": fingerprint(link.gateway.WgPubKey)})
 	ctx, cancel := context.WithTimeout(g.ctx, 45*time.Second)
 	defer cancel()
+	if err := link.wait(ctx, c); err != nil {
+		return err
+	}
 	conn, err := c.DialContext(ctx, "tcp4", target.String())
 	if err != nil || !g.add(conn) {
 		return stage("tunnel")
@@ -152,7 +132,7 @@ func (g *generation) probe(c *embed.Client, target netip.AddrPort) error {
 	if _, err = hex.DecodeString(echo.Receipt); err != nil {
 		return stage("receipt")
 	}
-	result, err := stats(ctx, c, peer.WgPubKey)
+	result, err := stats(ctx, c, link.gateway.WgPubKey)
 	if err != nil {
 		return err
 	}

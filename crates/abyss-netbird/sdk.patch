@@ -18,10 +18,13 @@
  	for {
  		update, err := stream.Recv()
  		if err == io.EOF {
-@@ -522,7 +523,12 @@
+@@ -522,7 +523,15 @@
  			return err
  		}
  
++		if cfg := decryptedResp.GetNetbirdConfig(); cfg != nil {
++			cfg.Flow, cfg.Metrics = nil, nil
++		}
 +		if len(decryptedResp.GetChecks()) != 0 {
 +			AbyssReject("posture")
 +			return errors.New("unsupported device checks")
@@ -31,10 +34,13 @@
  			log.Errorf("failed handling an update message received from Management Service: %v", err.Error())
  		}
  	}
-@@ -646,6 +652,10 @@
+@@ -646,6 +655,13 @@
  		return nil, err
  	}
  
++	if cfg := loginResp.GetNetbirdConfig(); cfg != nil {
++		cfg.Flow, cfg.Metrics = nil, nil
++	}
 +	if len(loginResp.GetChecks()) != 0 {
 +		AbyssReject("posture")
 +		return nil, errors.New("unsupported device checks")
@@ -42,7 +48,7 @@
  	return loginResp, nil
  }
  
-@@ -1012,7 +1022,17 @@
+@@ -1012,7 +1028,17 @@
  	}, nil
  }
  
@@ -50,7 +56,7 @@
 +// inventory or accept posture collection in this process.
 +var AbyssMeta func() *proto.PeerSystemMeta
 +var AbyssReject func(stage string)
-+var AbyssBeforeMap func(*proto.NetworkMap)
++var AbyssBeforeMap func(*proto.NetworkMap) *proto.NetworkMap
 +var AbyssAfterMap func()
 +
  func infoToMetaData(info *system.Info) *proto.PeerSystemMeta {
@@ -69,7 +75,7 @@
 +	if e.networkSerial > nm.GetSerial() {
 +		return fmt.Errorf("stale network map")
 +	}
-+	mgm.AbyssBeforeMap(nm)
++	nm = mgm.AbyssBeforeMap(nm)
  	done = e.phase("checks")
  	err = e.updateChecksIfNew(update.Checks)
  	done()
@@ -81,3 +87,11 @@
  	e.statusRecorder.PublishEvent(cProto.SystemEvent_INFO, cProto.SystemEvent_SYSTEM, "Network map updated", "", nil)
  
  	return nil
+@@ -1857,6 +1862,6 @@
+ 	done = e.phase("routes_apply")
+ 	dnsRouteFeatureFlag := toDNSFeatureFlag(networkMap)
+ 	if err := e.routeManager.UpdateRoutes(serial, serverRoutes, clientRoutes, dnsRouteFeatureFlag); err != nil {
+-		log.Errorf("failed to update routes: %v", err)
++		return fmt.Errorf("failed to update routes: %w", err)
+ 	}
+ 	done()

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"testing"
 	"time"
 
@@ -19,7 +21,7 @@ func testPolicy() policy {
 	resolver := &pb.NameServer{IP: "10.1.0.2", Port: 5353, NSType: 1}
 	return policy{&pb.NetworkMap{
 		RemotePeers:   []*pb.RemotePeerConfig{peer},
-		Routes:        []*pb.Route{{Network: "10.1.0.0/24", Peer: peer.WgPubKey}},
+		Routes:        []*pb.Route{{Network: "10.1.0.0/24", NetworkType: 1, Peer: peer.WgPubKey}},
 		FirewallRules: []*pb.FirewallRule{{Direction: pb.RuleDirection_OUT, Protocol: pb.RuleProtocol_ALL, PeerIP: "0.0.0.0"}},
 		DNSConfig:     &pb.DNSConfig{ServiceEnable: true, NameServerGroups: []*pb.NameServerGroup{{Primary: true, NameServers: []*pb.NameServer{resolver}}}},
 	}, netip.MustParseAddr("100.64.0.1")}
@@ -28,7 +30,7 @@ func testPolicy() policy {
 func TestRoute(t *testing.T) {
 	target := netip.MustParseAddrPort("10.1.0.3:443")
 	p := testPolicy()
-	if peer, err := p.tcp(target, false); err != nil || peer.WgPubKey != "peer" {
+	if peer, err := p.tcp(target, false); err != nil || peer.gateway.WgPubKey != "peer" {
 		t.Fatal(err)
 	}
 	if _, err := p.tcp(target, true); err == nil {
@@ -168,6 +170,12 @@ func TestPolicyEpoch(t *testing.T) {
 }
 
 func TestOriginAndCallback(t *testing.T) {
+	if _, err := origin("https://vpn:443"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := origin("https://vpn.123:443"); err == nil {
+		t.Fatal("numeric TLD")
+	}
 	u, err := origin("https://auth.test:443")
 	if err != nil {
 		t.Fatal(err)
@@ -200,5 +208,74 @@ func TestOriginAndCallback(t *testing.T) {
 	r.URL.RawQuery = "state=ok&error=denied&code=x"
 	if code, ok := callbackCode(r, "ok"); !ok || code != "" {
 		t.Fatal("cancellation ignored")
+	}
+}
+
+func TestTransportIsolation(t *testing.T) {
+	p := testPolicy()
+	p.Routes = append(p.Routes,
+		&pb.Route{NetworkType: 3, Domains: []string{"secret.test"}},
+		&pb.Route{NetworkType: 1, Network: "0.0.0.0/0"},
+		&pb.Route{NetworkType: 1, Network: "10.0.0.0/8", SkipAutoApply: true})
+	m := &maps{ready: make(chan struct{}, 1)}
+	if _, err := p.primary(); err != nil {
+		t.Fatal("default or manual route hid static DNS")
+	}
+	filtered := m.transportMap(p.NetworkMap)
+	if len(filtered.Routes) != 1 || filtered.DNSConfig != nil || len(m.pending.Routes) != 4 || m.pending.DNSConfig == nil {
+		t.Fatal("incorrect engine map")
+	}
+}
+
+func TestRouteReadiness(t *testing.T) {
+	link, err := testPolicy().primary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := routeState{"peer", true, map[string]struct{}{"10.1.0.0/24": {}}}
+	old := routeState{"old", true, ready.prefixes}
+	if !link.active([]routeState{ready}) || link.active([]routeState{{"peer", true, nil}}) || link.active([]routeState{old}) || link.active([]routeState{ready, old}) {
+		t.Fatal("stale or ambiguous route")
+	}
+}
+
+// Replacing a live map rotates the credentials even if the routes survive.
+func TestExpiredCredentials(t *testing.T) {
+	p := testPolicy()
+	m := &maps{ready: make(chan struct{}, 1), local: p.local}
+	defer m.stop()
+	m.before(p.NetworkMap)
+	m.after()
+	old, err := m.get().listen(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Serial++
+	m.before(p.NetworkMap)
+	m.after()
+	next, err := m.get().listen(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.ID == next.ID || old.Password == next.Password {
+		t.Fatal("credentials reused")
+	}
+	for _, c := range []struct {
+		password string
+		result   byte
+	}{{old.Password, 1}, {next.Password, 0}} {
+		conn, err := net.DialTimeout("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(next.Port)), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(time.Second))
+		if _, err = conn.Write(append([]byte("\x05\x01\x02\x01\x05abyss\x40"), c.password...)); err != nil {
+			t.Fatal(err)
+		}
+		var reply [4]byte
+		if _, err = io.ReadFull(conn, reply[:]); err != nil || reply != [4]byte{5, 2, 1, c.result} {
+			t.Fatal("unexpected authentication response")
+		}
 	}
 }
