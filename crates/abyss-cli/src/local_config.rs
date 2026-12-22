@@ -375,7 +375,6 @@ mod tests {
                 "workspace.eu-central-1.maas.aliyuncs.com",
                 "workspace.ap-northeast-1.maas.aliyuncs.com",
                 "workspace.cn-hongkong.maas.aliyuncs.com",
-                "api.cline.bot",
             ] {
                 assert_eq!(
                     policy.decide(Some(host)).action(),
@@ -409,6 +408,8 @@ mod tests {
                 "dashscope.aliyuncs.com.example",
                 "other.dashscope.aliyuncs.com",
                 "workspace.cn-beijing.maas.aliyuncs.com.example",
+                // The API host also serves login and token refresh.
+                "api.cline.bot",
                 "cline.bot",
                 "app.cline.bot",
                 "api.cline.bot.example",

@@ -68,10 +68,12 @@ Cline CLI --HTTP(S)--> broker MITM --> HarnessRegistry::recognize_request
   Cline itself reports. Nested native Messages usage, which has no
   `prompt_tokens`, is unaffected.
 - **Policy.** `cline-cli` is reserved, enabled by default and controllable with
-  `abyss config harness disable|enable cline-cli`. New CLI policies add the TLS
-  rule `decrypt-cline-api` for `api.cline.bot` only; the Cline web app and
-  account hosts stay in passthrough. Existing policies need the rule added
-  explicitly (see [configuration](configuration.md)). As for Kiro and Crush,
+  `abyss config harness disable|enable cline-cli`.
+  The production API host also serves login, registration and token refresh
+  under `/api/v1/auth/`. TLS policy runs before HTTP paths are available.
+  Both packaged and omitted policies therefore leave `api.cline.bot` in
+  passthrough. A dedicated model endpoint can be selected independently
+  (see [configuration](configuration.md)). As for Kiro and Crush,
   a pre-existing custom `cline-cli` process matcher replaces automatic detection.
   This preserves policy loading on upgrades. The task header still requires
   the CLI surface declaration.
@@ -89,10 +91,14 @@ Cline CLI --HTTP(S)--> broker MITM --> HarnessRegistry::recognize_request
 
 ## Usage
 
-Route the CLI through the Abyss proxy and trust the Abyss CA, for example
-`abyss run -- cline "Read example.txt"`. Resume a task with
-`cline --id <task-id>` through the same proxy; its requests continue the same
-Abyss session.
+Use an isolated Cline profile with the native `cline` provider and a local
+model-only endpoint. Set `CLINE_API_BASE_URL` to its origin. The endpoint
+must serve Chat Completions at `/api/v1/chat/completions`. Use a test key
+valid only for that endpoint. Send the client through the explicit proxy
+and allow observation only for that model traffic. For example, in that
+profile run `abyss run -- cline "Read example.txt"`, then resume with
+`abyss run -- cline --id <task-id>`. The requests continue the same Abyss
+session. The hosted API remains opaque with the default TLS policy.
 
 ## Validation
 
@@ -100,7 +106,7 @@ Abyss session.
   detector, disabled policy, IDE/SDK client types, blank task IDs, precedence
   of other clients and the gateway usage mapping.
 - Policy tests: `cargo test -p abyss-cli` covers selection of `cline-cli` and
-  the default `api.cline.bot` rule in both the packaged and omitted defaults.
+  passthrough for `api.cline.bot` in both the packaged and omitted defaults.
 - Broker black box: `make test-blackbox-broker-upstream` builds the broker and
   runs `scripts/blackbox_cline_cli.py`, replaying captured Cline traffic through
   a real broker and plugin socket and checking Harness, task session, tool call

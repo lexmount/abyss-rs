@@ -172,19 +172,13 @@ New CLI policies include this rule. Existing policies need the explicit update;
 custom gateways need their own host rule. See [MiniMax with DSH](minimax.md)
 for Messages, Chat Completions, and Responses configuration and live validation.
 
-For Cline CLI on the Cline provider, add its model gateway host:
-
-```toml
-[[mitm.tls_decryption.rules]]
-id = "decrypt-cline-api"
-enabled = true
-action = "intercept"
-destination_hosts = ["api.cline.bot"]
-```
-
-New CLI policies include this rule; existing policies need the explicit update.
-It selects only the API host, not the Cline web application or account hosts.
-See [Cline CLI session attribution](cline-cli.md).
+Cline CLI shares `api.cline.bot` between model traffic and authentication.
+The default TLS policy leaves this host in passthrough because HTTP paths
+are unavailable when choosing a TLS action. If testing an older preview,
+remove any `decrypt-cline-api` intercept rule from the local policy.
+For authorized observation, point an isolated `cline` profile at a dedicated
+model gateway via `CLINE_API_BASE_URL` and select only that gateway for
+capture. See [Cline CLI session attribution](cline-cli.md).
 
 The built-in DSH detector recognizes the literal, case-sensitive
 `deepseek-harness/` prefix in the model request's User-Agent without source
