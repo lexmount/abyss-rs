@@ -546,7 +546,11 @@ def check_session(args, key, password, api, peer, ip, fqdn, service, echo, dns, 
             api("routes/" + route["id"], method="DELETE")
             for client in [live, *pending]:
                 try:
-                    assert client.recv(1) == b""
+                    # Cancellation can send a final SOCKS rejection before EOF.
+                    reply = client.recv(10, socket.MSG_WAITALL)
+                    if reply:
+                        assert client is not live and reply == b"\x05\x02\x00\x01" + bytes(6)
+                        assert client.recv(1) == b""
                 except ConnectionResetError:
                     pass
             proc.wait(timeout=8)
