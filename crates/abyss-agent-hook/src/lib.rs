@@ -14,6 +14,7 @@ mod config;
 mod crush;
 mod delivery;
 pub(crate) mod event;
+mod freebuff;
 mod grok_build;
 pub(crate) mod harness;
 mod hook;

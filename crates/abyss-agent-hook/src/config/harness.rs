@@ -114,6 +114,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                     | "cline-cli"
                     | "continue-cli"
                     | "crush"
+                    | "freebuff"
                     | "grok-build"
                     | "kimi-code"
                     | "kiro-cli"

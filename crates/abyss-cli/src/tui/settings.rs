@@ -59,7 +59,7 @@ impl Setting {
     pub(super) fn rows(hooks: &HooksConfig) -> Box<[(Self, Toggle)]> {
         use BuiltInHarness::{
             ChatGpt, ChatGptWeb, ClaudeCode, ClaudeDesktop, ClineCli, Codex, Crush, Cursor,
-            DeepSeekHarness, GrokBuild, Hermes, KimiCode, KiroCli, OpenCode, WorkBuddy,
+            DeepSeekHarness, Freebuff, GrokBuild, Hermes, KimiCode, KiroCli, OpenCode, WorkBuddy,
         };
         let usage = &hooks.harness_usage;
         let ids: BTreeSet<_> = [
@@ -73,6 +73,7 @@ impl Setting {
             Crush,
             Cursor,
             DeepSeekHarness,
+            Freebuff,
             GrokBuild,
             Hermes,
             KimiCode,
@@ -134,23 +135,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kiro_cli_has_one_toggle_with_or_without_an_override() {
-        let mut hooks = HooksConfig::default();
-        let kiro_rows = |hooks: &HooksConfig| {
+    fn freebuff_and_kiro_each_have_one_independent_toggle() {
+        let rows = |hooks: &HooksConfig, id: BuiltInHarness| {
             Setting::rows(hooks)
                 .iter()
-                .filter(|(setting, _)| setting.label() == "kiro-cli")
+                .filter(|(setting, _)| setting.label() == id.id())
                 .map(|(_, toggle)| toggle.label())
-                .collect::<Vec<_>>()
+                .collect::<Box<[_]>>()
         };
-        assert_eq!(kiro_rows(&hooks), ["On"]);
-        CaptureChange::Harness {
-            harness: BuiltInHarness::KiroCli.into(),
-            enabled: false,
+        let freebuff = BuiltInHarness::Freebuff;
+        let kiro = BuiltInHarness::KiroCli;
+        for (harness, other) in [(freebuff, kiro), (kiro, freebuff)] {
+            let mut hooks = HooksConfig::default();
+            assert_eq!(rows(&hooks, harness).as_ref(), ["On"]);
+            CaptureChange::Harness {
+                harness: harness.into(),
+                enabled: false,
+            }
+            .apply(&mut hooks)
+            .unwrap();
+            assert_eq!(rows(&hooks, harness).as_ref(), ["Off"]);
+            assert_eq!(rows(&hooks, other).as_ref(), ["On"]);
         }
-        .apply(&mut hooks)
-        .unwrap();
-        assert_eq!(kiro_rows(&hooks), ["Off"]);
     }
 
     #[test]

@@ -222,6 +222,10 @@ Its explicit identity takes precedence over Codex/Claude Code compatibility
 fingerprints, including when capture for that client is disabled. Other ambiguous
 matches are skipped. Request headers provide attribution, not authenticated process identity.
 
+[Freebuff CLI](observe-freebuff.md) uses `freebuff` for model calls
+through a user-supplied provider. Its chat session comes from the opening
+entries of each request because the calls carry no session header.
+
 [Grok Build CLI](observe-grok-build.md) uses `grok-build`. Its client
 identifier takes precedence over the Cursor compatibility User-Agent
 even when observation is disabled.
