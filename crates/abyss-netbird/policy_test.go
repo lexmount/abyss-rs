@@ -4,13 +4,17 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"runtime"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/miekg/dns"
+	"github.com/netbirdio/netbird/client/system"
 	pb "github.com/netbirdio/netbird/shared/management/proto"
 	"github.com/netbirdio/netbird/shared/netiputil"
 	"google.golang.org/protobuf/proto"
@@ -167,6 +171,28 @@ func TestPolicyEpoch(t *testing.T) {
 	}
 	m.after()
 	m.stop()
+}
+
+type blockedHTTP struct{ calls atomic.Int32 }
+
+func (b *blockedHTTP) RoundTrip(*http.Request) (*http.Response, error) {
+	b.calls.Add(1)
+	return nil, stage("unexpected discovery request")
+}
+
+func TestNoInventoryProbes(t *testing.T) {
+	original := http.DefaultTransport
+	defer func() { http.DefaultTransport = original }()
+	blocked := &blockedHTTP{}
+	http.DefaultTransport = blocked
+	info := system.GetInfo(context.Background())
+	if blocked.calls.Load() != 0 || info.SystemSerialNumber != "" || info.SystemHardwareUUID != "" ||
+		info.Environment != (system.Environment{}) {
+		t.Fatal("unexpected hardware or cloud discovery")
+	}
+	if runtime.GOOS == "darwin" && (info.Hostname != "" || len(info.NetworkAddresses) != 0) {
+		t.Fatal("unexpected host inventory")
+	}
 }
 
 func TestSignalTransport(t *testing.T) {

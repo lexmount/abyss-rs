@@ -20,7 +20,11 @@ Login and a peer-only echo. Never log provider messages or pipe contents.
 
 A snapshot can miss a revocation. The pinned build applies a small patch
 to the verified upstream tree before compilation. It restricts outgoing
-metadata to a pseudonymous host, platform and versions, rejects posture
+metadata to a pseudonymous host, platform and versions. Disable static
+inventory collection before it can query cloud metadata services or read
+hardware identifiers. The macOS login path uses only platform and SDK
+version information. A test intercepts HTTP during discovery and checks
+that no inventory or probes are produced. The patch rejects posture
 requests, and synchronously invalidates old connections before the engine
 applies a changed map. Both legacy and component maps use the engine's
 decoder. Treat a failed sync or disconnection as loss of authorization.
