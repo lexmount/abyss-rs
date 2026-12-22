@@ -98,7 +98,7 @@ impl fmt::Display for HttpHeadersDisplay<'_> {
     }
 }
 
-/// Returns whether a header carries credentials whose value must be redacted.
+/// Returns whether a header contains credentials or a sensitive identity.
 #[must_use]
 pub fn is_sensitive_header(name: &HeaderName) -> bool {
     let name = name.as_str();
@@ -114,6 +114,8 @@ pub fn is_sensitive_header(name: &HeaderName) -> bool {
             | "anthropic-api-key"
             | "chatgpt-account-id"
             | "x-amzn-kiro-profile"
+            | "x-msh-device-name"
+            | "x-msh-device-id"
     ) || name.contains("token")
 }
 
@@ -297,6 +299,8 @@ mod tests {
             "anthropic-api-key",
             "chatgpt-account-id",
             "x-amzn-kiro-profile",
+            "x-msh-device-name",
+            "x-msh-device-id",
             "x-api-key",
             "x-amz-security-token",
         ] {
