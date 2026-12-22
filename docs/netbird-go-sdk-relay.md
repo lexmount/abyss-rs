@@ -53,7 +53,13 @@ and every minute. The Host owns installation and restoration.
 
 Review [Endpoint #158](https://github.com/lexmount/abyss-rs/pull/158)
 with [AbyssApp #147](https://github.com/lexmount/AbyssApp/pull/147).
-The regular desktop pin must follow publication of the matching runtime.
+Release the helper with Endpoint 3.4.0. The workspace, its internal
+dependencies and the Python and TypeScript SDK manifests share that version.
+The version tag triggers the five native endpoint archives and the Rust
+packages. Use the [release checks](cli-release.md) and the
+[registry dry run](crates-io-release.md) before tagging the merged commit.
+The desktop pin follows publication of the five verified archives and
+the matching `abyss-mitm` crate. The standalone product CLI has its own pin.
 
 The Go helper lives in [go/abyss-netbird](../go/abyss-netbird) outside
 the Cargo workspace. Its build reads the workspace version from the root
