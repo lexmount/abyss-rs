@@ -48,13 +48,16 @@
  			log.Errorf("failed handling an update message received from Management Service: %v", err.Error())
  		}
  	}
-@@ -646,6 +655,13 @@
+@@ -646,6 +655,16 @@
  		return nil, err
  	}
  
-+	if cfg := loginResp.GetNetbirdConfig(); cfg != nil {
-+		cfg.Flow, cfg.Metrics = nil, nil
++	cfg := loginResp.GetNetbirdConfig()
++	if !AbyssSignal(cfg.GetSignal()) {
++		AbyssReject("signal")
++		return nil, errors.New("invalid Signal configuration")
 +	}
++	cfg.Flow, cfg.Metrics = nil, nil
 +	if len(loginResp.GetChecks()) != 0 {
 +		AbyssReject("posture")
 +		return nil, errors.New("unsupported device checks")
@@ -62,7 +65,7 @@
  	return loginResp, nil
  }
  
-@@ -1012,7 +1028,17 @@
+@@ -1012,7 +1031,18 @@
  	}, nil
  }
  
@@ -70,6 +73,7 @@
 +// inventory or accept posture collection in this process.
 +var AbyssMeta func() *proto.PeerSystemMeta
 +var AbyssReject func(stage string)
++var AbyssSignal func(*proto.HostConfig) bool
 +var AbyssBeforeMap func(*proto.NetworkMap) *proto.NetworkMap
 +var AbyssAfterMap func()
 +

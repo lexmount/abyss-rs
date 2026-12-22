@@ -52,6 +52,12 @@ func fail(s string) {
 
 func fingerprint(public string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(public)))[:12] }
 
+// The SDK otherwise treats unknown protocols as plaintext Signal.
+func validSignal(host *pb.HostConfig) bool {
+	return host.GetUri() != "" && (host.GetProtocol() == pb.HostConfig_HTTPS ||
+		host.GetProtocol() == pb.HostConfig_HTTP && labOrigin("http://"+host.GetUri()))
+}
+
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--license" {
 		fmt.Print(upstreamLicense)
@@ -131,6 +137,7 @@ func run(args []string) error {
 	}
 	mgmt.AbyssBeforeMap = maps.transportMap
 	mgmt.AbyssAfterMap = maps.after
+	mgmt.AbyssSignal = validSignal
 	ctx, cancel := context.WithTimeout(context.Background(), 365*time.Second)
 	defer cancel()
 	mg, err := mgmt.NewClient(ctx, base.Host, key, base.Scheme == "https", cfg.ManagementAuthKeyOption())

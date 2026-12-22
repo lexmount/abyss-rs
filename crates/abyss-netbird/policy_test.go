@@ -169,6 +169,23 @@ func TestPolicyEpoch(t *testing.T) {
 	m.stop()
 }
 
+func TestSignalTransport(t *testing.T) {
+	if !validSignal(&pb.HostConfig{Protocol: pb.HostConfig_HTTPS, Uri: "signal.test:443"}) {
+		t.Fatal("HTTPS Signal refused")
+	}
+	for _, host := range []*pb.HostConfig{
+		nil, {Protocol: pb.HostConfig_HTTPS},
+		{Protocol: pb.HostConfig_HTTP, Uri: "127.0.0.1:18471"},
+		{Protocol: pb.HostConfig_HTTP, Uri: "signal.test:80"},
+		{Protocol: pb.HostConfig_TCP, Uri: "signal.test:443"},
+		{Protocol: 99, Uri: "signal.test:443"},
+	} {
+		if validSignal(host) {
+			t.Fatal("missing or insecure Signal accepted")
+		}
+	}
+}
+
 func TestOriginAndCallback(t *testing.T) {
 	if _, err := origin("https://vpn:443"); err != nil {
 		t.Fatal(err)

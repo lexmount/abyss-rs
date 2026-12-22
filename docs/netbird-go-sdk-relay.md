@@ -11,7 +11,10 @@ configuration and no dependency on an installed client.
 
 The existing private pipe contract and browser PKCE exchange remain intact.
 Register with the official Management client, using the Host key, then start
-embed with only that key. Compare the registered address and public identity
+embed with only that key. Require HTTPS Signal on every Management login,
+including the SDK's own reconnects, before it can send Signal credentials.
+Only the separate lab build accepts its designated HTTP loopback server.
+Compare the registered address and public identity
 with the SDK state. Only the Host retains a device secret. A diagnostic uses
 Login and a peer-only echo. Never log provider messages or pipe contents.
 
@@ -43,6 +46,10 @@ DNS exchange and handshake precede publication and repeat on request
 and every minute. The Host owns installation and restoration.
 
 ## Distribution and evidence
+
+Review [Endpoint #158](https://github.com/lexmount/abyss-rs/pull/158)
+with [AbyssApp #147](https://github.com/lexmount/AbyssApp/pull/147).
+The regular desktop pin must follow publication of the matching runtime.
 
 Both macOS archives carry the same executable. Package that revision with
 the [Host integration](https://github.com/lexmount/AbyssApp/blob/task/netbird-go-sdk-relay/docs/netbird-go-sdk-relay.md).
