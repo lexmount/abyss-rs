@@ -3,23 +3,20 @@
 use abyss_plugin_protocol::event::{Conversation, EntryRole};
 
 use super::{HarnessDetector, HarnessRequest, header};
-use crate::harness::{BuiltInHarness, HarnessDetection};
+use crate::{
+    harness::{BuiltInHarness, HarnessDetection},
+    http_metadata::leading_product_version,
+};
 
 pub(super) struct CommandCodeDetector;
 
 impl HarnessDetector for CommandCodeDetector {
     fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection> {
-        let product = header(request.headers, "user-agent")?
-            .split_ascii_whitespace()
-            .next()?;
-        let version = product.strip_prefix("command-code/")?;
-        if !version.as_bytes().first()?.is_ascii_digit()
-            || !version
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b".+-".contains(&byte))
-        {
-            return None;
-        }
+        // The CLI leads its User-Agent with its own product; the AI SDK and
+        // runtime tokens that follow are shared with other clients.
+        let version =
+            leading_product_version(header(request.headers, "user-agent")?, "command-code")
+                .filter(|version| version.starts_with(|c: char| c.is_ascii_digit()))?;
         Some(HarnessDetection {
             harness_id: BuiltInHarness::CommandCodeCli.into(),
             version: Some(version.to_owned()),

@@ -61,6 +61,8 @@ async fn direct_provider_identity_requires_the_leading_product_and_obeys_policy(
     for user_agent in [
         "ai-sdk/6 command-code/1.100.1",
         "command-code/",
+        "command-code/latest",
+        "command-code/1.100.1/extra",
         "command-code-desktop/1.100.1",
     ] {
         let scenario = Scenario::new(json!({}));
