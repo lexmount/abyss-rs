@@ -75,6 +75,12 @@ impl OpenAiHttpExchange {
                     let metadata = exchange.request.body().json()?.get("metadata")?;
                     string_field(metadata, "kiro:conversation_id").map(str::to_owned)
                 })
+                // Freebuff BYOK calls name no session; their opening entries do.
+                .or_else(|| {
+                    crate::freebuff::is_byok(headers)
+                        .then(|| crate::freebuff::session_id(&request_conversation))
+                        .flatten()
+                })
                 .unwrap_or_else(|| format!("flow-{}", &request_hash[..16])),
             request_hash,
             request_conversation,
