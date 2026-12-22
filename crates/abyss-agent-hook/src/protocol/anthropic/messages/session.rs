@@ -26,6 +26,7 @@ fn provider_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
         .or_else(|| client_session_id(headers))
         .map(str::to_owned)
         .or_else(|| metadata_session_id(payload))
+        .or_else(|| crate::kimi_code::session_id(headers, Some(payload)).map(str::to_owned))
         .or_else(|| collect_string_field(payload, "session_id"))
         .or_else(|| header(headers, "session-id").map(str::to_owned))
         .or_else(|| header(headers, "session_id").map(str::to_owned))

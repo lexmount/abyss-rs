@@ -1,5 +1,5 @@
 //! Kimi wire contracts exercised through the public Agent Hook boundary.
-//! Fixtures are synthetic and credential-free; live client verification is separate.
+//! The fixtures below are synthetic; `captured` replays recorded CLI sessions.
 
 use std::{convert::Infallible, future::Future, net::SocketAddr, sync::Arc};
 
@@ -16,6 +16,9 @@ use abyss_plugin_protocol::event::{
 use http::{Request, Response};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+
+#[path = "kimi/captured.rs"]
+mod captured;
 
 const FIXTURES: [(&str, &str); 3] = [
     (

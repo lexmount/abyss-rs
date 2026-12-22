@@ -1,0 +1,630 @@
+{
+ "client": "kimi-code-cli 2.10.2",
+ "session": "session_6358a46f-6deb-4a6b-bf8d-47bd9260c2f5",
+ "record": {
+  "prompts": [
+   "Read alpha.txt and tell me the word in it.",
+   "Now read beta.txt and tell me the word in it."
+  ],
+  "steps": [
+   {
+    "text": "",
+    "calls": [
+     {
+      "id": "call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF",
+      "name": "Read",
+      "arguments": {
+       "path": "alpha.txt"
+      },
+      "result": "1\torchid"
+     }
+    ],
+    "usage": {
+     "input": 4,
+     "cache_read": 1100,
+     "cache_write": 0,
+     "output": 20
+    }
+   },
+   {
+    "text": "The word in alpha.txt is orchid.",
+    "calls": [],
+    "usage": {
+     "input": 41,
+     "cache_read": 1100,
+     "cache_write": 0,
+     "output": 10
+    }
+   },
+   {
+    "text": "",
+    "calls": [
+     {
+      "id": "call_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4",
+      "name": "Read",
+      "arguments": {
+       "path": "beta.txt"
+      },
+      "result": "1\twalnut"
+     }
+    ],
+    "usage": {
+     "input": 271,
+     "cache_read": 1137,
+     "cache_write": 0,
+     "output": 20
+    }
+   },
+   {
+    "text": "The word in beta.txt is walnut.",
+    "calls": [],
+    "usage": {
+     "input": 41,
+     "cache_read": 1404,
+     "cache_write": 0,
+     "output": 9
+    }
+   }
+  ]
+ },
+ "exchanges": [
+  {
+   "path": "/v1/responses",
+   "headers": {
+    "user-agent": "kimi-code-cli/2.10.2",
+    "content-type": "application/json"
+   },
+   "request": {
+    "model": "qwen3-local",
+    "instructions": "You read files with the Read tool and answer in one short sentence. Always call Read before you state what a file contains.",
+    "input": [
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Read alpha.txt and tell me the word in it."
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nToday's date is 2026-12-22, in the local client machine's timezone (America/Los_Angeles). The current date is restated in a reminder whenever it changes; rely on the latest such reminder for the current date. DO NOT mention this to the user explicitly.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nAuto permission mode is active. Tool approvals will be handled automatically while this mode remains enabled.\n  - Continue normally without pausing for approval prompts.\n  - Do NOT call AskUserQuestion while auto mode is active; decide and continue.\n  - Plan mode is the exception: ExitPlanMode still waits for the user to review the plan. Settle open questions yourself and list them under Assumptions in the plan.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "name": "Read",
+      "description": "Read a UTF-8 or UTF-16 text file from the active environment's filesystem, or a `kimi-file://` attachment of this session.\n\nThe path may be a `kimi-file://` attachment reference. Its bytes come from the current session's storage, independently of the workspace environment. Next Read keeps the reference so pagination also works after a fork. For a binary attachment, the error includes a server-local path when available; a converter must be able to access that filesystem.\n\nIf the user provides a concrete file path to a text file, call Read directly. Do not `Glob`, `ls`, or otherwise pre-check known text file paths; missing or invalid file paths return errors you can handle.\n\nWhen you need several files, prefer to read them in parallel: emit multiple `Read` calls in a single response instead of reading one file per turn.\n\n- Output is `<line-number>\\t<content>` per line. A `<system>` status block may follow; it is not part of the file.\n- Results are bounded by `max_chars`: 100000 by default, up to 100000.\n- If the status block reports an incomplete range, continue with its `Next Read` arguments exactly. Do not answer from a partial page when the task requires the remaining content.\n- After a successful `Edit`/`Write`, do not re-read solely to prove the write landed.\n",
+      "parameters": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path to a text file or a kimi-file:// attachment reference in the current session. Relative filesystem paths resolve against the working directory; a path outside the working directory must be absolute. Directories are not supported; use `ls` via Bash for a known directory, or Glob for pattern search."
+        },
+        "line_offset": {
+         "description": "The line number to start reading from. Omit to start at line 1. Negative values read from the end of the file (for example, -100 reads the last 100 lines).",
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "integer",
+           "minimum": -9007199254740991,
+           "exclusiveMaximum": 0
+          }
+         ]
+        },
+        "column_offset": {
+         "description": "Zero-based character offset within the first line of a forward read, excluding its line-number prefix. Uses JavaScript string length in the displayed text. Copy continuation arguments from the previous result to resume a long line.",
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "n_lines": {
+         "description": "The number of lines to read. Omit to read toward the end of the file. Results are bounded by max_chars, with continuation arguments when the requested range is incomplete.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        },
+        "max_chars": {
+         "description": "Maximum characters in the returned text, including line numbers and status. Omit for the configured default; requests above the configured maximum are capped.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "path"
+       ],
+       "additionalProperties": false
+      },
+      "strict": false
+     }
+    ],
+    "store": false,
+    "prompt_cache_key": "session_6358a46f-6deb-4a6b-bf8d-47bd9260c2f5",
+    "max_output_tokens": 1024,
+    "stream": true
+   },
+   "response": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_Iz72P9vTDapufC3us1iU92mj9bOisbRd\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_Iz72P9vTDapufC3us1iU92mj9bOisbRd\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"arguments\":\"\",\"call_id\":\"call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"name\":\"Read\",\"type\":\"function_call\",\"status\":\"in_progress\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"path\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\":\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\" \\\"\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"alpha\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\".txt\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"}\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"output_index\":0,\"arguments\":\"{\\\"path\\\": \\\"alpha.txt\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"path\\\": \\\"alpha.txt\\\"}\",\"call_id\":\"call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"name\":\"Read\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_Iz72P9vTDapufC3us1iU92mj9bOisbRd\",\"object\":\"response\",\"created_at\":1797945555,\"completed_at\":1797945555,\"status\":\"completed\",\"incomplete_details\":null,\"model\":\"qwen3-local\",\"output\":[{\"id\":\"fc_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"path\\\": \\\"alpha.txt\\\"}\",\"call_id\":\"call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF\",\"name\":\"Read\"}],\"usage\":{\"input_tokens\":1104,\"output_tokens\":20,\"total_tokens\":1124,\"input_tokens_details\":{\"cached_tokens\":1100}}},\"timings\":{\"cache_n\":1100,\"prompt_n\":4,\"prompt_ms\":668.131,\"prompt_per_token_ms\":167.03275,\"prompt_per_second\":5.986849884229291,\"predicted_n\":20,\"predicted_ms\":3529.172,\"predicted_per_token_ms\":185.7458947368421,\"predicted_per_second\":5.383699065956548}}\n\n"
+  },
+  {
+   "path": "/v1/responses",
+   "headers": {
+    "user-agent": "kimi-code-cli/2.10.2",
+    "content-type": "application/json"
+   },
+   "request": {
+    "model": "qwen3-local",
+    "instructions": "You read files with the Read tool and answer in one short sentence. Always call Read before you state what a file contains.",
+    "input": [
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Read alpha.txt and tell me the word in it."
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nToday's date is 2026-12-22, in the local client machine's timezone (America/Los_Angeles). The current date is restated in a reminder whenever it changes; rely on the latest such reminder for the current date. DO NOT mention this to the user explicitly.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nAuto permission mode is active. Tool approvals will be handled automatically while this mode remains enabled.\n  - Continue normally without pausing for approval prompts.\n  - Do NOT call AskUserQuestion while auto mode is active; decide and continue.\n  - Plan mode is the exception: ExitPlanMode still waits for the user to review the plan. Settle open questions yourself and list them under Assumptions in the plan.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "arguments": "{\"path\": \"alpha.txt\"}",
+      "call_id": "call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF",
+      "name": "Read",
+      "type": "function_call"
+     },
+     {
+      "call_id": "call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF",
+      "output": [
+       {
+        "type": "input_text",
+        "text": "1\torchid"
+       }
+      ],
+      "type": "function_call_output"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "name": "Read",
+      "description": "Read a UTF-8 or UTF-16 text file from the active environment's filesystem, or a `kimi-file://` attachment of this session.\n\nThe path may be a `kimi-file://` attachment reference. Its bytes come from the current session's storage, independently of the workspace environment. Next Read keeps the reference so pagination also works after a fork. For a binary attachment, the error includes a server-local path when available; a converter must be able to access that filesystem.\n\nIf the user provides a concrete file path to a text file, call Read directly. Do not `Glob`, `ls`, or otherwise pre-check known text file paths; missing or invalid file paths return errors you can handle.\n\nWhen you need several files, prefer to read them in parallel: emit multiple `Read` calls in a single response instead of reading one file per turn.\n\n- Output is `<line-number>\\t<content>` per line. A `<system>` status block may follow; it is not part of the file.\n- Results are bounded by `max_chars`: 100000 by default, up to 100000.\n- If the status block reports an incomplete range, continue with its `Next Read` arguments exactly. Do not answer from a partial page when the task requires the remaining content.\n- After a successful `Edit`/`Write`, do not re-read solely to prove the write landed.\n",
+      "parameters": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path to a text file or a kimi-file:// attachment reference in the current session. Relative filesystem paths resolve against the working directory; a path outside the working directory must be absolute. Directories are not supported; use `ls` via Bash for a known directory, or Glob for pattern search."
+        },
+        "line_offset": {
+         "description": "The line number to start reading from. Omit to start at line 1. Negative values read from the end of the file (for example, -100 reads the last 100 lines).",
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "integer",
+           "minimum": -9007199254740991,
+           "exclusiveMaximum": 0
+          }
+         ]
+        },
+        "column_offset": {
+         "description": "Zero-based character offset within the first line of a forward read, excluding its line-number prefix. Uses JavaScript string length in the displayed text. Copy continuation arguments from the previous result to resume a long line.",
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "n_lines": {
+         "description": "The number of lines to read. Omit to read toward the end of the file. Results are bounded by max_chars, with continuation arguments when the requested range is incomplete.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        },
+        "max_chars": {
+         "description": "Maximum characters in the returned text, including line numbers and status. Omit for the configured default; requests above the configured maximum are capped.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "path"
+       ],
+       "additionalProperties": false
+      },
+      "strict": false
+     }
+    ],
+    "store": false,
+    "prompt_cache_key": "session_6358a46f-6deb-4a6b-bf8d-47bd9260c2f5",
+    "max_output_tokens": 1024,
+    "stream": true
+   },
+   "response": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_OUbh8JlJgOEbLOITIUoqtvW3NP6b87Q0\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_OUbh8JlJgOEbLOITIUoqtvW3NP6b87Q0\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"content\":[],\"id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"role\":\"assistant\",\"status\":\"in_progress\",\"type\":\"message\"}}\n\nevent: response.content_part.added\ndata: {\"type\":\"response.content_part.added\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\"The\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\" word\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\" in\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\" alpha\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\".txt\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\" is\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\" orch\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\"id\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"delta\":\".\"}\n\nevent: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"text\":\"The word in alpha.txt is orchid.\"}\n\nevent: response.content_part.done\ndata: {\"type\":\"response.content_part.done\",\"item_id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The word in alpha.txt is orchid.\"}}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"status\":\"completed\",\"id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The word in alpha.txt is orchid.\"}],\"role\":\"assistant\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_OUbh8JlJgOEbLOITIUoqtvW3NP6b87Q0\",\"object\":\"response\",\"created_at\":1797945561,\"completed_at\":1797945561,\"status\":\"completed\",\"incomplete_details\":null,\"model\":\"qwen3-local\",\"output\":[{\"type\":\"message\",\"status\":\"completed\",\"id\":\"msg_GGbxrLSy0xcKvX5C0QL9H2Rq8YchRGaJ\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The word in alpha.txt is orchid.\"}],\"role\":\"assistant\"}],\"usage\":{\"input_tokens\":1141,\"output_tokens\":10,\"total_tokens\":1151,\"input_tokens_details\":{\"cached_tokens\":1100}}},\"timings\":{\"cache_n\":1100,\"prompt_n\":41,\"prompt_ms\":4364.097,\"prompt_per_token_ms\":106.44139024390243,\"prompt_per_second\":9.394841590367951,\"predicted_n\":10,\"predicted_ms\":1599.678,\"predicted_per_token_ms\":177.74200000000002,\"predicted_per_second\":5.6261322591171465}}\n\n"
+  },
+  {
+   "path": "/v1/responses",
+   "headers": {
+    "user-agent": "kimi-code-cli/2.10.2",
+    "content-type": "application/json"
+   },
+   "request": {
+    "model": "qwen3-local",
+    "instructions": "You read files with the Read tool and answer in one short sentence. Always call Read before you state what a file contains.",
+    "input": [
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Read alpha.txt and tell me the word in it."
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nToday's date is 2026-12-22, in the local client machine's timezone (America/Los_Angeles). The current date is restated in a reminder whenever it changes; rely on the latest such reminder for the current date. DO NOT mention this to the user explicitly.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nAuto permission mode is active. Tool approvals will be handled automatically while this mode remains enabled.\n  - Continue normally without pausing for approval prompts.\n  - Do NOT call AskUserQuestion while auto mode is active; decide and continue.\n  - Plan mode is the exception: ExitPlanMode still waits for the user to review the plan. Settle open questions yourself and list them under Assumptions in the plan.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "arguments": "{\"path\": \"alpha.txt\"}",
+      "call_id": "call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF",
+      "name": "Read",
+      "type": "function_call"
+     },
+     {
+      "call_id": "call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF",
+      "output": [
+       {
+        "type": "input_text",
+        "text": "1\torchid"
+       }
+      ],
+      "type": "function_call_output"
+     },
+     {
+      "content": [
+       {
+        "type": "output_text",
+        "text": "The word in alpha.txt is orchid.",
+        "annotations": []
+       }
+      ],
+      "role": "assistant",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Now read beta.txt and tell me the word in it."
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nAuto permission mode is active. Tool approvals will be handled automatically while this mode remains enabled.\n  - Continue normally without pausing for approval prompts.\n  - Do NOT call AskUserQuestion while auto mode is active; decide and continue.\n  - Plan mode is the exception: ExitPlanMode still waits for the user to review the plan. Settle open questions yourself and list them under Assumptions in the plan.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\n<tools_removed>\nAgent\nAgentSwarm\nAskUserQuestion\nBash\nCreateGoal\nCronCreate\nCronDelete\nCronList\nEdit\nExitPlanMode\nFetchURL\nGetGoal\nGlob\nGrep\nSetGoalBudget\nSkill\nTaskList\nTaskOutput\nTaskStop\nTodoList\nUpdateGoal\nWrite\n</tools_removed>\n\nThe available tools changed during this session. The current model cannot load runtime tool additions with select_tools. Do not call select_tools. Use the tool definitions provided in this request. Removed tools may be unavailable or fail when called.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "name": "Read",
+      "description": "Read a UTF-8 or UTF-16 text file from the active environment's filesystem, or a `kimi-file://` attachment of this session.\n\nThe path may be a `kimi-file://` attachment reference. Its bytes come from the current session's storage, independently of the workspace environment. Next Read keeps the reference so pagination also works after a fork. For a binary attachment, the error includes a server-local path when available; a converter must be able to access that filesystem.\n\nIf the user provides a concrete file path to a text file, call Read directly. Do not `Glob`, `ls`, or otherwise pre-check known text file paths; missing or invalid file paths return errors you can handle.\n\nWhen you need several files, prefer to read them in parallel: emit multiple `Read` calls in a single response instead of reading one file per turn.\n\n- Output is `<line-number>\\t<content>` per line. A `<system>` status block may follow; it is not part of the file.\n- Results are bounded by `max_chars`: 100000 by default, up to 100000.\n- If the status block reports an incomplete range, continue with its `Next Read` arguments exactly. Do not answer from a partial page when the task requires the remaining content.\n- After a successful `Edit`/`Write`, do not re-read solely to prove the write landed.\n",
+      "parameters": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path to a text file or a kimi-file:// attachment reference in the current session. Relative filesystem paths resolve against the working directory; a path outside the working directory must be absolute. Directories are not supported; use `ls` via Bash for a known directory, or Glob for pattern search."
+        },
+        "line_offset": {
+         "description": "The line number to start reading from. Omit to start at line 1. Negative values read from the end of the file (for example, -100 reads the last 100 lines).",
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "integer",
+           "minimum": -9007199254740991,
+           "exclusiveMaximum": 0
+          }
+         ]
+        },
+        "column_offset": {
+         "description": "Zero-based character offset within the first line of a forward read, excluding its line-number prefix. Uses JavaScript string length in the displayed text. Copy continuation arguments from the previous result to resume a long line.",
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "n_lines": {
+         "description": "The number of lines to read. Omit to read toward the end of the file. Results are bounded by max_chars, with continuation arguments when the requested range is incomplete.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        },
+        "max_chars": {
+         "description": "Maximum characters in the returned text, including line numbers and status. Omit for the configured default; requests above the configured maximum are capped.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "path"
+       ],
+       "additionalProperties": false
+      },
+      "strict": false
+     }
+    ],
+    "store": false,
+    "prompt_cache_key": "session_6358a46f-6deb-4a6b-bf8d-47bd9260c2f5",
+    "max_output_tokens": 1024,
+    "stream": true
+   },
+   "response": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_NJxiLrwVI96uWeGOP5kKisUGwxyfOFeL\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_NJxiLrwVI96uWeGOP5kKisUGwxyfOFeL\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"arguments\":\"\",\"call_id\":\"call_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"name\":\"Read\",\"type\":\"function_call\",\"status\":\"in_progress\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"path\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\":\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\" \\\"\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"beta\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\".txt\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"}\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"output_index\":0,\"arguments\":\"{\\\"path\\\": \\\"beta.txt\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"path\\\": \\\"beta.txt\\\"}\",\"call_id\":\"call_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"name\":\"Read\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_NJxiLrwVI96uWeGOP5kKisUGwxyfOFeL\",\"object\":\"response\",\"created_at\":1797945585,\"completed_at\":1797945585,\"status\":\"completed\",\"incomplete_details\":null,\"model\":\"qwen3-local\",\"output\":[{\"id\":\"fc_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"path\\\": \\\"beta.txt\\\"}\",\"call_id\":\"call_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4\",\"name\":\"Read\"}],\"usage\":{\"input_tokens\":1408,\"output_tokens\":20,\"total_tokens\":1428,\"input_tokens_details\":{\"cached_tokens\":1137}}},\"timings\":{\"cache_n\":1137,\"prompt_n\":271,\"prompt_ms\":15458.486,\"prompt_per_token_ms\":57.04238376383764,\"prompt_per_second\":17.530824169973698,\"predicted_n\":20,\"predicted_ms\":4634.066,\"predicted_per_token_ms\":243.89821052631578,\"predicted_per_second\":4.100071082284974}}\n\n"
+  },
+  {
+   "path": "/v1/responses",
+   "headers": {
+    "user-agent": "kimi-code-cli/2.10.2",
+    "content-type": "application/json"
+   },
+   "request": {
+    "model": "qwen3-local",
+    "instructions": "You read files with the Read tool and answer in one short sentence. Always call Read before you state what a file contains.",
+    "input": [
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Read alpha.txt and tell me the word in it."
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nToday's date is 2026-12-22, in the local client machine's timezone (America/Los_Angeles). The current date is restated in a reminder whenever it changes; rely on the latest such reminder for the current date. DO NOT mention this to the user explicitly.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nAuto permission mode is active. Tool approvals will be handled automatically while this mode remains enabled.\n  - Continue normally without pausing for approval prompts.\n  - Do NOT call AskUserQuestion while auto mode is active; decide and continue.\n  - Plan mode is the exception: ExitPlanMode still waits for the user to review the plan. Settle open questions yourself and list them under Assumptions in the plan.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "arguments": "{\"path\": \"alpha.txt\"}",
+      "call_id": "call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF",
+      "name": "Read",
+      "type": "function_call"
+     },
+     {
+      "call_id": "call_jY8Y9SHimhrkAxdsX9g7cnmHIvmgf3wF",
+      "output": [
+       {
+        "type": "input_text",
+        "text": "1\torchid"
+       }
+      ],
+      "type": "function_call_output"
+     },
+     {
+      "content": [
+       {
+        "type": "output_text",
+        "text": "The word in alpha.txt is orchid.",
+        "annotations": []
+       }
+      ],
+      "role": "assistant",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Now read beta.txt and tell me the word in it."
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\nAuto permission mode is active. Tool approvals will be handled automatically while this mode remains enabled.\n  - Continue normally without pausing for approval prompts.\n  - Do NOT call AskUserQuestion while auto mode is active; decide and continue.\n  - Plan mode is the exception: ExitPlanMode still waits for the user to review the plan. Settle open questions yourself and list them under Assumptions in the plan.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "content": [
+       {
+        "type": "input_text",
+        "text": "<system-reminder>\n<tools_removed>\nAgent\nAgentSwarm\nAskUserQuestion\nBash\nCreateGoal\nCronCreate\nCronDelete\nCronList\nEdit\nExitPlanMode\nFetchURL\nGetGoal\nGlob\nGrep\nSetGoalBudget\nSkill\nTaskList\nTaskOutput\nTaskStop\nTodoList\nUpdateGoal\nWrite\n</tools_removed>\n\nThe available tools changed during this session. The current model cannot load runtime tool additions with select_tools. Do not call select_tools. Use the tool definitions provided in this request. Removed tools may be unavailable or fail when called.\n</system-reminder>"
+       }
+      ],
+      "role": "user",
+      "type": "message"
+     },
+     {
+      "arguments": "{\"path\": \"beta.txt\"}",
+      "call_id": "call_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4",
+      "name": "Read",
+      "type": "function_call"
+     },
+     {
+      "call_id": "call_oeWJGMVhwAgI4diL3dye6T2ZS7qJO5H4",
+      "output": [
+       {
+        "type": "input_text",
+        "text": "1\twalnut"
+       }
+      ],
+      "type": "function_call_output"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "name": "Read",
+      "description": "Read a UTF-8 or UTF-16 text file from the active environment's filesystem, or a `kimi-file://` attachment of this session.\n\nThe path may be a `kimi-file://` attachment reference. Its bytes come from the current session's storage, independently of the workspace environment. Next Read keeps the reference so pagination also works after a fork. For a binary attachment, the error includes a server-local path when available; a converter must be able to access that filesystem.\n\nIf the user provides a concrete file path to a text file, call Read directly. Do not `Glob`, `ls`, or otherwise pre-check known text file paths; missing or invalid file paths return errors you can handle.\n\nWhen you need several files, prefer to read them in parallel: emit multiple `Read` calls in a single response instead of reading one file per turn.\n\n- Output is `<line-number>\\t<content>` per line. A `<system>` status block may follow; it is not part of the file.\n- Results are bounded by `max_chars`: 100000 by default, up to 100000.\n- If the status block reports an incomplete range, continue with its `Next Read` arguments exactly. Do not answer from a partial page when the task requires the remaining content.\n- After a successful `Edit`/`Write`, do not re-read solely to prove the write landed.\n",
+      "parameters": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Path to a text file or a kimi-file:// attachment reference in the current session. Relative filesystem paths resolve against the working directory; a path outside the working directory must be absolute. Directories are not supported; use `ls` via Bash for a known directory, or Glob for pattern search."
+        },
+        "line_offset": {
+         "description": "The line number to start reading from. Omit to start at line 1. Negative values read from the end of the file (for example, -100 reads the last 100 lines).",
+         "anyOf": [
+          {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 9007199254740991
+          },
+          {
+           "type": "integer",
+           "minimum": -9007199254740991,
+           "exclusiveMaximum": 0
+          }
+         ]
+        },
+        "column_offset": {
+         "description": "Zero-based character offset within the first line of a forward read, excluding its line-number prefix. Uses JavaScript string length in the displayed text. Copy continuation arguments from the previous result to resume a long line.",
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 9007199254740991
+        },
+        "n_lines": {
+         "description": "The number of lines to read. Omit to read toward the end of the file. Results are bounded by max_chars, with continuation arguments when the requested range is incomplete.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        },
+        "max_chars": {
+         "description": "Maximum characters in the returned text, including line numbers and status. Omit for the configured default; requests above the configured maximum are capped.",
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 9007199254740991
+        }
+       },
+       "required": [
+        "path"
+       ],
+       "additionalProperties": false
+      },
+      "strict": false
+     }
+    ],
+    "store": false,
+    "prompt_cache_key": "session_6358a46f-6deb-4a6b-bf8d-47bd9260c2f5",
+    "max_output_tokens": 1024,
+    "stream": true
+   },
+   "response": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_eVYPdORZeghlSHLqg8fqQWAVgWhlSiZr\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_eVYPdORZeghlSHLqg8fqQWAVgWhlSiZr\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"content\":[],\"id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"role\":\"assistant\",\"status\":\"in_progress\",\"type\":\"message\"}}\n\nevent: response.content_part.added\ndata: {\"type\":\"response.content_part.added\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\"The\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\" word\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\" in\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\" beta\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\".txt\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\" is\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\" walnut\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"delta\":\".\"}\n\nevent: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"text\":\"The word in beta.txt is walnut.\"}\n\nevent: response.content_part.done\ndata: {\"type\":\"response.content_part.done\",\"item_id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The word in beta.txt is walnut.\"}}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"status\":\"completed\",\"id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The word in beta.txt is walnut.\"}],\"role\":\"assistant\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_eVYPdORZeghlSHLqg8fqQWAVgWhlSiZr\",\"object\":\"response\",\"created_at\":1797945592,\"completed_at\":1797945592,\"status\":\"completed\",\"incomplete_details\":null,\"model\":\"qwen3-local\",\"output\":[{\"type\":\"message\",\"status\":\"completed\",\"id\":\"msg_YGWGDv6efjGJY45EbmpqPf0J0REiYBBG\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"The word in beta.txt is walnut.\"}],\"role\":\"assistant\"}],\"usage\":{\"input_tokens\":1445,\"output_tokens\":9,\"total_tokens\":1454,\"input_tokens_details\":{\"cached_tokens\":1404}}},\"timings\":{\"cache_n\":1404,\"prompt_n\":41,\"prompt_ms\":4830.328,\"prompt_per_token_ms\":117.8128780487805,\"prompt_per_second\":8.488036423199418,\"predicted_n\":9,\"predicted_ms\":1636.106,\"predicted_per_token_ms\":204.51325,\"predicted_per_second\":4.889658738492494}}\n\n"
+  }
+ ]
+}

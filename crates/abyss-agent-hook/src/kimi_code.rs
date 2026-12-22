@@ -11,10 +11,16 @@ pub fn version(headers: &HeaderMap) -> Option<&str> {
         .filter(|version| version.starts_with(|c: char| c.is_ascii_digit()))
 }
 
-/// This CLI sends its session ID as the prompt cache key. Other clients can
-/// share a cache across sessions, so the key alone cannot establish identity.
+/// This CLI sends its session ID as the provider's cache key: the top-level
+/// `prompt_cache_key` on OpenAI-compatible requests and `metadata.user_id` on
+/// Anthropic Messages. Other clients can share a cache across sessions or name
+/// an account there, so the key alone cannot establish identity.
 pub fn session_id<'a>(headers: &HeaderMap, payload: Option<&'a Value>) -> Option<&'a str> {
-    let key = payload?.get("prompt_cache_key")?.as_str()?;
+    let payload = payload?;
+    let key = payload
+        .get("prompt_cache_key")
+        .or_else(|| payload.pointer("/metadata/user_id"))?
+        .as_str()?;
     let id = key.strip_prefix("session_")?;
     version(headers)?;
     Uuid::try_parse(id).ok()?;
@@ -51,14 +57,18 @@ mod tests {
     fn cache_keys_are_scoped_to_the_declaring_client() {
         let mut headers = HeaderMap::new();
         let key = "session_c45a0385-e67f-44da-b033-57b15b266e30";
-        let payload = json!({"prompt_cache_key": key});
-        headers.insert("user-agent", "deepseek-harness/0.2".parse().unwrap());
-        assert_eq!(session_id(&headers, Some(&payload)), None);
-        headers.insert("user-agent", "kimi-code-cli/2.10.2".parse().unwrap());
-        assert_eq!(session_id(&headers, Some(&payload)), Some(key));
-        for other in ["shared", "session_", "session_shared"] {
-            let payload = json!({"prompt_cache_key": other});
+        for carrier in [
+            |key: &str| json!({"prompt_cache_key": key}),
+            |key: &str| json!({"metadata": {"user_id": key}}),
+        ] {
+            let payload = carrier(key);
+            headers.insert("user-agent", "deepseek-harness/0.2".parse().unwrap());
             assert_eq!(session_id(&headers, Some(&payload)), None);
+            headers.insert("user-agent", "kimi-code-cli/2.10.2".parse().unwrap());
+            assert_eq!(session_id(&headers, Some(&payload)), Some(key));
+            for other in ["shared", "session_", "session_shared"] {
+                assert_eq!(session_id(&headers, Some(&carrier(other))), None);
+            }
         }
     }
 }

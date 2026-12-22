@@ -17,10 +17,12 @@ matchers still uses those matchers.
 
 The shared protocol parsers retain message order, including any additional
 reminders sent by the client. For OpenAI-compatible HTTP requests, Kimi Code
-uses its native session ID as the top-level `prompt_cache_key`. Only the
-CLI product with a `session_<uuid>` value qualifies. Provider conversation
-IDs and explicit session headers retain priority. Other cache keys leave the
-existing fallback intact. DSH continues to use its own session rules.
+uses its native session ID as the top-level `prompt_cache_key`. On Anthropic
+Messages it sends the same ID in
+[`metadata.user_id`](kimi-code-messages-sessions.md). Only the CLI product
+with a `session_<uuid>` value qualifies. Client-specific session headers
+retain priority. Other keys leave the existing fallback intact. DSH continues
+to use its own session rules.
 
 The normalizer applies the configured capture and content switches. The
 shared header redactor masks the device name and device ID sent by the CLI
@@ -50,7 +52,8 @@ Use `abyss config harness disable kimi-code` to disable just this harness.
 ## Verification
 
 The [hook tests](../crates/abyss-agent-hook/tests/kimi.rs) cover attribution,
-session isolation and content controls. The [broker test](../crates/abyss-broker/tests/scenarios/compatible_providers.rs)
+session isolation and content controls. They also replay recorded CLI sessions.
+The [broker test](../crates/abyss-broker/tests/scenarios/compatible_providers.rs)
 relays the same compressed provider stream for both clients and checks the
 plugin events. Run them with:
 
