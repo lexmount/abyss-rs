@@ -67,6 +67,13 @@ declares nothing that marks it as compaction, so its events carry no
 `compaction` purpose. In the recordings, the summary reply was not written
 back into the saved history.
 
+Because the compaction request ends with a new user entry and declares no
+purpose, the backend's turn reconstruction treats it as a turn of its own.
+In the live check below, three user prompts were reconstructed as four turns
+with 5, 1, 2 and 1 exchanges: the opening prompt, the compaction request, the
+later prompt, and the prompt after `--continue`. All of them stay in one
+session.
+
 The OpenAI HTTP assembler looks for a session in this order: response, header,
 then Freebuff. For Freebuff BYOK requests, the session is
 `freebuff-<first 32 hex digits of SHA-256>`. The digest covers the JSON array
@@ -132,5 +139,12 @@ companion PR is needed: events use the existing contract.
 - Live check: run Freebuff 0.2.39 with a BYOK connection to a local
   OpenAI-compatible model through the broker, delivery plugin and backend.
   Use a multi-turn chat with tool calls, resume it with `--continue`, then
-  compare the stored session with the CLI. Real `codex` and `dsh` runs check
-  that their attribution does not change. Commands and results are in the PR.
+  compare the stored session with the CLI. In the recorded run, three prompts
+  produced 18 events from nine model calls: eight replies that Freebuff saved,
+  plus the compaction request. All 30 pass/fail checks passed. They cover the
+  session and its ID, attribution, replies, tool calls and results, and
+  prompts against Freebuff's saved chat. They also cover token counts against
+  the model server and the `codex`/`dsh` regression. One more item records the
+  backend's turn reconstruction (four turns, 5/1/2/1 exchanges) and is an
+  observation, not a pass/fail check. Real `codex` and `dsh` runs check that
+  their attribution does not change. Commands and results are in the PR.
