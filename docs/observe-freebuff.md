@@ -67,12 +67,10 @@ declares nothing that marks it as compaction, so its events carry no
 `compaction` purpose. In the recordings, the summary reply was not written
 back into the saved history.
 
-Because the compaction request ends with a new user entry and declares no
-purpose, the backend's turn reconstruction treats it as a turn of its own.
-In the live check below, three user prompts were reconstructed as four turns
-with 5, 1, 2 and 1 exchanges: the opening prompt, the compaction request, the
-later prompt, and the prompt after `--continue`. All of them stay in one
-session.
+A compaction request ends with a new user entry and declares no purpose,
+so the backend can show an extra turn within the same session. The Qwen
+recording includes this case. The live DeepSeek run had three prompts,
+three turns and five model calls without a compaction request.
 
 The OpenAI HTTP assembler looks for a session in this order: response, header,
 then Freebuff. For Freebuff BYOK requests, the session is
