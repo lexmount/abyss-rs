@@ -1,8 +1,9 @@
 //! Goose CLI attribution, sessions and tool turns replayed from real captures.
 //!
 //! The fixtures are Goose 1.64.0 exchanges with a local llama.cpp model,
-//! recorded on the wire. Bodies are unchanged except for the normalized
-//! working directory and host. Only the identifying request headers are kept;
+//! recorded on the wire. The resumed Responses fixture drops setup prompts,
+//! tool schemas and timings. Other bodies normalize the working directory
+//! and host. Only the identifying request headers are kept;
 //! transport and authentication headers were dropped.
 //! Expected token totals equal the `accumulated_usage` Goose stored for the
 //! same sessions.
@@ -24,7 +25,7 @@ const RESPONSES: &str = include_str!("../fixtures/goose/responses.json");
 impl Scenario {
     /// Replays every recorded exchange of one fixture, optionally from `source`.
     async fn replay(&self, fixture: &str, source: Option<&SourceProcess>) {
-        let exchanges: Vec<Value> = serde_json::from_str(fixture).unwrap();
+        let exchanges: Box<[Value]> = serde_json::from_str(fixture).unwrap();
         for exchange in exchanges {
             let mut flow = Self::flow();
             flow.source_process = source.cloned();
@@ -180,6 +181,47 @@ async fn responses_call_uses_the_goose_session_header() {
         "call_tY2jEqJu1iRq3ov9B7Wollo4LUvNAURo"
     );
     assert_eq!(total(&events, |e| e.token_usage.output_tokens), 21);
+}
+
+#[tokio::test]
+async fn responses_resume_keeps_both_marker_reads_and_the_exported_usage() {
+    let scenario = Scenario::new(json!({}));
+    let fixture = include_str!("../fixtures/goose/responses-resume.json");
+    scenario.replay(fixture, None).await;
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 8);
+    assert_goose_session(&events, "20261222_1");
+
+    for (turn, marker, output) in [
+        (0, "alpha", "PR154_ALPHA_2f2b0a79"),
+        (4, "beta", "PR154_BETA_7611cac9"),
+    ] {
+        let calls = entries(&events[turn + 1], EntryRole::ToolCall);
+        assert_eq!(calls.len(), 1);
+        let call = calls[0];
+        assert_eq!(call.name.as_deref(), Some("marker__read_marker"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&call.text).unwrap(),
+            json!({"name": marker})
+        );
+        let id = call.call_id.as_deref().unwrap();
+        has_tool_result(&events[turn + 2], id, output);
+        assert_eq!(reply(&events[turn + 3]), output);
+    }
+    let first = entries(&events[1], EntryRole::ToolCall)[0];
+    has_tool_result(
+        &events[4],
+        first.call_id.as_deref().unwrap(),
+        "PR154_ALPHA_2f2b0a79",
+    );
+    assert_eq!(total(&events, |e| e.token_usage.cache_read_tokens), 2263);
+    assert_eq!(
+        total(&events, |e| e.token_usage.input_tokens
+            + e.token_usage.cache_read_tokens),
+        3417
+    );
+    assert_eq!(total(&events, |e| e.token_usage.output_tokens), 73);
+    assert_eq!(total(&events, |e| e.token_usage.total_tokens), 3490);
 }
 
 #[tokio::test]

@@ -102,22 +102,31 @@ Limitations:
 
 [Hook tests](../crates/abyss-agent-hook/tests/client_sessions/goose.rs)
 replay [fixtures](../crates/abyss-agent-hook/tests/fixtures/goose/) recorded
-on the wire from Goose 1.64.0 and a local llama.cpp model. Bodies are
-unchanged except for the normalized working directory and host. The fixtures
-keep only the identifying request headers (`Agent-Session-Id`,
-`Content-Type`, `Anthropic-Version`); transport and authentication headers were
-dropped. The tests check:
+on the wire from Goose 1.64.0 and a local llama.cpp model. The fixtures
+normalize the working directory and host and keep only identifying request
+headers (`Agent-Session-Id`, `Content-Type`, `Anthropic-Version`). Transport
+and authentication headers are omitted. The tests cover
 
 - attribution and session grouping across a resumed two-turn Chat
-  Completions session, a Messages turn and a Responses call;
+  Completions session, a Messages turn and a two-turn Responses session with resume;
 - tool call IDs, arguments and results;
 - token totals equal to the `accumulated_usage` Goose stored for the same
   sessions;
 - policy controls, legacy custom matchers, and non-Goose session values.
 
+[The resumed Responses fixture](../crates/abyss-agent-hook/tests/fixtures/goose/responses-resume.json)
+keeps both marker reads, their results, the replies and the provider's usage.
+It omits the system prompt, tool definitions and timing diagnostics. The
+original one-call fixture still covers a provider stream that Goose cannot
+finish reading. Direct and proxied requests to llama.cpp b13598 both
+failed on the missing model in `response.created`. The local test service
+supplied the requested model and numbered the stream events before they
+reached the broker. It preserved model output and usage. The broker never
+rewrites the stream for Goose.
+
 The module tests in `src/goose.rs` cover the session shape.
 
-The live run sends a multi-turn Goose session with `shell` tool calls through
+The live run sends a multi-turn Goose session with read-only marker tools through
 the broker and delivery plugin built from this change into a standalone
 backend. It compares the stored sessions with Goose's own session records.
 It also runs real Codex and DSH sessions to confirm their attribution is
