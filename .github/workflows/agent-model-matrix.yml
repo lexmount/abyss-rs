@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   ABYSS_E2E_MODELS: ${{ vars.ABYSS_E2E_MODELS }}
@@ -30,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      providers: ${{ steps.plan.outputs.providers }}
       enabled: ${{ steps.plan.outputs.enabled }}
     steps:
       - uses: actions/checkout@v4
@@ -66,88 +68,23 @@ jobs:
             exit 0
           fi
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          # Preserve the flat plan for aggregation and partition only scheduling.
+          providers=$(jq -c '{include: [.include | group_by(.provider)[] |
+            {provider: .[0].provider, secret: .[0].secret, cells: ({include: .} | tojson)}]}' <<< "$matrix")
+          echo "providers=$providers" >> "$GITHUB_OUTPUT"
 
   matrix:
     needs: plan
     if: needs.plan.outputs.enabled == 'true'
-    name: ${{ matrix.harness }} / ${{ matrix.provider }} / ${{ matrix.model }} / ${{ matrix.protocol }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # Share one provider slot across harness workflows, PRs and legacy E2E jobs.
-    # The default single pending slot would cancel other waiting matrix cells.
-    concurrency:
-      group: abyss-e2e-provider-${{ matrix.provider }}
-      queue: max
-      cancel-in-progress: false
+    name: ${{ matrix.provider }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    env:
-      ABYSS_AGENT_E2E_RUN_ID: matrix-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up Rust and build cache
-        uses: ./.github/actions/setup-rust
-        with:
-          cache-shared-key: agent-e2e
-      - name: Set up client runtime
-        if: matrix.harness != 'crush'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install pinned headless client in job directory
-        if: matrix.harness != 'hermes' && matrix.harness != 'crush'
-        env:
-          HARNESS: ${{ matrix.harness }}
-          MATRIX_CASE: ${{ matrix.id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$HARNESS" in
-            codex) package='@openai/codex@0.163.0' ;;
-            claude-code) package='@anthropic-ai/claude-code@2.1.206' ;;
-            deepseek-harness) package='@deepseek-ai/dsh@0.2.0-rc.2' ;;
-            *) echo 'Unknown headless harness' >&2; exit 1 ;;
-          esac
-          tools_dir="$RUNNER_TEMP/abyss-matrix-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
-          npm install --prefix "$tools_dir" --no-audit --no-fund "$package"
-          echo "$tools_dir/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Install pinned Crush and session ID tool
-        if: matrix.harness == 'crush'
-        env:
-          MATRIX_CASE: ${{ matrix.id }}
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xxhash
-          bash scripts/ci/install_crush.sh "$RUNNER_TEMP/abyss-crush-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
-      - name: Set up Hermes Python installer
-        if: matrix.harness == 'hermes'
-        uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
-        with:
-          version: '0.12.13'
-          enable-cache: false
-      - name: Install pinned Hermes with locked dependencies
-        if: matrix.harness == 'hermes'
-        env:
-          MATRIX_CASE: ${{ matrix.id }}
-        run: bash scripts/ci/install_hermes.sh "$RUNNER_TEMP/abyss-hermes-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
-      - name: Set up Codex Linux sandbox
-        if: matrix.harness == 'codex'
-        uses: ./.github/actions/setup-codex-sandbox
-      - name: Run real headless client through Abyss
-        env:
-          ABYSS_MATRIX_API_KEY: ${{ secrets[matrix.secret] }}
-          MATRIX_CASE: ${{ matrix.id }}
-          ABYSS_AGENT_E2E_RUNTIME_ROOT: ${{ runner.temp }}/abyss-matrix-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
-        run: python3 -m scripts.agent_matrix_ci run --case "$MATRIX_CASE"
-      - name: Upload sanitized cell evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: matrix-${{ matrix.id }}
-          path: ${{ runner.temp }}/abyss-matrix-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}/artifacts
-          if-no-files-found: warn
-          retention-days: 14
+      matrix: ${{ fromJSON(needs.plan.outputs.providers) }}
+    uses: ./.github/workflows/agent-model-provider.yml
+    with:
+      cells: ${{ matrix.cells }}
+    secrets:
+      provider-key: ${{ secrets[matrix.secret] }}
 
   result:
     name: Result ${{ inputs.harness }}
