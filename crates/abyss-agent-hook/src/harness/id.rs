@@ -22,6 +22,8 @@ pub enum BuiltInHarness {
     DeepSeekHarness,
     /// Grok Build CLI model traffic.
     GrokBuild,
+    /// Kimi Code CLI model calls.
+    KimiCode,
     /// Kiro CLI model calls.
     KiroCli,
     /// Hermes Agent model traffic.
@@ -52,6 +54,7 @@ impl BuiltInHarness {
             Self::ClaudeDesktop => "claude-desktop",
             Self::DeepSeekHarness => "deepseek-harness",
             Self::GrokBuild => "grok-build",
+            Self::KimiCode => "kimi-code",
             Self::KiroCli => "kiro-cli",
             Self::Hermes => "hermes",
             Self::Cursor => "cursor",
@@ -89,6 +92,7 @@ impl HarnessId {
                 | "claude-desktop"
                 | "deepseek-harness"
                 | "grok-build"
+                | "kimi-code"
                 | "kiro-cli"
                 | "hermes"
                 | "cursor"
