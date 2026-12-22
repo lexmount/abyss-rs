@@ -32,6 +32,8 @@ pub enum BuiltInHarness {
     OpenCode,
     /// Charm Crush model traffic.
     Crush,
+    /// GitHub Copilot CLI model traffic.
+    CopilotCli,
     /// Google Antigravity CLI traffic.
     AntigravityCli,
     /// Google Antigravity desktop app traffic.
@@ -55,6 +57,7 @@ impl BuiltInHarness {
             Self::WorkBuddy => "workbuddy",
             Self::OpenCode => "opencode",
             Self::Crush => "crush",
+            Self::CopilotCli => "copilot-cli",
             Self::AntigravityCli => "antigravity-cli",
             Self::AntigravityDesktop => "antigravity-desktop",
         }
@@ -91,6 +94,7 @@ impl HarnessId {
                 | "workbuddy"
                 | "opencode"
                 | "crush"
+                | "copilot-cli"
                 | "antigravity"
         )
     }

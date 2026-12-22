@@ -222,6 +222,12 @@ session handling](opencode.md), including the limits of user-turn attribution.
 User-Agent identifies the client, and `x-session-id` groups its requests.
 Existing custom matchers for `crush` take precedence over built-in detection.
 
+[GitHub Copilot CLI](observe-github-copilot-cli.md) is enabled by default as
+`copilot-cli`. Its `copilot-agent-runtime/` User-Agent identifies the client on
+the Copilot API and on BYOK providers, and `X-Client-Session-Id` groups its
+requests. Existing custom matchers for `copilot-cli` take precedence over
+built-in detection.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing

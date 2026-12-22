@@ -161,6 +161,17 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
                 &["cli-chat-proxy.grok.com", "api.x.ai"],
             ),
             tls_rule(
+                "decrypt-github-copilot",
+                TlsDecryptionAction::Intercept,
+                true,
+                &[
+                    "api.githubcopilot.com",
+                    "api.individual.githubcopilot.com",
+                    "api.business.githubcopilot.com",
+                    "api.enterprise.githubcopilot.com",
+                ],
+            ),
+            tls_rule(
                 "decrypt-glm-api",
                 TlsDecryptionAction::Intercept,
                 true,

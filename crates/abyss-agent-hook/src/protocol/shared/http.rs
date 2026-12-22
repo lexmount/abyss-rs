@@ -12,6 +12,14 @@ pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
     {
         return Some(session);
     }
+    // Copilot CLI's X-Client-Session-Id is its resumable session UUID. The
+    // generic name is trusted only together with the Copilot runtime product.
+    if header(headers, "user-agent")
+        .is_some_and(|agent| crate::copilot_cli::version(agent).is_some())
+        && let Some(session) = header(headers, "x-client-session-id")
+    {
+        return Some(session);
+    }
     header(headers, "x-opencode-session-id")
         .or_else(|| header(headers, "x-opencode-session"))
         .or_else(|| {

@@ -73,3 +73,43 @@ fn grok_build_defaults_select_inference_hosts_and_leave_login_alone() {
         );
     }
 }
+
+#[test]
+fn copilot_cli_defaults_select_copilot_api_hosts_and_leave_github_sign_in_alone() {
+    let seeded: RuntimePolicyFile =
+        toml::from_str(abyss_broker_config::runtime::CLI_DEFAULTS).unwrap();
+    let mut omitted: RuntimePolicyFile = toml::from_str("schema_version = 1").unwrap();
+    omitted.apply_cli_defaults();
+    for policy in [seeded, omitted] {
+        policy.validate().unwrap();
+        assert!(
+            policy
+                .hooks
+                .harness_usage
+                .config
+                .enabled_for_harness("copilot-cli")
+        );
+        let rules = policy.mitm.unwrap().tls_decryption.rules;
+        let rule = rules
+            .iter()
+            .find(|rule| rule.id == "decrypt-github-copilot")
+            .unwrap();
+        assert!(rule.enabled);
+        assert_eq!(rule.action, abyss_mitm::TlsDecryptionAction::Intercept);
+        assert_eq!(
+            rule.destination_hosts,
+            [
+                "api.githubcopilot.com",
+                "api.individual.githubcopilot.com",
+                "api.business.githubcopilot.com",
+                "api.enterprise.githubcopilot.com",
+            ]
+        );
+        assert!(rules.iter().all(|rule| {
+            !rule
+                .destination_hosts
+                .iter()
+                .any(|host| host == "github.com" || host.ends_with(".github.com"))
+        }));
+    }
+}
