@@ -8,6 +8,11 @@ use crate::protocol::{
 use abyss_mitm::HttpExchange;
 
 #[must_use]
-pub fn parse_responses_exchange(exchange: &HttpExchange) -> Option<ParsedOpenAiExchange> {
-    parse_http_exchange::<ResponsesParser, _, _>(exchange, OpenAiHttpExchange::assemble_exchange)
+pub fn parse_responses_exchange(
+    exchange: &HttpExchange,
+    session_hint: Option<&str>,
+) -> Option<ParsedOpenAiExchange> {
+    parse_http_exchange::<ResponsesParser, _, _>(exchange, |exchange, request, response| {
+        OpenAiHttpExchange::assemble_exchange(exchange, request, response, session_hint)
+    })
 }

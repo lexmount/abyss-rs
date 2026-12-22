@@ -71,7 +71,7 @@ fn both_http_modes_call_one_response_parser_and_one_shared_assembler() {
             &exchange,
             |exchange, request, response| {
                 STAGES.with_borrow_mut(|stages| stages.push("assemble_exchange"));
-                OpenAiHttpExchange::assemble_exchange(exchange, request, response)
+                OpenAiHttpExchange::assemble_exchange(exchange, request, response, None)
             },
         )
         .unwrap();

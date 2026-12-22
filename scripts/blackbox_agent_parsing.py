@@ -182,7 +182,7 @@ def websocket_turns(broker):
         websocket_send(stream, b"", opcode=8)
 
 
-def check_crush(broker, plugin):
+def check_client_sessions(broker, plugin):
     """Publish Crush, DSH and Goose calls to one provider without mixing identities."""
     body = json.dumps(
         {"model": "requested", "messages": [{"role": "user", "content": "amber"}]}
@@ -218,6 +218,9 @@ def check_crush(broker, plugin):
             "dsh-session",
         ),
         # Goose sends no User-Agent; its session header identifies it.
+        ("goose", {"Agent-Session-Id": "20261222_1"}, "20261222_1"),
+        # A subagent has its own ID. The next parent turn retains the original.
+        ("goose", {"Agent-Session-Id": "20261222_2"}, "20261222_2"),
         ("goose", {"Agent-Session-Id": "20261222_1"}, "20261222_1"),
     ]:
         events = plugin.observe(send, 2)
@@ -354,7 +357,7 @@ def checks(broker, origin, endpoint):
     for inspected in [False, True]:
         plugin = Plugin(endpoint, inspected)
         try:
-            check_crush(broker, plugin)
+            check_client_sessions(broker, plugin)
             check_continue(broker, plugin)
             check_freebuff(broker, plugin)
             current = []

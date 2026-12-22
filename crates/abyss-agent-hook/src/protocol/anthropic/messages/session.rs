@@ -8,8 +8,13 @@ use crate::protocol::shared::{
     json::{collect_string_field, string_field},
 };
 
-pub(super) fn anthropic_session_id(headers: &HeaderMap, payload: &Value, host: &str) -> String {
-    provider_session_id(headers, payload).unwrap_or_else(|| {
+pub(super) fn anthropic_session_id(
+    headers: &HeaderMap,
+    payload: &Value,
+    host: &str,
+    session_hint: Option<&str>,
+) -> String {
+    provider_session_id(headers, payload, session_hint).unwrap_or_else(|| {
         format!(
             "anthropic-unattributed-{}",
             sanitize_session_component(host)
@@ -17,7 +22,11 @@ pub(super) fn anthropic_session_id(headers: &HeaderMap, payload: &Value, host: &
     })
 }
 
-fn provider_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
+fn provider_session_id(
+    headers: &HeaderMap,
+    payload: &Value,
+    session_hint: Option<&str>,
+) -> Option<String> {
     header(headers, "x-claude-code-session-id")
         .or_else(|| header(headers, "x-claude-session-id"))
         .or_else(|| header(headers, "x-deepseek-harness-session-id"))
@@ -26,34 +35,40 @@ fn provider_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
         .map(str::to_owned)
         // Resolve declared identities before the recursive search reaches tool arguments.
         .or_else(|| metadata_session_id(headers, payload))
-        .or_else(|| goose_session_id(headers))
+        .or_else(|| {
+            // On a recognized harness with a session hint, authoritative
+            // headers precede recursive searches through tool arguments.
+            session_hint.map(|hint| {
+                generic_session_header(headers)
+                    .or_else(|| cursor_conversation_id(headers))
+                    .or_else(|| header(headers, CONVERSATION_HEADER))
+                    .unwrap_or(hint)
+                    .to_owned()
+            })
+        })
         .or_else(|| collect_string_field(payload, "session_id"))
-        .or_else(|| header(headers, "session-id").map(str::to_owned))
-        .or_else(|| header(headers, "session_id").map(str::to_owned))
-        .or_else(|| header(headers, "thread-id").map(str::to_owned))
+        .or_else(|| generic_session_header(headers).map(str::to_owned))
         .or_else(|| collect_string_field(payload, "thread_id"))
         .or_else(|| collect_string_field(payload, "conversation_id"))
-        .or_else(|| {
-            // Only Cursor Local defines X-Agent-Id as its conversation ID.
-            header(headers, "user-agent")?.strip_prefix("Cursor-CLI/")?;
-            header(headers, "x-agent-id").map(str::to_owned)
-        })
-        .or_else(|| header(headers, "x-conversation-id").map(str::to_owned))
+        .or_else(|| cursor_conversation_id(headers).map(str::to_owned))
+        .or_else(|| header(headers, CONVERSATION_HEADER).map(str::to_owned))
 }
 
-/// Goose's header ranks below every product session header, but above the
-/// recursive body scans: those also read tool arguments in the history, which
-/// would otherwise move a Goose session to a tool's `session_id` value.
-fn goose_session_id(headers: &HeaderMap) -> Option<String> {
-    let cursor_conversation = header(headers, "user-agent")
-        .is_some_and(|agent| agent.starts_with("Cursor-CLI/"))
-        && header(headers, "x-agent-id").is_some();
-    let product_header = ["session-id", "session_id", "thread-id", "x-conversation-id"]
+/// Generic session headers, read in this order after the body `session_id`.
+const GENERIC_SESSION_HEADERS: [&str; 3] = ["session-id", "session_id", "thread-id"];
+/// Generic conversation header, the final header source.
+const CONVERSATION_HEADER: &str = "x-conversation-id";
+
+fn generic_session_header(headers: &HeaderMap) -> Option<&str> {
+    GENERIC_SESSION_HEADERS
         .into_iter()
-        .any(|name| header(headers, name).is_some());
-    crate::goose::session_id(headers)
-        .filter(|_| !cursor_conversation && !product_header)
-        .map(str::to_owned)
+        .find_map(|name| header(headers, name))
+}
+
+/// Only Cursor Local defines X-Agent-Id as its conversation ID.
+fn cursor_conversation_id(headers: &HeaderMap) -> Option<&str> {
+    header(headers, "user-agent")?.strip_prefix("Cursor-CLI/")?;
+    header(headers, "x-agent-id")
 }
 
 fn metadata_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {

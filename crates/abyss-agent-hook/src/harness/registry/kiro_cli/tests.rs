@@ -554,3 +554,45 @@ fn other_clients_keep_wire_text_and_session_on_both_routes() {
         );
     }
 }
+
+#[tokio::test]
+async fn responses_session_outranks_a_goose_shaped_session_header() {
+    let parser = parser(HooksConfig::default());
+    let mut call = responses(HOST, UA, "KIRO_CLI", "KIRO_CLI", "auto", "run the tests");
+    call.request
+        .headers_mut()
+        .insert("agent-session-id", "20261222_9".parse().unwrap());
+    let head = call.request.clone().map(|_| ());
+    let scope = parser
+        .inspection_scope(
+            &call.flow,
+            &head,
+            ResponseTransport::Http(call.request.body()),
+        )
+        .await
+        .unwrap();
+    let events = parser.inspect_http(&call, &scope).unwrap();
+    assert_eq!(events.len(), 2);
+    for event in &events {
+        assert_eq!(event.agent.name, "kiro-cli");
+        assert_eq!(event.session_id, "child");
+    }
+
+    // Disabling Kiro must not hand its payload-detected request to Goose.
+    let disabled: HarnessUsageConfig =
+        serde_json::from_value(json!({"harnesses":{"kiro-cli":{"enabled":false}}})).unwrap();
+    for (audit, expected) in [(true, None), (false, Some("kiro-cli"))] {
+        let detected = crate::harness::HarnessRegistry::recognize_with_payload(
+            &call.flow,
+            &call.request,
+            &disabled,
+            audit,
+            call.request.body().json(),
+        );
+        assert_eq!(
+            detected.as_ref().map(|item| item.harness_id.as_str()),
+            expected,
+            "audit={audit}"
+        );
+    }
+}

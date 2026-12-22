@@ -28,21 +28,25 @@ underscore and a decimal counter (`YYYYMMDD_N`; older releases used
 `YYYYMMDD_HHMMSS`, which has the same shape). Opaque tokens such as UUIDs are
 left unattributed.
 
-The Goose match is the registry's last resort. When another built-in detector
+Goose is the last header-based match. When a stronger built-in detector
 also matches, for example a DSH `User-Agent`, the registry discards the Goose
 match before policy filtering, so the request keeps the other client's
 identity. Disabling that client, or replacing it with a legacy custom
 matcher, never relabels its traffic as `goose`; this is the same rule as the
 Hermes and Grok Build overlaps. A matching custom harness with another name,
 such as a `goose-desktop` process matcher, also takes precedence, including
-when it is disabled. The Goose match applies only when no other built-in or
-custom identity matched.
+when it is disabled. The registry checks the Goose header before the
+[Continue CLI system prompt](observe-continue-cli.md), which any client can
+copy. Disabling Goose suppresses that match even with a copied prompt.
 
-The Chat Completions, Responses and Messages session resolvers read the same
-header, with the same shape check, after every product session header and
-request-metadata session. On Messages it ranks above the recursive body scans
-for `session_id`, `thread_id` and `conversation_id`, because those scans also
-read tool arguments in the history. It still yields to Cursor Local's
+The hook passes a borrowed session hint only for requests attributed to
+`goose`. A different client with a Goose-shaped header keeps its own
+session fallback, even if it supplied no product ID. The Chat Completions,
+Responses and Messages resolvers use that hint after every product header and
+request-metadata session, including the Kiro CLI Responses conversation ID.
+On Messages it ranks above the recursive body scans for `session_id`,
+`thread_id` and `conversation_id`, because those scans also read tool
+arguments in the history. It still yields to Cursor Local's
 `X-Agent-Id` and to the `X-Conversation-Id`, `Session-Id`, `Session_Id` and
 `Thread-Id` headers. All calls of one Goose session, including resumed turns,
 therefore land in one Abyss session. Goose does not use the Responses
@@ -74,8 +78,8 @@ overrides under the same key apply to both sides of each exchange.
 Earlier policies could define `goose` as a custom harness with
 `process_names` or `application_ids` matchers. Those policies still load and
 their matchers keep precedence over the built-in detector, like the
-`chatgpt-web`, `crush` and `grok-build` legacy entries. A `goose` entry with no
-matchers configures the built-in harness.
+`chatgpt-web`, `crush`, `grok-build` and `kiro-cli` legacy entries. A `goose`
+entry with no matchers configures the built-in harness.
 
 No new TLS decryption rule is needed. The default OpenAI and Anthropic hosts
 are already intercepted. Other providers, gateways or local servers need the
@@ -117,4 +121,9 @@ The live run sends a multi-turn Goose session with `shell` tool calls through
 the broker and delivery plugin built from this change into a standalone
 backend. It compares the stored sessions with Goose's own session records.
 It also runs real Codex and DSH sessions to confirm their attribution is
-unchanged. The PR records the commands, versions and observations.
+unchanged. [PR #154](https://github.com/lexmount/abyss-rs/pull/154) records the
+commands, versions and observations. Check the Responses stream both directly
+and through the broker. The local provider must supply the event sequence
+number and response model expected by Goose. Compare exported messages,
+tool calls, tool results and cumulative usage after a resume and verify
+that a distinct subagent ID never enters the parent session.

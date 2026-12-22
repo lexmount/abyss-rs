@@ -224,9 +224,16 @@ impl AgentResponseParser {
             return Vec::new();
         };
         let provider = ProviderResolver::resolve(&http_host(exchange), protocol);
+        // Agent-Session-Id is generic. Only interpret it as a Goose ID
+        // after the registry has resolved built-in and configured identities.
+        let session_hint = if scope.harness() == crate::BuiltInHarness::Goose.id() {
+            crate::goose::session_id(exchange.request.headers())
+        } else {
+            None
+        };
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
-                parse_openai_exchange(exchange, protocol).map(|parsed| {
+                parse_openai_exchange(exchange, protocol, session_hint).map(|parsed| {
                     self.normalize_http(
                         exchange,
                         scope,
@@ -237,7 +244,7 @@ impl AgentResponseParser {
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
-                parse_anthropic_messages_exchange(exchange)
+                parse_anthropic_messages_exchange(exchange, session_hint)
                     .map(|parsed| self.normalize_http(exchange, scope, &provider, &parsed, None))
             }
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeWeb(

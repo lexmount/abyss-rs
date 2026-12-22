@@ -352,12 +352,18 @@ async fn tool_arguments_in_the_history_do_not_move_a_goose_session() {
         json!("tool-scope");
     exchanges[1]["request"]["messages"][1]["content"][0]["input"]["thread_id"] =
         json!("tool-thread");
-    let scenario = Scenario::new(json!({}));
-    scenario.replay(&exchanges.to_string(), None).await;
-    let events = scenario.sink.0.lock();
-    assert_eq!(events.len(), 4);
-    assert_goose_session(&events, "20261222_2");
-    drop(events);
+    for expected in ["20261222_2", "gateway-scope"] {
+        if expected == "gateway-scope" {
+            for exchange in exchanges.as_array_mut().unwrap() {
+                exchange["headers"]["session-id"] = json!(expected);
+            }
+        }
+        let scenario = Scenario::new(json!({}));
+        scenario.replay(&exchanges.to_string(), None).await;
+        let events = scenario.sink.0.lock();
+        assert_eq!(events.len(), 4);
+        assert_goose_session(&events, expected);
+    }
 }
 
 #[tokio::test]
@@ -388,4 +394,41 @@ async fn a_configured_custom_identity_outranks_the_goose_header() {
     }}}));
     disabled.replay(MESSAGES, Some(&desktop)).await;
     assert!(disabled.sink.0.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_goose_shaped_header_cannot_regroup_another_clients_calls() {
+    for path in ["/v1/responses", "/v1/chat/completions", "/v1/messages"] {
+        for custom in [false, true] {
+            let policy = json!({"harness_usage": {"config": {"harnesses": {
+                "desktop": {"matchers": [{"process_names": ["desktop"]}]}
+            }}}});
+            let scenario = Scenario::new(policy);
+            let process =
+                custom.then(|| SourceProcess::new(None, Some("desktop".to_owned()), None));
+            let agent = if custom {
+                "desktop"
+            } else {
+                "deepseek-harness"
+            };
+            let mut headers = if custom {
+                Vec::new()
+            } else {
+                vec![("user-agent", "deepseek-harness/0.2.0")]
+            };
+            scenario
+                .http_from_source(&headers, path, "first", process.clone())
+                .await;
+            headers.push(("agent-session-id", "20261222_42"));
+            scenario
+                .http_from_source(&headers, path, "second", process)
+                .await;
+            let events = scenario.sink.0.lock();
+            assert_eq!(events.len(), 4);
+            for event in events.iter() {
+                assert_eq!(event.agent.name, agent);
+                assert_eq!(event.session_id, events[0].session_id, "{path} {agent}");
+            }
+        }
+    }
 }

@@ -176,16 +176,17 @@ fn request_and_observation_share_each_http_dialect_projection() {
         );
         let (conversation, model) = match path {
             "/v1/responses" => {
-                let parsed = openai::responses::parse_responses_exchange(&exchange).unwrap();
+                let parsed = openai::responses::parse_responses_exchange(&exchange, None).unwrap();
                 (parsed.request_conversation, parsed.model)
             }
             "/v1/chat/completions" => {
                 let parsed =
-                    openai::chat_completions::parse_chat_completions_exchange(&exchange).unwrap();
+                    openai::chat_completions::parse_chat_completions_exchange(&exchange, None)
+                        .unwrap();
                 (parsed.request_conversation, parsed.model)
             }
             "/v1/messages" => {
-                let parsed = anthropic::parse_anthropic_messages_exchange(&exchange).unwrap();
+                let parsed = anthropic::parse_anthropic_messages_exchange(&exchange, None).unwrap();
                 assert_eq!(inspected.previous_response_id, parsed.previous_response_id);
                 (parsed.request_conversation, parsed.model)
             }
