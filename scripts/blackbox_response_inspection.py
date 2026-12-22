@@ -6,6 +6,7 @@ import concurrent.futures
 import gzip
 import hashlib
 import json
+import socket
 import socketserver
 import sys
 import tempfile
@@ -18,6 +19,7 @@ from blackbox_request_blocking import (
     NextHop,
     Plugin,
     exact,
+    read_all,
     read_frame,
     read_head,
     request,
@@ -261,6 +263,63 @@ def observe_completed_exchanges(broker, endpoint):
     )
 
 
+CONTINUE_INSTRUCTIONS = (
+    "You are an agent in the Continue CLI. Use the tools.\n<env>\n"
+    "Working directory: /home/dev/lantern\n</env>"
+)
+
+
+def continue_body_identity(broker, endpoint):
+    """Recognize a gzip-encoded Continue CLI upload that has no client header."""
+    body = gzip.compress(
+        json.dumps(
+            {
+                "model": "fixture",
+                "instructions": CONTINUE_INSTRUCTIONS,
+                "input": [{"role": "user", "content": "continue-response"}],
+            }
+        ).encode(),
+        mtime=0,
+    )
+
+    def send():
+        with socket.create_connection(broker.address, timeout=12) as stream:
+            stream.sendall(
+                b"POST http://plain.invalid:80/v1/responses HTTP/1.1\r\n"
+                b"Host: plain.invalid\r\nUser-Agent: OpenAI/JS 5.23.2\r\n"
+                b"Content-Type: application/json\r\nContent-Encoding: gzip\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode()
+                + body
+            )
+            return read_all(stream)
+
+    plugin = Plugin(endpoint, capabilities=["agent_response", "agent_events"])
+    try:
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            client = pool.submit(send)
+            inspected = read_frame(plugin.stream)
+            assert inspected["type"] == "inspect_agent_response", inspected
+            write_frame(
+                plugin.stream,
+                {
+                    "type": "inspect_response",
+                    "request_id": inspected["context"]["request_id"],
+                    "decision": {"action": "allow"},
+                },
+            )
+            assert client.result(timeout=5).startswith(b"HTTP/1.1 200")
+            events = [read_frame(plugin.stream)["event"] for _ in range(2)]
+        for event in inspected["context"]["events"] + events:
+            assert event["agent"]["name"] == "continue-cli", event["agent"]
+            assert event["session_id"].startswith("flow-"), event["session_id"]
+    finally:
+        plugin.close()
+    print(
+        "PASS a compressed Continue CLI upload is recognized from its body for response inspection",
+        flush=True,
+    )
+
+
 def parallel_responses(broker, endpoint):
     first_waiting, release = threading.Event(), threading.Event()
     observer = Plugin(endpoint, capabilities=["agent_events"])
@@ -383,6 +442,7 @@ def same_stream_order(broker, endpoint):
 
 def exercise(broker, endpoint, origin):
     observe_completed_exchanges(broker, endpoint)
+    continue_body_identity(broker, endpoint)
     parallel_responses(broker, endpoint)
     same_stream_order(broker, endpoint)
     seen = []

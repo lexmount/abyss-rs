@@ -208,6 +208,53 @@ def check_crush(broker, plugin):
             assert event["conversation"]["entries"][0]["text"] == text
 
 
+CONTINUE_SYSTEM = (
+    "You are an agent in the Continue CLI. Given the user's prompt, you should use"
+    " the tools available to you to answer the user's question.\n<env>\n"
+    "Working directory: /home/dev/lantern\nIs directory a git repo: false\n</env>"
+)
+
+
+def check_continue(broker, plugin):
+    """Check Continue CLI attribution and shared session handling."""
+
+    def send(messages, headers):
+        body = json.dumps({"model": "requested", "messages": messages})
+        client = http.client.HTTPConnection(*broker.address, timeout=5)
+        try:
+            client.request(
+                "POST",
+                "http://plain.invalid:80/v1/chat/completions",
+                body,
+                {"User-Agent": "OpenAI/JS 5.23.2", **headers},
+            )
+            response = client.getresponse()
+            assert response.status == 200
+            json.load(response)
+        finally:
+            client.close()
+
+    system = {"role": "system", "content": CONTINUE_SYSTEM}
+    first = [system, {"role": "user", "content": "Read notes.txt"}]
+    resumed = first + [
+        {"role": "assistant", "content": "The window is in December."},
+        {"role": "user", "content": "Now count marker.txt"},
+    ]
+    for messages in [first, resumed]:
+        events = plugin.observe(lambda: send(messages, {}), 2)
+        request, response = events
+        assert [event["side"] for event in events] == ["request", "response"]
+        assert {event["agent"]["name"] for event in events} == {"continue-cli"}
+        assert request["session_id"] == response["session_id"]
+        assert request["session_id"].startswith("flow-")
+
+    events = plugin.observe(lambda: send(first, {"session-id": "from-header"}), 2)
+    assert {event["session_id"] for event in events} == {"from-header"}
+
+    events = plugin.observe(lambda: send(first, {"Originator": "codex_cli_rs"}), 2)
+    assert {event["agent"]["name"] for event in events} == {"codex"}
+
+
 def checks(broker, origin, endpoint):
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
@@ -235,6 +282,7 @@ def checks(broker, origin, endpoint):
         plugin = Plugin(endpoint, inspected)
         try:
             check_crush(broker, plugin)
+            check_continue(broker, plugin)
             current = []
             for path, content in cases:
                 content = dict(content, model=" requested ")
@@ -301,7 +349,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush and DSH attribution, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI and DSH attribution, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

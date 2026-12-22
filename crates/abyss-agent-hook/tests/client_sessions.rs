@@ -37,6 +37,8 @@ struct Scenario {
 mod claude;
 #[path = "client_sessions/cline_cli.rs"]
 mod cline_cli;
+#[path = "client_sessions/continue_cli.rs"]
+mod continue_cli;
 #[path = "client_sessions/crush.rs"]
 mod crush;
 #[path = "client_sessions/grok_build.rs"]
