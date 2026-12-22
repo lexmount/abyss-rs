@@ -1,6 +1,7 @@
 //! Internal normalized event model for producing public Agent events.
 
 mod anthropic;
+mod aws;
 mod gemini;
 mod openai;
 
@@ -310,7 +311,11 @@ pub fn normalize_exchange<E>(
 where
     E: NormalizableExchange,
 {
-    let parts = parsed.event_parts(detection, provider);
+    let mut parts = parsed.event_parts(detection, provider);
+    // Apply the winning client's session before deriving either side's event ID.
+    if let Some(session) = &declaration.session_id {
+        parts.session_id.clone_from(session);
+    }
     let continuation = parsed.continuation();
     // Only the traffic names these; without a declaration the events carry none.
     let declared = Declared {

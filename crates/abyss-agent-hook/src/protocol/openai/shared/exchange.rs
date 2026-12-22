@@ -12,7 +12,7 @@ pub struct ParsedOpenAiExchange {
     /// `generate: false` disables it; server frames and HTTP exchanges carry none.
     pub generates_output: Option<bool>,
     /// Session/thread ID used to group turns. HTTP uses the provider conversation
-    /// ID, then client session headers, then a request-derived fallback.
+    /// ID, then client session headers or metadata, then a request-derived fallback.
     pub session_id: String,
     /// Hash of method, host, path, and request body for fallback correlation.
     pub request_hash: String,

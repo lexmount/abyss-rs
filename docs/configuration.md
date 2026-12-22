@@ -34,6 +34,10 @@ Linux reuses the matching installed CA and a healthy, authenticated CLI-owned
 broker without sudo. First-time CA installation, service startup, an explicit
 service-user selection, or a requested port change can still require sudo.
 
+[Kiro CLI](observe-kiro-cli.md) uses the built-in `kiro-cli` harness.
+Its setup guide covers the model hosts, certificate bundle and how to
+enable observation with an existing policy.
+
 The CLI's packaged policy enables DeepSeek Harness and intercepts
 `api.deepseek.com`, `open.bigmodel.cn`, `api.z.ai`, `api.moonshot.cn`, and
 `api.moonshot.ai`, and the Qwen API hosts listed below. DSH Web (`dsh web`),
@@ -229,7 +233,8 @@ headers](cursor.md). The ordinary Cursor cloud CLI uses a separate, unsupported
 RPC protocol.
 
 Cline CLI is built in as `cline-cli` and enabled by default. Its explicit
-`X-CLIENT-TYPE: cline-cli` declaration identifies the terminal client; see
+`X-CLIENT-TYPE: cline-cli` declaration identifies the terminal client. Existing custom `cline-cli` matchers keep
+precedence over built-in detection. See
 [Cline CLI session attribution](cline-cli.md) for provider support and limits.
 
 OpenCode is built in as `opencode` and enabled by default. Its native User-Agent

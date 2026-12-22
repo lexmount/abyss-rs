@@ -25,6 +25,8 @@ pub struct DeclarationSource<'a> {
 /// What the Agent declared about a request; empty when it declared nothing.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AgentDeclaration {
+    /// Explicit client session that takes precedence over protocol fallbacks.
+    pub session_id: Option<String>,
     /// What the Agent made the call for.
     pub purpose: Option<EventPurpose>,
     /// Subagent the request belongs to; absent on the main agent's requests.

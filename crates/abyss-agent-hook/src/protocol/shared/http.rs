@@ -21,10 +21,12 @@ pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
             (agent.starts_with("opencode/") || crate::crush::version(agent).is_some())
                 .then_some(session)
         })
-        .or_else(|| {
-            // X-Task-ID is a session only in the Cline CLI client contract.
-            (header(headers, "x-client-type")? == "cline-cli")
-                .then(|| header(headers, "x-task-id"))
-                .flatten()
-        })
+}
+
+/// The Kiro runtime serves both AWS JSON and Responses.
+pub fn is_kiro_runtime_host(host: &str) -> bool {
+    matches!(
+        host,
+        "runtime.us-east-1.kiro.dev" | "runtime.eu-central-1.kiro.dev"
+    )
 }

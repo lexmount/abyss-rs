@@ -59,7 +59,7 @@ impl Setting {
     pub(super) fn rows(hooks: &HooksConfig) -> Box<[(Self, Toggle)]> {
         use BuiltInHarness::{
             ChatGpt, ChatGptWeb, ClaudeCode, ClaudeDesktop, ClineCli, Codex, Crush, Cursor,
-            DeepSeekHarness, GrokBuild, Hermes, OpenCode, WorkBuddy,
+            DeepSeekHarness, GrokBuild, Hermes, KiroCli, OpenCode, WorkBuddy,
         };
         let usage = &hooks.harness_usage;
         let ids: BTreeSet<_> = [
@@ -67,13 +67,14 @@ impl Setting {
             ChatGptWeb,
             ClaudeCode,
             ClaudeDesktop,
+            ClineCli,
             Codex,
             Crush,
             Cursor,
             DeepSeekHarness,
             GrokBuild,
             Hermes,
-            ClineCli,
+            KiroCli,
             OpenCode,
             WorkBuddy,
         ]
@@ -129,6 +130,26 @@ impl Setting {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kiro_cli_has_one_toggle_with_or_without_an_override() {
+        let mut hooks = HooksConfig::default();
+        let kiro_rows = |hooks: &HooksConfig| {
+            Setting::rows(hooks)
+                .iter()
+                .filter(|(setting, _)| setting.label() == "kiro-cli")
+                .map(|(_, toggle)| toggle.label())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kiro_rows(&hooks), ["On"]);
+        CaptureChange::Harness {
+            harness: BuiltInHarness::KiroCli.into(),
+            enabled: false,
+        }
+        .apply(&mut hooks)
+        .unwrap();
+        assert_eq!(kiro_rows(&hooks), ["Off"]);
+    }
 
     #[test]
     fn context_toggle_includes_independent_categories_and_harness_overrides() {

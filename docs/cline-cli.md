@@ -38,7 +38,7 @@ as streaming OpenAI Chat Completions.
 Cline CLI --HTTP(S)--> broker MITM --> HarnessRegistry::recognize_request
                                            ClineCliDetector: X-CLIENT-TYPE == "cline-cli"
                                        --> Chat Completions parser (model, entries, tools, usage)
-                                           session_id: client_session_id -> X-Task-ID
+                                           HarnessRegistry::declare -> X-Task-ID
                                        --> AgentEvent { agent.name = "cline-cli", session_id = task }
 ```
 
@@ -47,16 +47,14 @@ Cline CLI --HTTP(S)--> broker MITM --> HarnessRegistry::recognize_request
   existing built-in detectors, so a request that also carries another client's
   explicit identity keeps its previous result. Existing detectors never match
   on `X-CLIENT-TYPE`, so their results are unchanged.
-- **Session.** Sessions stay a protocol-layer responsibility. The shared
-  client session helper `client_session_id`, used by the OpenAI and Anthropic
-  protocol families, reads `X-Task-ID` only when the same request declares
-  `X-CLIENT-TYPE: cline-cli`, after the Grok Build, OpenCode and Crush rules
-  in the same client-gated style as the generic `X-Session-ID` rule of
-  OpenCode and Crush. Request and response events and their event IDs
-  therefore carry the task ID. A missing or blank `X-Task-ID` keeps the
-  protocol fallback, and other clients' `X-Task-ID` values are ignored because
-  the generic header has task semantics only in Cline's contract. Cline does
-  not declare user turns, so no turn ID is inferred.
+- **Session.** The registry reads `X-Task-ID` as a session declaration only
+  when Cline CLI wins recognition and the CLI surface header is present.
+  The normalizer applies it before generating event IDs for both sides.
+  Reading a task header in the shared protocol parser could redirect a
+  higher-priority client's session, including a Cursor conversation or a
+  Kiro payload-based session. Their protocol metadata stays authoritative.
+  A missing or blank task ID keeps the protocol fallback. Cline does not
+  declare user turns, so no turn ID is inferred.
 - **Protocol content.** The existing Chat Completions parser owns the model,
   conversation entries, tool calls and results, and token usage. No storage,
   plugin protocol or dashboard change is needed.
@@ -73,7 +71,10 @@ Cline CLI --HTTP(S)--> broker MITM --> HarnessRegistry::recognize_request
   `abyss config harness disable|enable cline-cli`. New CLI policies add the TLS
   rule `decrypt-cline-api` for `api.cline.bot` only; the Cline web app and
   account hosts stay in passthrough. Existing policies need the rule added
-  explicitly (see [configuration](configuration.md)).
+  explicitly (see [configuration](configuration.md)). As for Kiro and Crush,
+  a pre-existing custom `cline-cli` process matcher replaces automatic detection.
+  This preserves policy loading on upgrades. The task header still requires
+  the CLI surface declaration.
 
 ## Limits
 
@@ -114,4 +115,4 @@ Abyss session.
 - Live acceptance runs the real Cline CLI 3.0.77 through the broker, delivery
   plugin and standalone backend built from this branch, including a resumed
   task, and runs real `codex` and `dsh` to confirm their attribution. Results
-  are recorded in the pull request.
+  are recorded in [PR #149](https://github.com/lexmount/abyss-rs/pull/149).

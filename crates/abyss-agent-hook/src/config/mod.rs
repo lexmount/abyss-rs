@@ -472,7 +472,6 @@ mod tests {
             "hermes",
             "cursor",
             "workbuddy",
-            "cline-cli",
             "opencode",
             "antigravity-cli",
             "antigravity-desktop",

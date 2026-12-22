@@ -120,3 +120,106 @@ async fn undeclared_task_falls_back_and_other_clients_ignore_the_task_header() {
         assert_eq!(event.session_id, "grok-session");
     }
 }
+
+#[tokio::test]
+async fn task_header_cannot_redirect_another_clients_session_or_fallback() {
+    for (agent, session, expected) in [
+        (
+            "Cursor-CLI/1.0",
+            Some(("x-agent-id", "cursor-id")),
+            "cursor",
+        ),
+        (
+            "Charm-Crush/v1.1.0",
+            Some(("x-session-id", "crush-id")),
+            "crush",
+        ),
+        (
+            "opencode/1.0",
+            Some(("x-opencode-session-id", "opencode-id")),
+            "opencode",
+        ),
+        ("Charm-Crush/v1.1.0", None, "crush"),
+    ] {
+        let scenario = Scenario::new(json!({}));
+        let mut headers = vec![
+            ("user-agent", agent),
+            ("x-client-type", "cline-cli"),
+            ("x-task-id", "foreign-task"),
+        ];
+        headers.extend(session);
+        scenario.http(&headers, PATH, "reply").await;
+        let events = scenario.sink.0.lock();
+        assert_eq!(events.len(), 2);
+        for event in events.iter() {
+            assert_eq!(event.agent.name, expected);
+            if let Some((_, id)) = session {
+                assert_eq!(event.session_id, id);
+            } else {
+                assert!(event.session_id.starts_with("flow-"));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn missing_task_keeps_fallback_and_content_settings_do_not_hide_usage() {
+    let scenario = Scenario::new(json!({"harness_usage":{"config":{"harnesses":{
+        "cline-cli": {"content": {"conversation_text": false, "tool_calls": false}}
+    }}}}));
+    scenario
+        .http(&[("x-client-type", "cline-cli")], PATH, "reply")
+        .await;
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 2);
+    for event in events.iter() {
+        assert_eq!(event.agent.name, "cline-cli");
+        assert!(event.session_id.starts_with("flow-"));
+        assert!(
+            event
+                .omitted
+                .contains(&super::ContentCategory::ConversationText)
+        );
+        assert!(event.omitted.contains(&super::ContentCategory::ToolContent));
+        assert!(
+            event
+                .conversation
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .all(|entry| entry.text.is_empty())
+        );
+        assert!(event.token_usage.total_tokens > 0);
+    }
+}
+
+#[tokio::test]
+async fn legacy_process_matcher_overrides_detection_without_claiming_generic_task_ids() {
+    let scenario = Scenario::new(json!({"harness_usage":{"config":{"harnesses":{
+        "cline-cli": {"matchers": [{"process_names": ["legacy-cline"]}]}
+    }}}}));
+    scenario
+        .http(&[("x-client-type", "cline-cli")], PATH, "unmatched")
+        .await;
+    assert!(scenario.sink.0.lock().is_empty());
+    scenario
+        .http_from_source(
+            &[("x-task-id", "unrelated")],
+            PATH,
+            "matched",
+            Some(super::SourceProcess::new(
+                None,
+                Some("legacy-cline".to_owned()),
+                None,
+            )),
+        )
+        .await;
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 2);
+    for event in events.iter() {
+        assert_eq!(event.agent.name, "cline-cli");
+        assert!(event.agent.version.is_none());
+        assert!(event.session_id.starts_with("flow-"));
+    }
+}

@@ -1,0 +1,32 @@
+name: Headless provider matrix
+
+on:
+  workflow_call:
+    inputs:
+      cells:
+        required: true
+        type: string
+    secrets:
+      provider-key:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  cells:
+    name: ${{ matrix.model }} / ${{ matrix.protocol }}
+    strategy:
+      # Bound admission requests even for large model overrides. Other
+      # providers have their own matrix and repository-wide admission queue.
+      max-parallel: 3
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.cells) }}
+    uses: ./.github/workflows/agent-model-cell.yml
+    with:
+      harness: ${{ matrix.harness }}
+      provider: ${{ matrix.provider }}
+      id: ${{ matrix.id }}
+    secrets:
+      provider-key: ${{ secrets.provider-key }}
