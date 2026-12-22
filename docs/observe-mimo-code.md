@@ -29,8 +29,9 @@ request looked like this:
 ## Detection and session identity
 
 `MimoCodeDetector` accepts `mimocode/<version>` only as the leading User-Agent
-product. This reuses the parser shared with Crush and Kimi Code. The provider,
-its hostname and the model name do not matter. MiMo models called by other
+product. This reuses the parser shared with Crush and Kimi Code. The provider's
+hostname and the model name do not matter, as long as the provider SDK forwards the
+CLI's headers. MiMo models called by other
 clients keep those clients' identities. The update and catalog requests use a
 different, multi-segment product and are not model calls.
 
@@ -57,17 +58,20 @@ active session.
   through OpenCode Go are the exception, because that gateway's
   `x-opencode-session` carries the session ID. Passing `--title` avoids the title
   request.
+- Two bundled provider packages do not forward the CLI's per-call headers. This
+  comes from reading MiMo Code 0.1.18 and those packages, not from a capture:
+  - Cloudflare AI Gateway requests, including session requests, carry no
+    `mimocode/` User-Agent on the HTTP request and are not recognized.
+  - GitLab agentic chat models send a `mimocode/` User-Agent from the provider
+    configuration but no `x-session-affinity`. Their session requests are
+    attributed to `mimo-code` with the protocol's fallback session. The
+    `duo-workflow-*` models use another transport without this User-Agent.
 - In 0.1.18 the goal judge, agent generation and `mimo llm-server` (which serves
-  other clients) call the provider SDK without the CLI's session headers. What
-  they send depends on the provider:
-  - With most providers nothing names MiMo Code, so these calls and their tokens
-    are not observed.
-  - The xAI and GitHub Copilot sign-in plugins and the Cloudflare and GitLab
-    providers set a `mimocode/` User-Agent themselves. According to the source,
-    calls through them are attributed to `mimo-code` with the protocol's fallback
-    session.
-  - `mimo llm-server` through the built-in `openai` provider sends an `opencode/`
-    User-Agent and is attributed to `opencode`.
+  other clients) do not add the CLI's User-Agent or session header to their calls.
+  They are not observed unless the selected provider sets a `mimocode/`
+  User-Agent itself, as the xAI and GitHub Copilot sign-ins do; then they use the
+  fallback session. Through the built-in `openai` provider, `mimo llm-server` sends
+  an `opencode/` User-Agent and is attributed to `opencode`.
 - No user-turn or subagent identifier is sent, so `turn_id` and `subagent_id`
   stay empty.
 - The User-Agent does not distinguish terminal and headless use of the `mimo`
