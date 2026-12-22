@@ -316,9 +316,11 @@ where
     // its own conversation comes next. Read both before the content policy
     // omits the text and before deriving either side's event ID.
     let conversation = parts.request_conversation;
-    if let Some(session) = declaration.session_id.as_deref().or_else(|| {
-        HarnessRegistry::conversation_session(&detection.harness_id, conversation)
-    }) {
+    if let Some(session) = declaration
+        .session_id
+        .as_deref()
+        .or_else(|| HarnessRegistry::conversation_session(detection, conversation))
+    {
         session.clone_into(&mut parts.session_id);
     }
     let continuation = parsed.continuation();

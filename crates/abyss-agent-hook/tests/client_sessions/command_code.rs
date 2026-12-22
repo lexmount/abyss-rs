@@ -85,3 +85,45 @@ async fn direct_provider_identity_requires_the_leading_product_and_obeys_policy(
         .await;
     assert!(disabled.sink.0.lock().is_empty());
 }
+
+#[tokio::test]
+async fn legacy_process_matcher_overrides_detection_without_reading_the_scratchpad() {
+    let scenario = Scenario::new(json!({"harness_usage":{"config":{"harnesses":{
+        "command-code-cli": {"matchers": [{"process_names": ["legacy-cmd"]}]}
+    }}}}));
+    let system = format!(
+        "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/project/{SESSION}/scratchpad\n</scratchpad>"
+    );
+    let request = json!({"model":"probe-model","messages":[
+        {"role":"system","content":system},{"role":"user","content":"hello"}
+    ]});
+    let response = json!({"id":"completion","model":"probe-model",
+        "choices":[{"message":{"role":"assistant","content":"hello"}}]});
+    for (user_agent, process) in [(USER_AGENT, None), ("node", Some("legacy-cmd"))] {
+        let mut flow = Scenario::flow();
+        flow.source_process =
+            process.map(|name| SourceProcess::new(None, Some(name.to_owned()), None));
+        let req = Request::post("/v1/chat/completions")
+            .header("host", "provider.example")
+            .header("user-agent", user_agent)
+            .body(CapturedBody::from_bytes(request.to_string().into()))
+            .unwrap();
+        let res = Response::builder()
+            .header("content-type", "application/json")
+            .body(CapturedBody::from_bytes(response.to_string().into()))
+            .unwrap();
+        scenario
+            .hook
+            .on_http_exchange(&HttpExchange::new(flow, req, res))
+            .await
+            .unwrap();
+    }
+    // The configured matcher replaces the User-Agent detector entirely.
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 2);
+    for event in events.iter() {
+        assert_eq!(event.agent.name, "command-code-cli");
+        assert!(event.agent.version.is_none());
+        assert_ne!(event.session_id, SESSION);
+    }
+}

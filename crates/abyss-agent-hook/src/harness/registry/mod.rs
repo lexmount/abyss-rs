@@ -191,11 +191,14 @@ impl HarnessRegistry {
     /// conversation. Agents that declare no session there yield `None`.
     #[must_use]
     pub fn conversation_session<'a>(
-        harness_id: &HarnessId,
+        detection: &HarnessDetection,
         conversation: &'a Conversation,
     ) -> Option<&'a str> {
-        match harness_id.as_str() {
-            id if id == BuiltInHarness::CommandCodeCli.id() => {
+        match detection.harness_id.as_str() {
+            // Only the built-in detector reports a version. A custom process
+            // matcher under the same name does not establish Command Code's
+            // prompt contract, so its system text is not treated as a session.
+            id if id == BuiltInHarness::CommandCodeCli.id() && detection.version.is_some() => {
                 command_code::session_id(conversation)
             }
             _ => None,
