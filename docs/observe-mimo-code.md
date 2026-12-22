@@ -57,12 +57,17 @@ active session.
   through OpenCode Go are the exception, because that gateway's
   `x-opencode-session` carries the session ID. Passing `--title` avoids the title
   request.
-- In 0.1.18 the goal judge and agent generation call the provider SDK without
-  the CLI's headers. Nothing on the wire names MiMo Code, so these calls and their
-  tokens are not observed.
-- `mimo llm-server` serves other clients and is not a CLI session. Its requests
-  carry no MiMo Code product either; through the built-in `openai` provider they
-  carry an `opencode/` User-Agent and are attributed to `opencode`.
+- In 0.1.18 the goal judge, agent generation and `mimo llm-server` (which serves
+  other clients) call the provider SDK without the CLI's session headers. What
+  they send depends on the provider:
+  - With most providers nothing names MiMo Code, so these calls and their tokens
+    are not observed.
+  - The xAI and GitHub Copilot sign-in plugins and the Cloudflare and GitLab
+    providers set a `mimocode/` User-Agent themselves. According to the source,
+    calls through them are attributed to `mimo-code` with the protocol's fallback
+    session.
+  - `mimo llm-server` through the built-in `openai` provider sends an `opencode/`
+    User-Agent and is attributed to `opencode`.
 - No user-turn or subagent identifier is sent, so `turn_id` and `subagent_id`
   stay empty.
 - The User-Agent does not distinguish terminal and headless use of the `mimo`
