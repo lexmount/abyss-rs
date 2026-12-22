@@ -1,19 +1,24 @@
 # Kimi Code sessions on Anthropic Messages
 
 This change completes the `kimi-code` harness introduced in
-[Observing Kimi Code CLI](observe-kimi-code.md) for provider entries of type
-`anthropic`, and backs the harness with recorded CLI sessions.
+[Observing Kimi Code CLI](observe-kimi-code.md) for models that use Anthropic
+Messages, and backs the harness with recorded CLI sessions.
 
 ## Problem
 
 Kimi Code CLI declares one session ID per conversation and keeps it when the
-session is resumed. Where it travels depends on the provider type:
+session is resumed. Where it travels depends on the wire protocol:
 
-| `type` in `config.toml` | Request | Session ID field |
+| Protocol | Request | Session ID field |
 | --- | --- | --- |
-| `kimi`, `openai` | `/chat/completions` | `prompt_cache_key` |
+| `openai` | `/chat/completions` | `prompt_cache_key` |
 | `openai_responses` | `/responses` | `prompt_cache_key` |
-| `anthropic` | `/v1/messages` | `metadata.user_id` |
+| `anthropic` | `/messages` | `metadata.user_id` |
+
+The provider `type` in `config.toml` sets the default protocol, and a model's
+own `protocol` overrides it. A provider of type `kimi` defaults to Chat
+Completions but can also use the other two. The service can choose the protocol
+for managed Kimi models, so first-party models can use Messages as well.
 
 The value is `session_<uuid>` in every case, and every request carries the
 `kimi-code-cli/<version>` User-Agent product. The table was recorded from
@@ -51,6 +56,9 @@ their old session ID.
 - An `[identity]` section in the CLI's configuration can replace the
   User-Agent product. Such a client no longer declares itself as Kimi Code and
   is not recognized.
+- The recorded sessions use the default protocol of the `kimi`, `openai`,
+  `openai_responses` and `anthropic` provider types. For the `kimi` type on
+  Messages and Responses, only the request fields above were checked.
 - `bedrock`, `google-genai` and `vertexai` provider entries were not recorded.
 - The subscription endpoint `api.kimi.com` needs its own TLS rule, as described
   in the [setup guide](observe-kimi-code.md).

@@ -1,9 +1,10 @@
 //! Replays sessions recorded from a real Kimi Code CLI 2.10.2 process.
 //!
 //! Each fixture holds one session that read a file, ended, and was resumed by a
-//! new process for a second file. The wire exchanges are verbatim except that
-//! device headers are absent. `record` is the CLI's own account of the session,
-//! so the expectations do not come from the parser under test.
+//! new process for a second file. Request documents and response streams are as
+//! recorded; of the request headers, only the identifying and protocol ones are
+//! kept. `record` is the CLI's own account of the session, so the expectations
+//! do not come from the parser under test.
 
 use abyss_agent_hook::HooksConfig;
 use abyss_plugin_protocol::event::{AgentEvent, EntryRole};
@@ -58,7 +59,7 @@ struct Exchange {
 }
 
 impl Captured {
-    /// One session per provider type the CLI offers for these protocols.
+    /// One session per provider type, each on that type's default protocol.
     fn all() -> [Self; 4] {
         [
             include_str!("../fixtures/kimi/captured/moonshot-chat-completions.json"),
