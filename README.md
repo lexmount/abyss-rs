@@ -130,8 +130,8 @@ to install, configure, and start it independently.
 
 The [NetBird client](crates/abyss-netbird) can serve as the Broker's single
 authenticated SOCKS5 upstream. It handles Management, Signal, ICE, name
-resolution and access checks. The [WireGuard driver](crates/abyss-wireguard)
-runs over the selected direct UDP channel.
+resolution and access checks. The embedded SDK selects a direct or relayed
+WireGuard path. The [fixed WireGuard driver](crates/abyss-wireguard) stays separate.
 
 ## Plugin
 

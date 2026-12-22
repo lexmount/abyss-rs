@@ -10,7 +10,6 @@ members = [
     "crates/abyss-broker-config",
     "crates/abyss-mitm",
     "crates/abyss-wireguard",
-    "crates/abyss-netbird",
     "crates/abyss-model-route",
     "crates/abyss-plugin-protocol",
     "crates/abyss-sdk",

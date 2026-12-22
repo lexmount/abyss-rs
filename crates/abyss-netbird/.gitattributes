@@ -1,0 +1,2 @@
+# Unified diff context lines contain a leading space before Go tabs.
+sdk.patch whitespace=-space-before-tab,-blank-at-eol

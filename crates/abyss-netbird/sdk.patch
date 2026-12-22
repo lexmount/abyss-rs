@@ -1,0 +1,83 @@
+--- a/client/embed/embed.go
++++ b/client/embed/embed.go
+@@ -217,6 +217,7 @@
+ 		ManagementURL:       opts.ManagementURL,
+ 		PreSharedKey:        &opts.PreSharedKey,
+ 		DisableServerRoutes: &t,
++		DisableDNS:          &t,
+ 		DisableClientRoutes: &opts.DisableClientRoutes,
+ 		DisableIPv6:         &opts.DisableIPv6,
+ 		BlockInbound:        &opts.BlockInbound,
+--- a/shared/management/client/grpc.go
++++ b/shared/management/client/grpc.go
+@@ -503,6 +503,7 @@
+ }
+ 
+ func (c *GrpcClient) receiveUpdatesEvents(stream proto.ManagementService_SyncClient, serverPubKey wgtypes.Key, msgHandler func(msg *proto.SyncResponse) error) error {
++	defer AbyssReject("management")
+ 	for {
+ 		update, err := stream.Recv()
+ 		if err == io.EOF {
+@@ -522,7 +523,12 @@
+ 			return err
+ 		}
+ 
++		if len(decryptedResp.GetChecks()) != 0 {
++			AbyssReject("posture")
++			return errors.New("unsupported device checks")
++		}
+ 		if err := msgHandler(decryptedResp); err != nil {
++			AbyssReject("policy")
+ 			log.Errorf("failed handling an update message received from Management Service: %v", err.Error())
+ 		}
+ 	}
+@@ -646,6 +652,10 @@
+ 		return nil, err
+ 	}
+ 
++	if len(loginResp.GetChecks()) != 0 {
++		AbyssReject("posture")
++		return nil, errors.New("unsupported device checks")
++	}
+ 	return loginResp, nil
+ }
+ 
+@@ -1012,7 +1022,17 @@
+ 	}, nil
+ }
+ 
++// Installed once before a single embedded session. Never expose the host
++// inventory or accept posture collection in this process.
++var AbyssMeta func() *proto.PeerSystemMeta
++var AbyssReject func(stage string)
++var AbyssBeforeMap func(*proto.NetworkMap)
++var AbyssAfterMap func()
++
+ func infoToMetaData(info *system.Info) *proto.PeerSystemMeta {
++	if AbyssMeta != nil {
++		return AbyssMeta()
++	}
+ 	if info == nil {
+ 		return nil
+ 	}
+--- a/client/internal/engine.go
++++ b/client/internal/engine.go
+@@ -1252,6 +1252,10 @@
+ 		return nil
+ 	}
+ 
++	if e.networkSerial > nm.GetSerial() {
++		return fmt.Errorf("stale network map")
++	}
++	mgm.AbyssBeforeMap(nm)
+ 	done = e.phase("checks")
+ 	err = e.updateChecksIfNew(update.Checks)
+ 	done()
+@@ -1276,6 +1280,7 @@
+ 		return err
+ 	}
+ 
++	mgm.AbyssAfterMap()
+ 	e.statusRecorder.PublishEvent(cProto.SystemEvent_INFO, cProto.SystemEvent_SYSTEM, "Network map updated", "", nil)
+ 
+ 	return nil

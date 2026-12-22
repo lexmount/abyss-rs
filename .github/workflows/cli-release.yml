@@ -104,6 +104,14 @@ jobs:
       - uses: Swatinem/rust-cache@82a92a6e8fbeee089604da2575dc567ae9ddeaab # v2.7.5
         with:
           shared-key: cli-release-${{ matrix.target }}
+      - uses: actions/setup-go@v6
+        if: runner.os == 'macOS'
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - name: Test embedded NetBird client
+        if: runner.os == 'macOS'
+        run: bash crates/abyss-netbird/build.sh test
       - name: Build release binaries
         env:
           CLI_TARGET: ${{ matrix.target }}
@@ -112,10 +120,10 @@ jobs:
           if [[ "$RUNNER_OS" != Windows ]]; then
             packages+=(-p abyss-cli)
           fi
-          if [[ "$CLI_TARGET" == aarch64-apple-darwin ]]; then
-            packages+=(-p abyss-netbird)
-          fi
           cargo build --release --locked --target "$CLI_TARGET" "${packages[@]}"
+          if [[ "$CLI_TARGET" == aarch64-apple-darwin ]]; then
+            bash crates/abyss-netbird/build.sh build "target/$CLI_TARGET/release/abyss-netbird"
+          fi
       - name: Package and validate release version
         env:
           CLI_TARGET: ${{ matrix.target }}

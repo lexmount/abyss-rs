@@ -1,0 +1,42 @@
+# NetBird embedded transport and authorization
+
+The macOS runtime needs an encrypted path to authorized destinations even
+when UDP hole punching fails. One short-lived process per Host session runs
+the official NetBird client/embed v0.85.2 in userspace. The SDK owns Signal,
+ICE, WireGuard, peer routes and automatic Relay selection. The fixed WireGuard
+upstream remains independent. There is no host interface or host resolver
+configuration and no dependency on an installed client.
+
+## Identity and policy
+
+The existing private pipe contract and browser PKCE exchange remain intact.
+Register with the official Management client, using the Host key, then start
+embed with only that key. Compare the registered address and public identity
+with the SDK state. Only the Host retains a device secret. A diagnostic uses
+Login and a peer-only echo. Never log provider messages or pipe contents.
+
+A snapshot can miss a revocation. The pinned build applies a small patch
+to the verified upstream tree before compilation. It restricts outgoing
+metadata to a pseudonymous host, platform and versions, rejects posture
+requests, and synchronously invalidates old connections before the engine
+applies a changed map. Both legacy and component maps use the engine's
+decoder. Treat a failed sync or disconnection as loss of authorization.
+Review these hooks and dependency replacements on each SDK upgrade.
+
+Only the authenticated loopback TCP CONNECT listener can initiate a
+request. Resolve exact peers locally. For approved DNS suffixes, query
+the authorized static route's resolver through a numeric UDP socket,
+validate the transaction and authorize the resulting IPv4 and TCP port.
+No system resolver, direct retry, or secondary proxy participates. A live
+DNS exchange and handshake precede publication and repeat on request
+and every minute. The Host owns installation and restoration.
+
+## Distribution and evidence
+
+Both macOS archives carry the same executable. Package that revision with
+the [Host integration](https://github.com/lexmount/AbyssApp/blob/task/netbird-go-sdk-relay/docs/netbird-go-sdk-relay.md).
+Run [helper tests](../crates/abyss-netbird) and the [isolated Broker exercise](../scripts/blackbox_netbird.py)
+before delivery. Compare P2P and automatic relay with direct UDP blocked,
+and report forced relay separately. Verify signed upgrade, identity,
+DNS and service receipts with an authorized enterprise separately.
+See the local review report at task-artifacts/netbird-go-sdk-relay/report.html.

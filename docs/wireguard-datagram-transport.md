@@ -48,6 +48,6 @@ signaling and access policy remain with the adapter.
 
 Publish `abyss-wireguard` before `abyss-mitm` in the next endpoint release.
 The [NetBird client](../crates/abyss-netbird) is an independent executable
-built against the workspace driver. Both macOS release variants carry the
+built with NetBird client/embed. Both macOS release variants carry the
 same client binary. The Broker needs no NetBird dependency. The caller
 starts the client and installs the verified listener as the single upstream.

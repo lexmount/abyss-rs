@@ -64,6 +64,7 @@ def package(
             item["version"] for item in metadata["packages"] if item["name"] == name
         )
         for name in names
+        if name != "abyss-netbird"  # Built by Go with the workspace version.
     }
     if len(set(versions.values())) != 1:
         raise ValueError("endpoint binary package versions must match")
