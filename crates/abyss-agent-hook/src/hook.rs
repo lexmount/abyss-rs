@@ -2,11 +2,11 @@
 
 mod claude_code_session;
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use abyss_mitm::{
-    FlowContext, HookError, HookFuture, HttpExchange, HttpResponseObserver, MitmHook,
-    WebSocketMessage,
+    CapturedBody, FlowContext, HookError, HookFuture, HttpExchange, HttpResponseObserver, MitmHook,
+    ResponseTransport, WebSocketMessage,
 };
 use abyss_plugin_protocol::event::LlmProvider;
 use http::{HeaderMap, header::HOST};
@@ -17,11 +17,12 @@ use crate::{
     event::{ExchangePassthrough, NormalizableExchange, NormalizedUsageEvent, normalize_exchange},
     harness::{AgentDeclaration, DeclarationSource, HarnessDetection, HarnessRegistry},
     protocol::{
-        AnthropicProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
-        ProtocolDetector,
+        AnthropicProtocol, AwsProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol,
+        OpenAiProtocol, ProtocolDetector,
         anthropic::{
             ClaudeWebContext, parse_anthropic_messages_exchange, parse_claude_web_exchange,
         },
+        aws::parse_exchange as parse_aws_exchange,
         gemini::parse_code_assist_exchange,
         openai::{
             OpenAiWebSocketAccumulator, parse_openai_exchange, parse_openai_websocket_message,
@@ -106,30 +107,53 @@ impl AgentResponseParser {
         transport: abyss_mitm::ResponseTransport<'_>,
     ) -> bool {
         let route = ProtocolDetector::model_operation(flow, head);
-        let prefix;
+        if matches!(transport, ResponseTransport::WebSocket { .. }) || route.is_some() {
+            return true;
+        }
+        if head.method() != http::Method::POST {
+            return false;
+        }
+        Self::request_body(head, transport)
+            .await
+            .is_some_and(|body| ProtocolDetector::detect_payload(body.json()).is_some())
+    }
+
+    async fn request_body<'a>(
+        head: &http::Request<()>,
+        transport: ResponseTransport<'a>,
+    ) -> Option<Cow<'a, CapturedBody>> {
         let body = match transport {
-            abyss_mitm::ResponseTransport::WebSocket { .. } => return true,
-            _ if head.method() != http::Method::POST => {
-                return route.is_some();
-            }
-            _ if route.is_some() => return true,
-            abyss_mitm::ResponseTransport::Http(body) => body,
-            abyss_mitm::ResponseTransport::HttpPrefix(snapshot) => {
-                prefix = snapshot();
-                &prefix
-            }
+            ResponseTransport::WebSocket { .. } => return None,
+            ResponseTransport::Http(body) => Cow::Borrowed(body),
+            ResponseTransport::HttpPrefix(snapshot) => Cow::Owned(snapshot()),
         };
         if head.headers().contains_key(http::header::CONTENT_ENCODING)
             && !body.raw_bytes().is_empty()
             && body.json().is_none()
         {
             return body
-                .clone()
+                .into_owned()
                 .decode_request(head.headers().clone())
                 .await
-                .is_ok_and(|decoded| ProtocolDetector::detect_payload(decoded.json()).is_some());
+                .ok()
+                .map(Cow::Owned);
         }
-        ProtocolDetector::detect_payload(body.json()).is_some()
+        Some(body)
+    }
+
+    /// Select a response plugin only after the originating client is known.
+    pub async fn inspection_scope(
+        &self,
+        flow: &FlowContext,
+        head: &http::Request<()>,
+        transport: ResponseTransport<'_>,
+    ) -> Option<ResponseScope> {
+        if HarnessRegistry::needs_payload(flow, head) {
+            let body = Self::request_body(head, transport).await?;
+            return self.scope_with_payload(flow, head, true, body.json());
+        }
+        let scope = self.scope(flow, head, true)?;
+        Self::supports(flow, head, transport).await.then_some(scope)
     }
 
     /// Prefer the actual audit identity and content policy. Only inspection can
@@ -140,14 +164,22 @@ impl AgentResponseParser {
         head: &http::Request<B>,
         inspection: bool,
     ) -> Option<ResponseScope> {
+        self.scope_with_payload(flow, head, inspection, None)
+    }
+
+    pub(crate) fn scope_with_payload<B>(
+        &self,
+        flow: &FlowContext,
+        head: &http::Request<B>,
+        inspection: bool,
+        payload: Option<&serde_json::Value>,
+    ) -> Option<ResponseScope> {
         let policy = self.runtime_config.snapshot();
         let config = &policy.harness_usage.config;
-        let audited = HarnessRegistry::recognize_request(flow, head, config, true);
-        let detection = audited.or_else(|| {
-            inspection
-                .then(|| HarnessRegistry::recognize_request(flow, head, config, false))
-                .flatten()
-        })?;
+        let recognize =
+            |audit| HarnessRegistry::recognize_with_payload(flow, head, config, audit, payload);
+        let detection =
+            recognize(true).or_else(|| inspection.then(|| recognize(false)).flatten())?;
         let content = config.content_for_harness(detection.harness_id.as_str());
         Some(ResponseScope { detection, content })
     }
@@ -178,7 +210,6 @@ impl AgentResponseParser {
         scope: &ResponseScope,
         protocol: Option<LlmProtocol>,
     ) -> Vec<NormalizedUsageEvent> {
-        let detection = &scope.detection;
         if self.claude_web_context.record_upload(exchange) {
             return Vec::new();
         }
@@ -186,99 +217,69 @@ impl AgentResponseParser {
             return Vec::new();
         };
         let provider = ProviderResolver::resolve(&http_host(exchange), protocol);
-        let content = &scope.content;
-        let passthrough = || {
-            ExchangePassthrough::new(
-                exchange.request.uri(),
-                exchange.request.headers(),
-                exchange.response.headers(),
-                exchange.request_sent_at,
-                exchange.response_ended_at,
-            )
-        };
-
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
                 parse_openai_exchange(exchange, protocol).map(|parsed| {
-                    let declaration =
-                        http_declaration(detection, exchange, parsed.client_metadata.as_ref());
-                    self.normalize(
-                        &parsed,
-                        content,
-                        detection,
+                    self.normalize_http(
+                        exchange,
+                        scope,
                         &provider,
-                        &declaration,
-                        &passthrough(),
+                        &parsed,
+                        parsed.client_metadata.as_ref(),
                     )
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
-                parse_anthropic_messages_exchange(exchange).map(|parsed| {
-                    let declaration = http_declaration(detection, exchange, None);
-                    self.normalize(
-                        &parsed,
-                        content,
-                        detection,
-                        &provider,
-                        &declaration,
-                        &passthrough(),
-                    )
-                })
+                parse_anthropic_messages_exchange(exchange)
+                    .map(|parsed| self.normalize_http(exchange, scope, &provider, &parsed, None))
             }
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeWeb(
                 ClaudeWebProtocol::ConversationCompletion,
             )) => parse_claude_web_exchange(exchange).map(|mut parsed| {
                 self.claude_web_context
                     .attach_referenced_images(&mut parsed);
-                let declaration = http_declaration(detection, exchange, None);
-                self.normalize(
-                    &parsed,
-                    content,
-                    detection,
-                    &provider,
-                    &declaration,
-                    &passthrough(),
-                )
+                self.normalize_http(exchange, scope, &provider, &parsed, None)
             }),
             // Code session calls are observed only from the event stream, which
             // also reports the messages Desktop sends to the session.
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeCodeSession) => None,
+            LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse) => {
+                parse_aws_exchange(exchange)
+                    .map(|parsed| self.normalize_http(exchange, scope, &provider, &parsed, None))
+            }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
-                    let declaration = http_declaration(detection, exchange, parsed.labels.as_ref());
-                    self.normalize(
-                        &parsed,
-                        content,
-                        detection,
-                        &provider,
-                        &declaration,
-                        &passthrough(),
-                    )
+                    self.normalize_http(exchange, scope, &provider, &parsed, parsed.labels.as_ref())
                 }),
         }
         .unwrap_or_default()
     }
 
-    fn normalize<E>(
+    /// Apply the same declaration and content policy to every HTTP protocol.
+    fn normalize_http(
         &self,
-        parsed: &E,
-        content: &crate::config::HarnessUsageContentConfig,
-        detection: &HarnessDetection,
+        exchange: &HttpExchange,
+        scope: &ResponseScope,
         provider: &LlmProvider,
-        declaration: &AgentDeclaration,
-        passthrough: &ExchangePassthrough,
-    ) -> Vec<NormalizedUsageEvent>
-    where
-        E: NormalizableExchange,
-    {
+        parsed: &impl NormalizableExchange,
+        client_metadata: Option<&serde_json::Value>,
+    ) -> Vec<NormalizedUsageEvent> {
+        let declaration = http_declaration(&scope.detection, exchange, client_metadata);
+        let passthrough = ExchangePassthrough::new(
+            exchange.request.uri(),
+            exchange.request.headers(),
+            exchange.response.headers(),
+            exchange.request_sent_at,
+            exchange.response_ended_at,
+        );
         normalize_exchange(
             &self.config,
             parsed,
-            content,
-            detection,
+            &scope.content,
+            &scope.detection,
             provider,
-            declaration,
-            passthrough,
+            &declaration,
+            &passthrough,
         )
     }
 
@@ -321,7 +322,8 @@ impl AgentResponseParser {
             turn.request_at,
             turn.response_at,
         );
-        Some(self.normalize(
+        Some(normalize_exchange(
+            &self.config,
             &parsed,
             content,
             detection,
@@ -394,7 +396,12 @@ where
     fn on_http_exchange<'a>(&'a self, exchange: &'a HttpExchange) -> HookFuture<'a> {
         let events = self
             .parser
-            .scope(&exchange.flow, &exchange.request, false)
+            .scope_with_payload(
+                &exchange.flow,
+                &exchange.request,
+                false,
+                exchange.request.body().json(),
+            )
             .map(|scope| {
                 self.parser
                     .http_events(exchange, &scope, ProtocolDetector::detect_http(exchange))

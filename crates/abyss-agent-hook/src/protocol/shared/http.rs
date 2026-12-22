@@ -22,3 +22,11 @@ pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
                 .then_some(session)
         })
 }
+
+/// The Kiro runtime serves both AWS JSON and Responses.
+pub fn is_kiro_runtime_host(host: &str) -> bool {
+    matches!(
+        host,
+        "runtime.us-east-1.kiro.dev" | "runtime.eu-central-1.kiro.dev"
+    )
+}

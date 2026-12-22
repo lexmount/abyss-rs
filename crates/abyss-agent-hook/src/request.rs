@@ -24,7 +24,8 @@ use crate::{
     event::normalizer::{AgentEventConversionError, normalized_image_attachments},
     harness::{DeclarationSource, HarnessRegistry},
     protocol::{
-        AnthropicProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol, ProtocolDetector,
+        AnthropicProtocol, AwsProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
+        ProtocolDetector,
         model::request::{ParsedAgentRequest, RequestContent},
         request::RequestParser,
         shared::http::{flow_server_name, request_host},
@@ -180,28 +181,33 @@ impl AgentRequestParser {
         config: &HarnessUsageConfig,
         client_metadata: Option<&serde_json::Value>,
     ) -> Option<RequestHarness> {
-        HarnessRegistry::recognize_request(request.flow, request.head, config, false).map(
-            |detection| {
-                let declaration = HarnessRegistry::declare(
-                    &detection.harness_id,
-                    &DeclarationSource {
-                        headers: matches!(request.transport, RequestTransport::Http)
-                            .then_some(request.head.headers()),
-                        connection_headers: (!matches!(request.transport, RequestTransport::Http))
-                            .then_some(request.head.headers()),
-                        client_metadata,
-                    },
-                );
-                RequestHarness {
-                    id: detection.harness_id.as_str().to_owned(),
-                    version: detection.version.clone(),
-                    turn_id: declaration.turn_id,
-                    subagent_id: declaration.subagent_id,
-                    parent_subagent_id: declaration.parent_subagent_id,
-                    purpose: declaration.purpose,
-                }
-            },
+        HarnessRegistry::recognize_with_payload(
+            request.flow,
+            request.head,
+            config,
+            false,
+            request.body.json(),
         )
+        .map(|detection| {
+            let declaration = HarnessRegistry::declare(
+                &detection.harness_id,
+                &DeclarationSource {
+                    headers: matches!(request.transport, RequestTransport::Http)
+                        .then_some(request.head.headers()),
+                    connection_headers: (!matches!(request.transport, RequestTransport::Http))
+                        .then_some(request.head.headers()),
+                    client_metadata,
+                },
+            );
+            RequestHarness {
+                id: detection.harness_id.as_str().to_owned(),
+                version: detection.version.clone(),
+                turn_id: declaration.turn_id,
+                subagent_id: declaration.subagent_id,
+                parent_subagent_id: declaration.parent_subagent_id,
+                purpose: declaration.purpose,
+            }
+        })
     }
 
     fn project(
@@ -230,6 +236,9 @@ impl AgentRequestParser {
                     "claude_code_session"
                 }
                 LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => "gemini_code_assist",
+                LlmProtocol::Aws(AwsProtocol::GenerateAssistantResponse) => {
+                    "aws_generate_assistant_response"
+                }
             }
             .to_owned(),
             provider: ProviderResolver::resolve(host, protocol),

@@ -15,6 +15,7 @@ publish = ["crates-io"]
 abyss-mitm.workspace = true
 abyss-plugin-protocol.workspace = true
 arc-swap.workspace = true
+aws-smithy-eventstream = "0.60"
 base64 = "0.22"
 hex = "0.4"
 http = "1"
@@ -31,6 +32,7 @@ tracing = "0.1"
 nix = { version = "0.30", default-features = false, features = ["hostname"] }
 
 [dev-dependencies]
+aws-smithy-types = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [lints]

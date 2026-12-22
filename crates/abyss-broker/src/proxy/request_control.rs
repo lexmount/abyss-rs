@@ -73,10 +73,7 @@ impl RequestForwardingControl for RequestControl {
         transport: abyss_mitm::ResponseTransport<'_>,
     ) -> Option<Box<dyn abyss_mitm::ResponseInspection>> {
         let plan = self.plugins.response_plan()?;
-        let scope = self.parser.scope(flow, head, true)?;
-        if !abyss_agent_hook::AgentResponseParser::supports(flow, head, transport).await {
-            return None;
-        }
+        let scope = self.parser.inspection_scope(flow, head, transport).await?;
         Some(Box::new(super::response_control::ResponseControl::new(
             self.plugins.clone(),
             plan,

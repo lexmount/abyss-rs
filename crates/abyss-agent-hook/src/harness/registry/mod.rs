@@ -10,6 +10,7 @@ mod cursor;
 mod deepseek_harness;
 mod grok_build;
 mod hermes;
+mod kiro_cli;
 mod opencode;
 mod workbuddy;
 
@@ -29,6 +30,7 @@ pub(super) struct HarnessRequest<'a> {
     method: &'a Method,
     uri: &'a Uri,
     headers: &'a HeaderMap,
+    payload: Option<&'a serde_json::Value>,
 }
 
 impl<'a> HarnessRequest<'a> {
@@ -38,6 +40,7 @@ impl<'a> HarnessRequest<'a> {
             method: request.method(),
             uri: request.uri(),
             headers: request.headers(),
+            payload: None,
         }
     }
 }
@@ -51,6 +54,11 @@ pub(super) trait HarnessDetector {
 pub struct HarnessRegistry;
 
 impl HarnessRegistry {
+    /// Routes where shared client headers are insufficient for attribution.
+    pub(crate) fn needs_payload<B>(flow: &FlowContext, head: &Request<B>) -> bool {
+        kiro_cli::CliRoute::detect(flow, head.method(), head.uri(), head.headers()).is_some()
+    }
+
     /// Recognition can be reused independently of observation enablement.
     pub(crate) fn recognize_request<B>(
         flow: &FlowContext,
@@ -58,8 +66,21 @@ impl HarnessRegistry {
         config: &HarnessUsageConfig,
         apply_audit_policy: bool,
     ) -> Option<HarnessDetection> {
-        let request = HarnessRequest::new(flow, request);
-        let detectors: [&dyn HarnessDetector; 13] = [
+        Self::recognize_with_payload(flow, request, config, apply_audit_policy, None)
+    }
+
+    pub(crate) fn recognize_with_payload<B>(
+        flow: &FlowContext,
+        request: &Request<B>,
+        config: &HarnessUsageConfig,
+        apply_audit_policy: bool,
+        payload: Option<&serde_json::Value>,
+    ) -> Option<HarnessDetection> {
+        let request = HarnessRequest {
+            payload,
+            ..HarnessRequest::new(flow, request)
+        };
+        let detectors: [&dyn HarnessDetector; 14] = [
             &chatgpt::ChatGptDetector,
             &chatgpt::ChatGptWebDetector,
             &codex::CodexDetector,
@@ -73,6 +94,7 @@ impl HarnessRegistry {
             &opencode::OpenCodeDetector,
             &crush::CrushDetector,
             &antigravity::AntigravityDetector,
+            &kiro_cli::KiroCliDetector,
         ];
         let enabled = |detection: &HarnessDetection| {
             !apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str())

@@ -1,0 +1,93 @@
+//! Project AWS conversation history and the current message without retaining the raw context object.
+
+use abyss_plugin_protocol::event::{ConversationEntry, EntryRole};
+use serde_json::Value;
+
+use crate::protocol::{
+    model::{
+        conversation::ConversationProjection as Projection,
+        request::{RequestContent, RequestMetadata},
+    },
+    shared::{image::ImageCollector, json::string_field},
+};
+
+pub fn parse_request(payload: &Value, truncated: bool) -> Option<RequestContent> {
+    let state = payload.get("conversationState")?;
+    let current = state.pointer("/currentMessage/userInputMessage")?;
+    let mut input = Input::default();
+    for message in state["history"].as_array().into_iter().flatten() {
+        if let Some(user) = message.get("userInputMessage") {
+            input.user(user);
+        } else if let Some(assistant) = message.get("assistantResponseMessage") {
+            input.assistant(assistant);
+        }
+    }
+    input.user(current);
+    Some(RequestContent {
+        carries_messages: !input.entries.is_empty(),
+        conversation: Projection::from_entries(
+            input.entries,
+            Projection::completeness(true, truncated),
+        ),
+        images: input.images.attachments,
+        metadata: RequestMetadata {
+            model: string_field(current, "modelId").map(str::to_owned),
+            tool_definitions: current.pointer("/userInputMessageContext/tools").cloned(),
+            previous_response_id: None,
+            client_metadata: None,
+        },
+        usage: None,
+        file_uuids: Vec::new(),
+        assistant_message_uuid: None,
+    })
+}
+
+#[derive(Default)]
+struct Input {
+    entries: Vec<ConversationEntry>,
+    images: ImageCollector,
+}
+
+impl Input {
+    fn user(&mut self, user: &Value) {
+        // Results answer the preceding tool call and precede any new user text.
+        for result in user["userInputMessageContext"]["toolResults"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            for block in result["content"].as_array().into_iter().flatten() {
+                if let Some(output) = block.get("text").or_else(|| block.get("json")) {
+                    self.entries.push(Projection::tool_result(
+                        Projection::field(result, "toolUseId"),
+                        Projection::verbatim(output),
+                    ));
+                }
+            }
+        }
+        if let Some(text) = user["content"].as_str().filter(|text| !text.is_empty()) {
+            self.entries.push(Projection::text(EntryRole::User, text));
+        }
+        for image in user["images"].as_array().into_iter().flatten() {
+            if let (Some(format), Some(bytes)) =
+                (image["format"].as_str(), image["source"]["bytes"].as_str())
+            {
+                self.images.push_base64(&format!("image/{format}"), bytes);
+            }
+        }
+    }
+
+    fn assistant(&mut self, message: &Value) {
+        if let Some(text) = message["content"].as_str().filter(|text| !text.is_empty()) {
+            self.entries
+                .push(Projection::text(EntryRole::Assistant, text));
+        }
+        for call in message["toolUses"].as_array().into_iter().flatten() {
+            self.entries.push(Projection::tool_call(
+                Projection::field(call, "toolUseId"),
+                Projection::field(call, "name"),
+                Projection::verbatim(&call["input"]),
+            ));
+        }
+    }
+}

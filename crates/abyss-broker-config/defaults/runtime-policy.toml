@@ -29,6 +29,17 @@ action = "intercept"
 destination_hosts = ["cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"]
 
 [[mitm.tls_decryption.rules]]
+id = "decrypt-kiro-models"
+enabled = true
+action = "intercept"
+destination_hosts = [
+    "runtime.us-east-1.kiro.dev",
+    "runtime.eu-central-1.kiro.dev",
+    "q.us-east-1.amazonaws.com",
+    "q.eu-central-1.amazonaws.com",
+]
+
+[[mitm.tls_decryption.rules]]
 id = "decrypt-deepseek-api"
 enabled = true
 action = "intercept"
@@ -117,6 +128,9 @@ images = true
 enabled = true
 
 [hooks.harness_usage.config.harnesses.grok-build]
+enabled = true
+
+[hooks.harness_usage.config.harnesses.kiro-cli]
 enabled = true
 
 [hooks.harness_usage.config.harnesses.hermes]
