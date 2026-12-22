@@ -5,8 +5,10 @@ set -euo pipefail
 src="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-archive="${NETBIRD_SDK_ARCHIVE:-$work/sdk.tar.gz}"
-if [[ -z "${NETBIRD_SDK_ARCHIVE:-}" ]]; then
+archive="$work/sdk.tar.gz"
+if [[ -n "${NETBIRD_SDK_ARCHIVE:-}" ]]; then
+  cp -- "$NETBIRD_SDK_ARCHIVE" "$archive"
+else
   curl -fsSL --retry 3 https://codeload.github.com/netbirdio/netbird/tar.gz/refs/tags/v0.85.2 -o "$archive"
 fi
 echo "fb661f07545b665e54d50e1f970b3bafa2162f67c0e820f928117b9a28028ff6  $archive" | shasum -a 256 -c -

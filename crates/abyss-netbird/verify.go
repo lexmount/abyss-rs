@@ -19,11 +19,10 @@ func stats(ctx context.Context, c *embed.Client, key string) (event, error) {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		state, err := c.Status()
-		if err != nil {
+		if err := c.AbyssRefreshWireGuard(); err != nil {
 			return nil, stage("tunnel")
 		}
-		for _, peer := range state.Peers {
+		for _, peer := range c.AbyssPeers() {
 			if peer.PubKey == key && peer.ConnStatus == embed.PeerStatusConnected && !peer.LastWireguardHandshake.IsZero() && peer.BytesRx > 0 && peer.BytesTx > 0 {
 				return event{"tx": peer.BytesTx, "rx": peer.BytesRx, "relayed": peer.Relayed}, nil
 			}

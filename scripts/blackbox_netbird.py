@@ -446,8 +446,12 @@ def authenticated(session):
     return c
 
 
-def connect_request(c, name, command=1):
+def send_connect(c, name, command=1):
     c.sendall(bytes([5, command, 0, 3, len(name)]) + name + (8081).to_bytes(2, "big"))
+
+
+def connect_request(c, name, command=1):
+    send_connect(c, name, command)
     return c.recv(10)[:2]
 
 
@@ -527,16 +531,27 @@ def check_session(args, key, password, api, peer, ip, fqdn, service, echo, dns, 
         record = next(row for row in api("peers") if row["ip"] == local)
         assert not record.get("network_addresses") and not record.get("serial_number")
         assert record["hostname"].startswith("abyss-")
-        with authenticated(session) as c:
-            assert connect_request(c, b"echo.lab.test") == b"\x05\x00"
+        with contextlib.ExitStack() as clients:
+            live = clients.enter_context(authenticated(session))
+            assert connect_request(live, b"echo.lab.test") == b"\x05\x00"
+            # Hold DNS replies until revocation to exercise concurrent dials.
+            pending = [clients.enter_context(authenticated(session)) for _ in range(8)]
+            for client in pending:
+                send_connect(client, b"pending.lab.test")
+            deadline = time.monotonic() + 3
+            while docker("logs", dns).splitlines().count("pending") < len(pending):
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("concurrent queries did not reach the gateway")
+                time.sleep(0.05)
             api("routes/" + route["id"], method="DELETE")
-            try:
-                assert c.recv(1) == b""
-            except ConnectionResetError:
-                pass
+            for client in [live, *pending]:
+                try:
+                    assert client.recv(1) == b""
+                except ConnectionResetError:
+                    pass
             proc.wait(timeout=8)
         inaccessible(session["port"])
-        print("PASS route revocation closes live stream and listener")
+        print("PASS route revocation closes live stream, 8 pending queries and listener")
     with helper(args, key) as (_, read):
         sign_in(read("browser")["url"], password)
         assert read("registered")["address"] == local
@@ -682,6 +697,9 @@ udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 udp.bind((sys.argv[1], 5353))
 while True:
     query, source = udp.recvfrom(512)
+    if b'pending' in query:
+        print('pending', flush=True)
+        continue
     if query.endswith(bytes.fromhex("00010001")):
         print(source[0], flush=True)
     flags = '8380' if b'truncated' in query else '8183' if b'missing' in query else '8180'

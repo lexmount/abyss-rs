@@ -69,12 +69,9 @@ func (link path) wait(ctx context.Context, c *embed.Client) error {
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		status, err := c.Status()
-		if err != nil {
-			return stage("tunnel")
-		}
-		peers := make([]routeState, 0, len(status.Peers))
-		for _, peer := range status.Peers {
+		states := c.AbyssPeers()
+		peers := make([]routeState, 0, len(states))
+		for _, peer := range states {
 			peers = append(peers, routeState{peer.PubKey, peer.ConnStatus == embed.PeerStatusConnected, peer.GetRoutes()})
 		}
 		if link.active(peers) {

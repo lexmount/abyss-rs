@@ -28,6 +28,10 @@ default routes from the SDK view to prevent background lookups. Turn off
 flow and metric exports. Before sending a DNS transaction or making a
 TCP connection, require the corresponding connected peer and unique
 installed prefix. A route change can finish after the map handler returns.
+Read the recorder's local peer snapshot on each dial. Refresh WireGuard
+statistics locally for verification. Full SDK health probes make a remote
+call under the policy synchronization lock and would stall revocation
+under load. Test revocation with both live and unresolved connections.
 Review these hooks and dependency replacements on each SDK upgrade.
 
 Only the authenticated loopback TCP CONNECT listener can initiate a

@@ -8,6 +8,20 @@
  		DisableClientRoutes: &opts.DisableClientRoutes,
  		DisableIPv6:         &opts.DisableIPv6,
  		BlockInbound:        &opts.BlockInbound,
+@@ -510,3 +511,13 @@
++// AbyssPeers reads routing state without blocking policy sync on a health RPC.
++func (c *Client) AbyssPeers() []peer.State {
++	return c.recorder.GetPeerStates()
++}
++
++// AbyssRefreshWireGuard samples local handshakes and traffic counters only.
++func (c *Client) AbyssRefreshWireGuard() error {
++	return c.recorder.RefreshWireGuardStats()
++}
++
+ // Status returns the current status of the client.
+ func (c *Client) Status() (peer.FullStatus, error) {
+ 	c.mu.Lock()
 --- a/shared/management/client/grpc.go
 +++ b/shared/management/client/grpc.go
 @@ -503,6 +503,7 @@
