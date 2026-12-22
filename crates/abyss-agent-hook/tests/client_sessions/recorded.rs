@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::Scenario;
 
 /// One recorded request and its streamed response.
-pub(super) struct Capture {
+pub struct Capture {
     headers: Vec<(String, String)>,
     path: String,
     request: Value,
@@ -17,7 +17,7 @@ pub(super) struct Capture {
 
 impl Capture {
     /// Parses a fixture holding one JSON exchange per line.
-    pub(super) fn all(fixture: &str) -> Vec<Self> {
+    pub fn all(fixture: &str) -> Vec<Self> {
         fixture
             .lines()
             .map(|line| {
@@ -38,7 +38,7 @@ impl Capture {
     }
 
     /// Sends the exchange through the hook; `extra` headers replace recorded ones.
-    pub(super) async fn replay(
+    pub async fn replay(
         &self,
         scenario: &Scenario,
         extra: &[(&str, &str)],
@@ -79,7 +79,7 @@ impl Capture {
 }
 
 /// Entry texts of one role, in order.
-pub(super) fn entries(event: &AgentEvent, role: EntryRole) -> Vec<&str> {
+pub fn entries(event: &AgentEvent, role: EntryRole) -> Vec<&str> {
     event
         .conversation
         .as_ref()
@@ -92,7 +92,7 @@ pub(super) fn entries(event: &AgentEvent, role: EntryRole) -> Vec<&str> {
 }
 
 /// Tool name and decoded arguments of each tool call entry.
-pub(super) fn tool_calls(event: &AgentEvent) -> Vec<(&str, Value)> {
+pub fn tool_calls(event: &AgentEvent) -> Vec<(&str, Value)> {
     event
         .conversation
         .as_ref()

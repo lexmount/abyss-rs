@@ -2,8 +2,9 @@
 //!
 //! The fixture holds the four Chat Completions exchanges of one session against
 //! a local OpenAI-compatible model: a `read` tool call and its answer, then the
-//! same after `--session` resumed it in a new process. Only the home and working
-//! directories were renamed.
+//! same after `--session` resumed it in a new process. The home and working
+//! directories were renamed, which re-splits the streamed tool arguments over the
+//! recorded chunks, and `accept-encoding` was dropped.
 
 use abyss_mitm::SourceProcess;
 use abyss_plugin_protocol::event::{AgentEventSide, ContentCategory, EntryRole};
@@ -102,7 +103,7 @@ async fn the_native_session_applies_to_every_protocol() {
     ] {
         let scenario = Scenario::new(json!({}));
         let headers = [
-            &[("user-agent", USER_AGENT), ("x-session-affinity", "ses_a")],
+            [("user-agent", USER_AGENT), ("x-session-affinity", "ses_a")].as_slice(),
             extra,
         ]
         .concat();

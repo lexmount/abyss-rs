@@ -10,7 +10,7 @@ and cloud agents are out of scope.
 
 MiMo Code 0.1.18 was run against a local endpoint with five provider entries:
 the bundled `openai-compatible`, `openai` and `anthropic` SDK packages under
-custom names, and the built-in `openai` and `xiaomi` providers. Every model
+custom names, and the built-in `openai` and `xiaomi` providers. Every session
 request looked like this:
 
 | Header | Value | Mapping |
@@ -20,7 +20,7 @@ request looked like this:
 
 - The built-in `openai` provider adds `originator: opencode`, `session_id` and a
   `prompt_cache_key`. MiMo Code derives from OpenCode, but its User-Agent still
-  leads with `mimocode/`, so the request is not attributed to `opencode`.
+  leads with `mimocode/`, so a session request is not attributed to `opencode`.
 - The `xiaomi` provider adds `x-mimo-source: mimocode-cli`. Other providers do
   not, so the header is not used for identification.
 - The request that generates a session title carries the User-Agent but no
@@ -50,14 +50,23 @@ active session.
 
 ## Limits
 
-- Title generation and next-prompt prediction declare no session. They are
-  attributed to `mimo-code` but keep the protocol's existing fallback: a separate
-  `flow-…` session for the OpenAI protocols, and the per-host unattributed bucket
-  for Messages. Passing `--title` avoids the title request.
+- Title generation, next-prompt prediction and MCP sampling send the User-Agent
+  but no `x-session-affinity`. They are attributed to `mimo-code` and keep the
+  protocol's existing fallback: a separate `flow-…` session for the OpenAI
+  protocols, and the per-host unattributed bucket for Messages. Title requests
+  through OpenCode Go are the exception, because that gateway's
+  `x-opencode-session` carries the session ID. Passing `--title` avoids the title
+  request.
+- In 0.1.18 the goal judge and agent generation call the provider SDK without
+  the CLI's headers. Nothing on the wire names MiMo Code, so these calls and their
+  tokens are not observed.
+- `mimo llm-server` serves other clients and is not a CLI session. Its requests
+  carry no MiMo Code product either; through the built-in `openai` provider they
+  carry an `opencode/` User-Agent and are attributed to `opencode`.
 - No user-turn or subagent identifier is sent, so `turn_id` and `subagent_id`
   stay empty.
-- The User-Agent does not distinguish terminal, headless and server use of the
-  `mimo` binary. It is a client declaration, not proof of identity.
+- The User-Agent does not distinguish terminal and headless use of the `mimo`
+  binary. It is a client declaration, not proof of identity.
 
 ## Configuration and compatibility
 

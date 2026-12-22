@@ -10,8 +10,8 @@ use super::{HarnessDetector, HarnessRequest, HeaderMap, header};
 pub(super) struct MimoCodeDetector;
 
 impl MimoCodeDetector {
-    /// The CLI puts its product first on every model call; the provider SDK and
-    /// runtime products follow it.
+    /// The CLI puts its product first on its session model calls; the provider SDK
+    /// and runtime products follow it.
     fn version(headers: &HeaderMap) -> Option<&str> {
         leading_product_version(header(headers, "user-agent")?, "mimocode")
     }
