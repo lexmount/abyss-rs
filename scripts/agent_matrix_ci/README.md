@@ -36,22 +36,26 @@ four selected directories.
 [PR path filters](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons)
 evaluate the entire PR diff, not just its latest commit.
 
-**Only one live CI job per provider runs at a time across the repository.**
-All matrix cells share `abyss-e2e-provider-<provider>` concurrency groups across
-harnesses, protocols, models, PRs and manual runs. The existing Codex black-box
-and randomized E2E jobs share the `openai` group; Claude Code black-box shares
-the `deepseek` group. Different providers can still run in parallel. There is
-no additional per-harness limit: waiting on one provider must not consume a
-harness's slots and delay unrelated providers. These groups use the catalog
-provider name even when an endpoint is overridden.
+**Up to three live CI jobs per provider run at a time across the repository.**
+Harnesses, protocols, models, PRs and manual runs share the same slots.
+Codex black-box (both jobs) and randomized E2E use OpenAI slots. Claude Code
+black-box uses DeepSeek. The catalog provider determines the pool even with
+endpoint overrides. Providers have independent queues.
 
-Provider locks use [GitHub Actions `queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
-with `cancel-in-progress: false`. This allows up to 100 waiting jobs per provider;
-the default single pending slot would discard waiting matrix cells. Queue
-overflow fails/cancels excess jobs rather than treating them as passing. The
-existing workflow-level cancellation still supersedes older commits on the
-same PR. Serialization controls CI job overlap; it does not retry or hide
-provider errors, or coordinate callers outside this repository's workflows.
+The [shared scheduler](../../.github/workflows/e2e-provider-slot.yml) checks
+the repository's active groups and waits when all three are busy. The live
+job locks `abyss-e2e-provider-<provider>`, or that name with `-2` or `-3`,
+through setup, execution and teardown. Jobs on older revisions still hold
+the first slot. See the [design](../../docs/ci-provider-concurrency.md) for
+the admission job, polling cost and handoff race.
+
+Both selection and execution use [GitHub Actions `queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+with `cancel-in-progress: false`. A harness submits up to three cells per
+provider at once to keep larger plans outside the shared queue until needed.
+GitHub allows 100 pending jobs per group. Platform overflow or timeouts fail
+the run. Separate manual dispatches can coexist. New commits on the same
+PR still supersede older runs. Scheduling does not retry provider errors or
+coordinate jobs outside these workflows.
 
 The full local catalog has **70 cells, 28 harness/provider combinations, and 55
 harness/provider/protocol routes**. Each model in a route is tested separately.
@@ -202,7 +206,7 @@ All five workflows run on matching same-repository PRs and manual dispatch.
 Select the harness's workflow, then optionally filter provider, protocol or
 exact model. Unmatched filters fail. A selection containing only DMX-key or GLM
 cells skips. `fail-fast: false` preserves remaining results. The repository-wide
-limit is one job per provider, with four active providers in the default matrix.
+limit is three jobs per provider, with four active providers in the default matrix.
 Each group's final aggregation requires an artifact and PASS from **every planned cell**;
 missing artifacts, failed clients, 429s, unavailable models, and mismatches all
 fail. The `skip-agent-e2e` label records a deliberate whole-matrix skip. Matching
