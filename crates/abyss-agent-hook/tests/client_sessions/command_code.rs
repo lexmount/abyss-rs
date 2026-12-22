@@ -1,8 +1,8 @@
-//! Reduced system-message shapes captured from Command Code 1.100.1 direct providers.
+//! System-message shapes reduced from Command Code 1.100.1 BYOK captures.
 
 use super::*;
 
-const SESSION: &str = "50967978-be85-4351-8a49-0ed7816a2794";
+const SESSION: &str = "584f529b-42ad-4e9f-8cc0-3b92c98a3ff1";
 const USER_AGENT: &str = "command-code/1.100.1 ai-sdk/openai-compatible/2.0.96 ai-sdk/provider-utils/4.0.69 runtime/node.js/24";
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn direct_providers_keep_the_cli_session_before_content_filtering() {
         "conversation_text": false
     }}}}));
     let system = format!(
-        "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/project/{SESSION}/scratchpad\n</scratchpad>"
+        "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/-work-project/{SESSION}/scratchpad\n\nUse this directory for ALL temporary file needs instead of /tmp or other system temp locations.\n</scratchpad>"
     );
     let messages = json!([{"role":"system","content":system},{"role":"user","content":"hello"}]);
     for (path, request, response) in [
@@ -94,7 +94,7 @@ async fn legacy_process_matcher_overrides_detection_without_reading_the_scratchp
         "command-code-cli": {"matchers": [{"process_names": ["legacy-cmd"]}]}
     }}}}));
     let system = format!(
-        "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/project/{SESSION}/scratchpad\n</scratchpad>"
+        "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/-work-project/{SESSION}/scratchpad\n\nUse this directory for ALL temporary file needs instead of /tmp or other system temp locations.\n</scratchpad>"
     );
     let request = json!({"model":"probe-model","messages":[
         {"role":"system","content":system},{"role":"user","content":"hello"}

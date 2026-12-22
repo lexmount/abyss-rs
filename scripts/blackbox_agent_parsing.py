@@ -331,10 +331,13 @@ def checks(broker, origin, endpoint):
 
 
 def command_code_cli(broker, origin, endpoint):
-    """Replay the reduced tool exchange recorded from Command Code 1.100.1."""
+    """Replay a recorded Command Code 1.100.1 tool call and tool-result follow-up.
+
+    The fixtures are the CLI's real Chat Completions requests and the model's
+    real streamed replies. Only the system prompt was cut to its scratchpad
+    block, the tool list to `read_file`, and the local project path renamed.
+    """
     fixtures = Path(__file__).parent / "fixtures/command-code-cli"
-    followup = json.loads((fixtures / "tool-result.json").read_bytes())
-    first = dict(followup, messages=followup["messages"][:2])
     headers = {
         "User-Agent": "command-code/1.100.1 ai-sdk/openai-compatible/2.0.96 "
         "ai-sdk/provider-utils/4.0.69 runtime/node.js/24",
@@ -350,26 +353,33 @@ def command_code_cli(broker, origin, endpoint):
         finally:
             conn.close()
 
+    # Uncached prompt, cached prefix and output exactly as llama.cpp reported them.
+    usage = {"call": (15387, 0, 43), "result": (77, 15387, 20)}
     plugin = Plugin(endpoint, False)
     try:
-        exchanges = []
-        for payload, name in [(first, "call"), (followup, "result")]:
+        exchanges = {}
+        for name in ["call", "result"]:
+            payload = json.loads((fixtures / f"tool-{name}.json").read_bytes())
             origin.stream_response = (fixtures / f"tool-{name}.sse").read_bytes()
             sent, received = plugin.observe(lambda: send(payload, origin.stream_response), 2)
             for event in [sent, received]:
                 assert event["agent"]["name"] == "command-code-cli"
                 assert event["agent"]["version"] == "1.100.1"
-                assert event["session_id"] == "6b10361d-2b58-483e-b4b9-23e01c35c08a"
-                assert event["response_id"] == f"chatcmpl-{name}"
+                assert event["session_id"] == "584f529b-42ad-4e9f-8cc0-3b92c98a3ff1"
             assert sent["side"] == "request" and received["side"] == "response"
-            assert sent["token_usage"]["input_tokens"] == 42
-            assert received["token_usage"]["output_tokens"] == 8
-            exchanges.append((sent, received))
-        call = next(e for e in exchanges[0][1]["conversation"]["entries"] if e["role"] == "tool_call")
-        result = next(e for e in exchanges[1][0]["conversation"]["entries"] if e["role"] == "tool_result")
+            assert sent["response_id"] == received["response_id"]
+            assert (
+                sent["token_usage"]["input_tokens"],
+                sent["token_usage"]["cache_read_tokens"],
+                received["token_usage"]["output_tokens"],
+            ) == usage[name]
+            exchanges[name] = (sent, received)
+        call = next(e for e in exchanges["call"][1]["conversation"]["entries"] if e["role"] == "tool_call")
+        result = next(e for e in exchanges["result"][0]["conversation"]["entries"] if e["role"] == "tool_result")
+        answer = next(e for e in exchanges["result"][1]["conversation"]["entries"] if e["role"] == "assistant")
         assert call["name"] == "read_file"
-        assert call["call_id"] == result["call_id"] == "call_read_color"
-        assert "cerulean-7351" in result["text"]
+        assert call["call_id"] == result["call_id"] == "J9asE2mV9hOXNIf2xwpI214Vvz3rJxKv"
+        assert "azurite-7248" in result["text"] and "azurite-7248" in answer["text"]
     finally:
         origin.stream_response = None
         plugin.close()
@@ -399,7 +409,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI and DSH attribution, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, Command Code CLI and DSH attribution, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

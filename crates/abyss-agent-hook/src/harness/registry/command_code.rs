@@ -58,7 +58,7 @@ mod tests {
     fn reads_only_the_uuid_parent_of_the_declared_scratchpad() {
         let id = "50967978-be85-4351-8a49-0ed7816a2794";
         let block = format!(
-            "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/project/{id}/scratchpad\n\n</scratchpad>"
+            "<scratchpad>\nSession scratchpad directory (also exported to shell commands as $COMMANDCODE_SCRATCHPAD):\n/tmp/commandcode-0/-work-project/{id}/scratchpad\n\nUse this directory for ALL temporary file needs.\n</scratchpad>"
         );
         assert_eq!(scratchpad_session(&block), Some(id));
         assert_eq!(scratchpad_session(&block.replace(id, "project")), None);
