@@ -60,12 +60,11 @@ test-blackbox-broker-upstream:
 
 .PHONY: test-netbird test-blackbox-netbird
 test-netbird:
-	bash crates/abyss-netbird/build.sh test
-
+	bash go/abyss-netbird/build.sh test
 
 test-blackbox-netbird:
 	cargo build --locked -p abyss-broker
-	bash crates/abyss-netbird/build.sh lab "$${CARGO_TARGET_DIR:-target}/debug/abyss-netbird-lab"
+	bash go/abyss-netbird/build.sh lab "$${CARGO_TARGET_DIR:-target}/debug/abyss-netbird-lab"
 	@set -e; for mode in "" --relay; do \
 	  python3 scripts/blackbox_netbird.py --broker "$${CARGO_TARGET_DIR:-target}/debug/abyss-broker" \
 	    --helper "$${CARGO_TARGET_DIR:-target}/debug/abyss-netbird-lab" $$mode; \

@@ -36,7 +36,7 @@ A failed lookup never falls back to the system resolver.
 ## Build and verify
 
 ```sh
-bash crates/abyss-netbird/build.sh build ./abyss-netbird
+bash go/abyss-netbird/build.sh build ./abyss-netbird
 make test-netbird
 make test-blackbox-netbird
 ./abyss-netbird --license

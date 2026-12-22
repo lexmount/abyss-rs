@@ -12,6 +12,7 @@ on:
       - 'scripts/ci/package_query.py'
       - 'scripts/tests/*release*'
       - 'crates/**'
+      - 'go/abyss-netbird/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'
@@ -111,7 +112,7 @@ jobs:
           cache: false
       - name: Test embedded NetBird client
         if: runner.os == 'macOS'
-        run: bash crates/abyss-netbird/build.sh test
+        run: make test-netbird
       - name: Build release binaries
         env:
           CLI_TARGET: ${{ matrix.target }}
@@ -122,7 +123,7 @@ jobs:
           fi
           cargo build --release --locked --target "$CLI_TARGET" "${packages[@]}"
           if [[ "$CLI_TARGET" == aarch64-apple-darwin ]]; then
-            bash crates/abyss-netbird/build.sh build "target/$CLI_TARGET/release/abyss-netbird"
+            bash go/abyss-netbird/build.sh build "target/$CLI_TARGET/release/abyss-netbird"
           fi
       - name: Package and validate release version
         env:

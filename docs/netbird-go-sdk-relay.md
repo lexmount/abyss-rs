@@ -55,9 +55,14 @@ Review [Endpoint #158](https://github.com/lexmount/abyss-rs/pull/158)
 with [AbyssApp #147](https://github.com/lexmount/AbyssApp/pull/147).
 The regular desktop pin must follow publication of the matching runtime.
 
+The Go helper lives in [go/abyss-netbird](../go/abyss-netbird) outside
+the Cargo workspace. Its build reads the workspace version from the root
+manifest. The release workflow watches this directory for changes and
+builds the binary into the same staging directory as the Rust executables.
+
 Both macOS archives carry the same executable. Package that revision with
 the [Host integration](https://github.com/lexmount/AbyssApp/blob/task/netbird-go-sdk-relay/docs/netbird-go-sdk-relay.md).
-Run [helper tests](../crates/abyss-netbird) and the [isolated Broker exercise](../scripts/blackbox_netbird.py)
+Run `make test-netbird` and the [isolated Broker exercise](../scripts/blackbox_netbird.py)
 before delivery. Compare P2P and automatic relay with direct UDP blocked,
 and report forced relay separately. Verify signed upgrade, identity,
 DNS and service receipts with an authorized enterprise separately.
