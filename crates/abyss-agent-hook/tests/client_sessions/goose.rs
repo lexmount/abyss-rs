@@ -188,7 +188,7 @@ async fn responses_resume_keeps_both_marker_reads_and_the_exported_usage() {
     let scenario = Scenario::new(json!({}));
     let fixture = include_str!("../fixtures/goose/responses-resume.json");
     scenario.replay(fixture, None).await;
-    let events = scenario.sink.0.lock();
+    let events = std::mem::take(&mut *scenario.sink.0.lock());
     assert_eq!(events.len(), 8);
     assert_goose_session(&events, "20261222_1");
 
