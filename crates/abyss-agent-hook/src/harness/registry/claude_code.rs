@@ -34,6 +34,7 @@ pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
         .headers
         .and_then(|headers| header(headers, REQUEST_CLASS));
     AgentDeclaration {
+        session_id: None,
         purpose: (class == Some("compaction")).then_some(EventPurpose::Compaction),
         subagent_id: declared(AGENT_ID),
         parent_subagent_id: declared(PARENT_AGENT_ID),

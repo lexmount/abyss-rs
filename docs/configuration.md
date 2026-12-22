@@ -176,6 +176,14 @@ New CLI policies include this rule. Existing policies need the explicit update;
 custom gateways need their own host rule. See [MiniMax with DSH](minimax.md)
 for Messages, Chat Completions, and Responses configuration and live validation.
 
+Cline CLI shares `api.cline.bot` between model traffic and authentication.
+The default TLS policy leaves this host in passthrough because HTTP paths
+are unavailable when choosing a TLS action. If testing an older preview,
+remove any `decrypt-cline-api` intercept rule from the local policy.
+For authorized observation, point an isolated `cline` profile at a dedicated
+model gateway via `CLINE_API_BASE_URL` and select only that gateway for
+capture. See [Cline CLI session attribution](cline-cli.md).
+
 The built-in DSH detector recognizes the literal, case-sensitive
 `deepseek-harness/` prefix in the model request's User-Agent without source
 process metadata. Its optional policy entry controls enablement and content
@@ -221,6 +229,12 @@ even when observation is disabled.
 Cursor Local is built in as `cursor`; see [supported clients and native session
 headers](cursor.md). The ordinary Cursor cloud CLI uses a separate, unsupported
 RPC protocol.
+
+Cline CLI is built in as `cline-cli` and enabled by default. Its explicit
+`X-CLIENT-TYPE: cline-cli` declaration identifies the terminal client. Existing custom `cline-cli` matchers keep
+precedence over built-in detection. See
+[Cline CLI session attribution](cline-cli.md) for provider support and limits.
+
 OpenCode is built in as `opencode` and enabled by default. Its native User-Agent
 identifies the client independently of the provider; native headers preserve
 sessions across tool calls and resumed processes. See [OpenCode setup and

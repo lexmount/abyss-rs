@@ -36,6 +36,8 @@ pub enum BuiltInHarness {
     OpenCode,
     /// Charm Crush model traffic.
     Crush,
+    /// Cline terminal client.
+    ClineCli,
     /// Google Antigravity CLI traffic.
     AntigravityCli,
     /// Google Antigravity desktop app traffic.
@@ -59,6 +61,7 @@ impl BuiltInHarness {
             Self::Hermes => "hermes",
             Self::Cursor => "cursor",
             Self::WorkBuddy => "workbuddy",
+            Self::ClineCli => "cline-cli",
             Self::OpenCode => "opencode",
             Self::Crush => "crush",
             Self::AntigravityCli => "antigravity-cli",
@@ -97,6 +100,7 @@ impl HarnessId {
                 | "hermes"
                 | "cursor"
                 | "workbuddy"
+                | "cline-cli"
                 | "opencode"
                 | "crush"
                 | "antigravity"

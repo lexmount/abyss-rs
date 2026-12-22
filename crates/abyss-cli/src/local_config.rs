@@ -331,6 +331,7 @@ mod tests {
             BuiltInHarness::KiroCli,
             BuiltInHarness::Hermes,
             BuiltInHarness::Cursor,
+            BuiltInHarness::ClineCli,
             BuiltInHarness::OpenCode,
             BuiltInHarness::Crush,
             BuiltInHarness::AntigravityCli,
@@ -408,6 +409,11 @@ mod tests {
                 "dashscope.aliyuncs.com.example",
                 "other.dashscope.aliyuncs.com",
                 "workspace.cn-beijing.maas.aliyuncs.com.example",
+                // The API host also serves login and token refresh.
+                "api.cline.bot",
+                "cline.bot",
+                "app.cline.bot",
+                "api.cline.bot.example",
                 "example.com",
             ] {
                 assert_eq!(
