@@ -216,7 +216,7 @@ func TestTransportIsolation(t *testing.T) {
 	p.Routes = append(p.Routes,
 		&pb.Route{NetworkType: 3, Domains: []string{"secret.test"}},
 		&pb.Route{NetworkType: 1, Network: "0.0.0.0/0"},
-		&pb.Route{NetworkType: 1, Network: "10.0.0.0/8", SkipAutoApply: true})
+		&pb.Route{NetworkType: 1, Network: "10.2.0.0/16", SkipAutoApply: true})
 	m := &maps{ready: make(chan struct{}, 1)}
 	if _, err := p.primary(); err != nil {
 		t.Fatal("default or manual route hid static DNS")
@@ -224,6 +224,26 @@ func TestTransportIsolation(t *testing.T) {
 	filtered := m.transportMap(p.NetworkMap)
 	if len(filtered.Routes) != 1 || filtered.DNSConfig != nil || len(m.pending.Routes) != 4 || m.pending.DNSConfig == nil {
 		t.Fatal("incorrect engine map")
+	}
+}
+
+func TestOverlappingManualRoute(t *testing.T) {
+	for _, manualFirst := range []bool{false, true} {
+		p := testPolicy()
+		p.Routes[0].SkipAutoApply = true
+		p.Routes = append(p.Routes, &pb.Route{NetworkType: 1, Network: "10.0.0.0/8", Peer: "peer"})
+		if !manualFirst {
+			p.Routes[0], p.Routes[1] = p.Routes[1], p.Routes[0]
+		}
+		if _, err := p.primary(); err == nil {
+			t.Fatal("DNS used the broader route")
+		}
+		if _, err := p.tcp(netip.MustParseAddrPort("10.1.0.3:443"), false); err == nil {
+			t.Fatal("TCP used the broader route")
+		}
+		if _, err := p.tcp(netip.MustParseAddrPort("10.2.0.3:443"), false); err != nil {
+			t.Fatal("unrelated target refused", err)
+		}
 	}
 }
 

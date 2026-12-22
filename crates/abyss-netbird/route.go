@@ -12,10 +12,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func staticNetwork(r *pb.Route) (netip.Prefix, bool) {
+func subnet(r *pb.Route) netip.Prefix {
 	prefix, err := netip.ParsePrefix(r.GetNetwork())
-	return prefix.Masked(), err == nil && prefix.Addr().Is4() && prefix.Bits() > 0 &&
-		r.NetworkType == int64(route.IPv4Network) && !r.SkipAutoApply && len(r.Domains) == 0
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() == 0 {
+		return netip.Prefix{}
+	}
+	return prefix.Masked()
+}
+
+func automaticStatic(r *pb.Route) bool {
+	return r.NetworkType == int64(route.IPv4Network) && !r.SkipAutoApply && len(r.Domains) == 0
 }
 
 // Retain the full map for authorization. The SDK only needs static IPv4
@@ -26,8 +32,7 @@ func (m *maps) transportMap(nm *pb.NetworkMap) *pb.NetworkMap {
 	filtered := proto.CloneOf(nm)
 	filtered.DNSConfig = nil
 	filtered.Routes = slices.DeleteFunc(filtered.Routes, func(r *pb.Route) bool {
-		_, ok := staticNetwork(r)
-		return !ok
+		return !subnet(r).IsValid() || !automaticStatic(r)
 	})
 	return filtered
 }

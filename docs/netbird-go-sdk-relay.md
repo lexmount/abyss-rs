@@ -21,7 +21,9 @@ metadata to a pseudonymous host, platform and versions, rejects posture
 requests, and synchronously invalidates old connections before the engine
 applies a changed map. Both legacy and component maps use the engine's
 decoder. Treat a failed sync or disconnection as loss of authorization.
-Keep the original map for access checks. Strip DNS, manual, dynamic and
+Keep the original map for access checks. Reject any overlap among
+matching non-default IPv4 prefixes, even if a matching manual route
+is absent from the engine. Strip DNS, manual, dynamic and
 default routes from the SDK view to prevent background lookups. Turn off
 flow and metric exports. Before sending a DNS transaction or making a
 TCP connection, require the corresponding connected peer and unique

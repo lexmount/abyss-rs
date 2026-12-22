@@ -469,12 +469,6 @@ def check_session(args, key, password, api, peer, ip, fqdn, service, echo, dns, 
         session = read("upstream")["session"]
         proof = read("verified")
         assert proof["tx"] and proof["rx"] and proof["answer"] == service
-        proc.stdin.write(b"\x01")
-        proc.stdin.flush()
-        read("checking")
-        assert read("upstream")["session"] == session
-        proof = read("verified")
-        assert proof["answer"] == service
         for _ in range(30):
             state = json.loads(docker("exec", peer, "netbird", "status", "--json"))
             details = state["peers"]["details"] or []
@@ -489,6 +483,14 @@ def check_session(args, key, password, api, peer, ip, fqdn, service, echo, dns, 
             time.sleep(0.5)
         else:
             raise RuntimeError("connection type or handshake mismatch")
+        # ICE may upgrade the initial relay to P2P during the peer check.
+        # Compare a fresh local handshake with the observed peer path.
+        proc.stdin.write(b"\x01")
+        proc.stdin.flush()
+        read("checking")
+        assert read("upstream")["session"] == session
+        proof = read("verified")
+        assert proof["answer"] == service and proof["tx"] and proof["rx"]
         assert proof["relayed"] == args.relay
         print(
             "PASS",

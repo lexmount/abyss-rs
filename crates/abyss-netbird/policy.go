@@ -150,14 +150,14 @@ func (p policy) routed(target netip.AddrPort, protocol pb.RuleProtocol) (path, e
 	}
 	var link path
 	for _, r := range p.Routes {
-		prefix, ok := staticNetwork(r)
-		if !ok || !prefix.Contains(target.Addr()) {
+		prefix := subnet(r)
+		if !prefix.Contains(target.Addr()) {
 			continue
 		}
-		if link.network.IsValid() {
+		if link.network.IsValid() || !automaticStatic(r) {
 			return path{}, stage("route")
 		}
-		link = path{target: target, network: prefix.Masked()}
+		link = path{target: target, network: prefix}
 		for _, peer := range p.RemotePeers {
 			if peer.WgPubKey == r.Peer {
 				if link.gateway != nil {
