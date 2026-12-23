@@ -183,7 +183,7 @@ def websocket_turns(broker):
 
 
 def check_client_sessions(broker, plugin):
-    """Publish Crush, DSH, Goose, Kilo Code and OpenCode calls to one provider without mixing identities."""
+    """Publish different clients' calls to one provider without mixing identities."""
     body = json.dumps(
         {"model": "requested", "messages": [{"role": "user", "content": "amber"}]}
     )
@@ -201,6 +201,11 @@ def check_client_sessions(broker, plugin):
             client.close()
 
     for agent, headers, session in [
+        (
+            "droid",
+            {"User-Agent": "factory-cli/1.38.1", "X-Session-Id": "droid-session"},
+            "droid-session",
+        ),
         (
             "crush",
             {
@@ -272,6 +277,31 @@ def check_client_sessions(broker, plugin):
             assert event["session_id"] == session
             assert event.get("turn_id") == headers.get("X-OpenCode-Request")
             assert event["conversation"]["entries"][0]["text"] == text
+
+
+def check_droid_responses_session(broker, plugin):
+    """Droid's Responses prompt_cache_key is its session; other clients' is not."""
+    body = json.dumps(
+        {"model": "requested", "input": "amber", "prompt_cache_key": "droid-cache-key"}
+    )
+
+    def send():
+        client = http.client.HTTPConnection(*broker.address, timeout=5)
+        try:
+            client.request("POST", "http://plain.invalid:80/v1/responses", body, headers)
+            response = client.getresponse()
+            assert response.status == 200
+            json.load(response)
+        finally:
+            client.close()
+
+    for agent, product in [("droid", "factory-cli/1.38.1"), ("codex", "codex_cli_rs/0.1.0")]:
+        headers = {"User-Agent": product}
+        events = plugin.observe(send, 2)
+        assert [event["side"] for event in events] == ["request", "response"]
+        for event in events:
+            assert event["agent"]["name"] == agent
+            assert (event["session_id"] == "droid-cache-key") == (agent == "droid")
 
 
 CONTINUE_SYSTEM = (
@@ -401,6 +431,7 @@ def checks(broker, origin, endpoint):
         plugin = Plugin(endpoint, inspected)
         try:
             check_client_sessions(broker, plugin)
+            check_droid_responses_session(broker, plugin)
             check_continue(broker, plugin)
             check_freebuff(broker, plugin)
             current = []
@@ -469,7 +500,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI, DSH, Freebuff, Goose, Kilo Code and OpenCode attribution, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, Droid, DSH, Freebuff, Goose, Kilo Code and OpenCode attribution, Droid Responses sessions, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

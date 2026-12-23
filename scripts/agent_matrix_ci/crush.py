@@ -6,6 +6,7 @@ import json
 import shlex
 import sqlite3
 import sys
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -145,6 +146,9 @@ class CrushClient:
         # Session token counters are overwritten at each step. The local debug
         # log has one stream per inference, including concurrent title calls.
         requests = 0
+        transport_errors: Counter[str] = Counter()
+        title_limits = 0
+        title_errors = 0
         suffix = {
             "messages": "/messages",
             "responses": "/responses",
@@ -157,6 +161,15 @@ class CrushClient:
                     if not event["url"]["Path"].endswith(suffix):
                         raise ContractError("unexpected Crush API route")
                     requests += 1
+                elif event["msg"] == "HTTP request failed":
+                    error = str(event.get("error", "")).lower()
+                    kinds = ("eof", "timeout", "reset", "canceled", "deadline")
+                    kind = next((name for name in kinds if name in error), "other")
+                    transport_errors[kind] += 1
+                elif event["msg"].startswith("Title generation hit token limit"):
+                    title_limits += 1
+                elif event["msg"].startswith("Error generating title"):
+                    title_errors += 1
                 elif event["msg"] == "HTTP Response":
                     if event["status_code"] != 200:
                         raise ContractError(
@@ -166,7 +179,13 @@ class CrushClient:
                         raise ContractError("truncated Crush response")
                     native.usage.append(stream_usage(self.case.protocol, event["body"]))
         if not requests or requests != len(native.usage):
-            raise ContractError("missing Crush response evidence")
+            # Never print raw log fields. Request bodies and transport errors
+            # can contain credentials or private provider diagnostics.
+            raise ContractError(
+                f"missing Crush response evidence: requests={requests} "
+                f"responses={len(native.usage)} transport_errors={dict(transport_errors)} "
+                f"title_limits={title_limits} title_errors={title_errors}"
+            )
         return native
 
 

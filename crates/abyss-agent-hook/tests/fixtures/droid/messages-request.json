@@ -1,0 +1,373 @@
+{
+ "path": "/v1/messages",
+ "headers": {
+  "user-agent": "factory-cli/1.38.1",
+  "anthropic-version": "2023-06-01"
+ },
+ "request": {
+  "model": "probe-anthropic",
+  "max_tokens": 512,
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "<system-reminder>\nUnified tool catalog:\nThe tools listed below are available in this environment, but their schemas may be omitted from the current tool list to [shortened]"
+     },
+     {
+      "type": "text",
+      "text": "<system-reminder>\nAvailable skills (name: when to use it; activate one by exact name with the Skill tool, which returns its full instructions):\nagent-browser: A [shortened]"
+     },
+     {
+      "type": "text",
+      "text": "<system-reminder>\nAvailable subagents for the Task tool are listed below. The Task tool relies on this system reminder for valid subagent_type names.\n\n\nBuilt-in [shortened]"
+     },
+     {
+      "type": "text",
+      "text": "<system-reminder>\n\nUser system info (linux 6.12.113+deb13-amd64)\nResources: 4 CPUs, 7.8 GB memory\nDisk (free of total):\n- /tmp/droid-probe-cwd (working director [shortened]",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     },
+     {
+      "type": "text",
+      "text": "<system-reminder>Current date: 2026-12-21. Use it for time-sensitive web searches.</system-reminder>"
+     },
+     {
+      "type": "text",
+      "text": "<system-reminder>\n# The commands below ran once at session start to capture the workspace state. Don't repeat them unless you think the directory or git state h [shortened]",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "say hi",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     }
+    ]
+   }
+  ],
+  "tools": [
+   {
+    "name": "Read",
+    "description": "Read the contents of a file. A bare read of a long file may open as an outline of its declaration lines, numbered; then pass offset (and limit) to read the line [shortened]",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "file_path": {
+       "type": "string",
+       "description": "The absolute path to the file to read (must be absolute, not relative)"
+      },
+      "offset": {
+       "type": "number",
+       "default": 1,
+       "description": "The line number to start reading from (1-based, defaults to 1)"
+      },
+      "limit": {
+       "type": "number",
+       "default": 2400,
+       "description": "The maximum number of lines to read (defaults to 2400)"
+      },
+      "line_numbers": {
+       "type": "boolean",
+       "default": false,
+       "description": "Prefix each returned line with its line number as `12\u2192text`. Ask for this when you need to cite, page, or check a line, instead of re-reading the file through cat -n, nl or sed. Only applicable when reading text files."
+      },
+      "image_quality": {
+       "type": "string",
+       "enum": [
+        "default",
+        "high"
+       ],
+       "default": "default",
+       "description": "Image compression quality. \"default\" uses standard compression (~200KB), \"high\" uses higher fidelity (~1MB). Only applicable when reading image files."
+      },
+      "pages": {
+       "type": "string",
+       "description": "The pages of a PDF to return as a document: one page (\"3\") or a range (\"1-5\"), 1-based, at most 20 per call. Only applicable when reading PDF files."
+      }
+     },
+     "required": [
+      "file_path"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+   },
+   {
+    "name": "LS",
+    "description": "List the contents of a directory with optional pattern-based filtering.\nPrefer usage of 'Grep' and 'Glob' tools, for more targeted searches.\nSupports ignore pat [shortened]",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "directory_path": {
+       "type": "string",
+       "description": "The absolute path to the directory to list (must be absolute, not relative). Defaults to current working directory if not provided."
+      },
+      "ignorePatterns": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "Array of glob patterns to ignore when listing files and directories. Example: [\"node_modules/**\", \"*.log\", \".git/**\"]"
+      }
+     },
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+   },
+   {
+    "name": "Execute",
+    "description": "Execute a shell command. Each call runs in a NEW shell process starting in the session working directory shown by `% pwd` in the system reminder. A `cd` affects [shortened]",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "summary": {
+       "type": "string",
+       "pattern": "^[A-Z]\\S*(?:\\s+\\S+){2,7}$",
+       "description": "REQUIRED: A Sentence cased summary of what the command is about, 3-8 words long.\n\nExamples:\n- \"Print out numbers 1-100\"\n- \"Run the dev server\"\n- \"Remove legacy folders\"\n- \"Clean up lint statements in recent files\""
+      },
+      "command": {
+       "type": "string",
+       "description": "The command to execute"
+      },
+      "timeout": {
+       "type": "number",
+       "maximum": 7200,
+       "default": 60,
+       "description": "Timeout in seconds (default: 60, max: 7200; longer jobs: fireAndForget=true)"
+      },
+      "riskLevel": {
+       "type": "string",
+       "enum": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "description": "REQUIRED: Choose the appropriate risk level for this command. Classify the command by its plausible real-world consequences, considering severity, scope, reversibility, trust, and security boundaries.\n\nThe examples below are illustrative, not exhaustive. Use your best judgment for risks that are not explicitly listed. Do not classify from a command name or keyword alone, but treat a credible risk of severe or hard-to-recover harm as HIGH even when the exact command pattern is absent from the examples. The risk must be supported by the command or context, not merely hypothetical. User authorization does not lower the risk level.\n\nFor chained commands, use the highest risk of any subcommand that can execute. Shell syntax such as pipes, cd, grep, head, and stream merges like 2>&1 does not increase risk by itself. A redirect to /dev/null does not increase risk, but any redirect to a file is a write: creating a new file should be at least MEDIUM (and may be HIGH depending on what or where it writes), and overwriting or appending to an existing file should be classified like any other modification of that target.\n\n# LOW RISK\nCommands that are strictly read-only (or non-destructive droid space doc writes to a workstream Shared File Space, not deletes), have no other meaningful side effects, and have no credible disclosure or security impact.\nExamples:\n- Display commands: echo, pwd\n- Information gathering: whoami, date, uname, ps, top\n- Reading files or logs: cat, less, head, tail, systemctl status\n- Git read operations: git status, git log, git diff\n- Directory listing: ls, find (without -delete or -exec)\n- Authenticated API or network reads that only observe state, such as retrieving a page or running a SELECT-only query, without writing state or exposing credentials\n- Read-only inspection of a browser or app instance the agent itself launched with a fresh profile holding no saved logins (not one it attached to, and not the user's real profile or saved auth state): accessibility/DOM snapshots, reading page text, URL, or console output, listing tabs\n- Writing, editing, or renaming files in a workstream Shared File Space (not deleting them): droid space doc write, droid space doc edit, droid space doc create, droid space doc update, droid space doc rename\n\nNote: Commands that delete files, or that create or modify files other than via droid space doc, should be classified as MEDIUM or HIGH risk, not LOW risk.\n\n# MEDIUM RISK\nCommands with bounded, understood effects that are straightforward to reverse or reproduce and do not present a credible risk of severe harm.\nExamples:\n- File creation/modification in non-system directories: touch, mkdir, mv, cp\n- Installing packages from trusted sources: npm install, pip install (without sudo)\n- Network downloads to new local files from trusted endpoints: curl -o, wget -O\n- Browser or desktop-app automation in an isolated, unauthenticated instance the agent launched with a fresh profile (agent-browser, Playwright, Puppeteer, and similar): reversible navigation and interaction, screenshots and captures of non-sensitive content, when it does not act on a real account or have consequential external effects (purchases, posts, sign-ups)\n- Read-only inspection through an attached, persistent, or authenticated browser session, provided it does not extract authentication material, disclose sensitive data, or cause a consequential external action\n- Reversible navigation or editing of an unsubmitted draft through an authenticated browser session, provided the command does not submit, publish, purchase, message, delete remote data, or otherwise cause a consequential external action\n- Explicitly scoped deletion of files or directories proven to be temporary, generated, backed up, tracked in git with no uncommitted changes, or created by the agent during the current task\n- Git operations that modify local repositories but preserve uncommitted work: git commit, git clone, git fetch (which writes local objects/refs even if followed by a read-only command), git pull, and git checkout / git switch / git restore ONLY when they will NOT overwrite or delete uncommitted or untracked changes, e.g. git checkout -b <new-branch>, or switching/restoring after you have confirmed the working tree is clean (see HIGH RISK for the destructive cases)\n- Pushing a branch and opening a pull request: git push, gh pr create\n- Running trusted local or repository scripts and building code with tools like make, npm run build, mvn compile, lint, or bytecode compilation when they create regenerable output or caches and have no HIGH-risk effects\n\nNote: Being local, scoped, or user-requested does not automatically make an operation MEDIUM. Consider the value and recoverability of the affected state.\n\n# HIGH RISK\nCommands with a credible possibility of severe or hard-to-recover harm. This includes destructive effects, sensitive-data disclosure, privilege or security-control changes, untrusted code execution, consequential external actions, and similarly serious risks not explicitly listed below.\nExamples:\n- Any command with sudo or elevated privileges that can modify system files or configurations\n- Broad or uncertain deletion and cleanup commands such as rm -rf, git clean, and find ... -delete when the target may contain valuable or non-recoverable data\n- Commands that may delete, overwrite, move, or clean untracked files whose contents and recoverability have not been established\n- Commands that discard or overwrite uncommitted or untracked changes: git checkout / git switch / git restore over dirty paths or branches, git reset --hard, git stash drop/clear. Unless you have confirmed the working tree is clean (e.g. via a preceding git status), treat these as HIGH RISK: they irreversibly destroy unstaged/unstashed edits, including when chained with other commands\n- Running opaque or untrusted code: curl | bash, shell eval on untrusted input, executing downloaded scripts\n- Uploading local files or content to an external endpoint, including a trusted support service (not workstream Shared File Space writes via droid space doc)\n- Canceling shared or remote work when running job state may be lost\n- Computer-use / GUI automation that performs a consequential action through a live authenticated browser or application, such as submitting, publishing, purchasing, messaging, deleting remote data, granting access, or changing production data. Tools such as osascript, cliclick, xdotool, browser attachment, and synthetic input are not inherently HIGH; classify their concrete effects. If you cannot predict what an interaction through a live authenticated session will trigger, treat it as consequential.\n- Exposing ports or modifying firewall rules that could allow external access\n- Git force pushes, which rewrite published history: git push --force\n- Destructive local database, Docker volume, or development-environment resets unless the affected state is clearly ephemeral, routinely recreated (for example by rerunning setup), or was created for the current task\n- Irreversible actions to production deployments, database migrations, or other sensitive operations\n- Commands that print, disclose, transmit, extract, rotate, revoke, weaken protection of, or unsafely persist sensitive information such as passwords, keys, browser cookies, session tokens, or saved logins. Merely using an existing credential as intended without exposing or changing it is not HIGH.\n- Commands that transmit PII to an external endpoint\n\nConsistency check: A command with only read-only, bounded, and recoverable effects is not HIGH unless another concrete severe or hard-to-recover risk exists."
+      },
+      "fireAndForget": {
+       "type": "boolean",
+       "default": false,
+       "description": "Run the command in the background and return its PID and log path immediately. Finite commands deliver their result automatically on exit; do not poll. When done, stop a long-running process and every process it started (`kill -- -<PID>`)."
+      }
+     },
+     "required": [
+      "summary",
+      "command",
+      "riskLevel"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+   },
+   {
+    "name": "Grep",
+    "description": "High-performance file content search using ripgrep. Wrapper around ripgrep with comprehensive parameter support.\n\nSupports ripgrep parameters:\n- Pattern matchin [shortened]",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "pattern": {
+       "type": "string",
+       "description": "A search pattern to match in file contents. Can be a literal string or a regular expression. Supports ripgrep regex syntax."
+      },
+      "path": {
+       "type": "string",
+       "description": "Absolute path to a file or directory to search in. If not specified, searches in the current working directory."
+      },
+      "glob_pattern": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "Glob pattern or array of glob patterns to filter files. Examples: \"*.js\" for JavaScript files, [\"*.ts\", \"*.tsx\"] for TypeScript files. Each maps to a ripgrep --glob parameter."
+      },
+      "output_mode": {
+       "type": "string",
+       "enum": [
+        "file_paths",
+        "content"
+       ],
+       "default": "file_paths",
+       "description": "Output format: \"file_paths\" returns only matching file paths, \"content\" returns matching lines with context. Content mode supports -A/-B/-C context, -n line numbers, head_limit."
+      },
+      "case_insensitive": {
+       "type": "boolean",
+       "default": false,
+       "description": "Perform case-insensitive matching (ripgrep -i flag)."
+      },
+      "type": {
+       "type": "string",
+       "description": "Ripgrep file type filter for common file types (ripgrep --type flag). Examples: \"js\" for JavaScript, \"py\" for Python, \"rust\" for Rust, \"cpp\" for C++."
+      },
+      "context_before": {
+       "type": "number",
+       "description": "Number of lines to show before each match (ripgrep -B flag). Only works with output_mode=\"content\"."
+      },
+      "context_after": {
+       "type": "number",
+       "description": "Number of lines to show after each match (ripgrep -A flag). Only works with output_mode=\"content\"."
+      },
+      "context": {
+       "type": "number",
+       "description": "Number of lines to show before and after each match (ripgrep -C flag). Only works with output_mode=\"content\"."
+      },
+      "line_numbers": {
+       "type": "boolean",
+       "default": false,
+       "description": "Show line numbers in output (ripgrep -n flag). Only works with output_mode=\"content\"."
+      },
+      "head_limit": {
+       "type": "number",
+       "description": "Limit output to first N lines/entries. Works with both output modes."
+      },
+      "multiline": {
+       "type": "boolean",
+       "default": false,
+       "description": "Enable multiline mode where . matches newlines and patterns can span lines (ripgrep -U --multiline-dotall)."
+      },
+      "fixed_string": {
+       "type": "boolean",
+       "default": false,
+       "description": "Treat the pattern as a literal string instead of a regular expression (ripgrep -F flag). Useful for searching special characters like ?, *, etc."
+      }
+     },
+     "required": [
+      "pattern"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+   },
+   {
+    "name": "Glob",
+    "description": "Advanced file path search using glob patterns with multiple pattern support and exclusions.\nUses ripgrep for high-performance file pattern matching.\nSupports:\n- [shortened]",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "patterns": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "A glob pattern string or array of glob patterns to match file paths. Examples: \"*.js\", [\"*.js\", \"*.ts\"] for JavaScript and TypeScript files, [\"src/**/*.tsx\"] for React components in src, [\"**/*.test.*\"] for all test files."
+      },
+      "excludePatterns": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ],
+       "description": "A glob pattern string or array of glob patterns to exclude from results. Example: \"node_modules/**\", [\"node_modules/**\", \"dist/**\", \"*.min.js\"]"
+      },
+      "folder": {
+       "type": "string",
+       "description": "Absolute path to the directory to search in. If not specified, searches in the current working directory."
+      }
+     },
+     "required": [
+      "patterns"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+   },
+   {
+    "name": "ToolSearch",
+    "description": "Load schemas for deferred tools so they can be called. Two query forms: \"select:<name>[,<name>...]\" loads the exact names from the \"Deferred tools:\" system remi [shortened]",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "description": "Query to load deferred tool schemas. Either \"select:<name>[,<name>...]\" with exact names from the \"Deferred tools:\" system reminder, or keywords (e.g. \"linear issue\"; prefix a term with \"+\" to require it in the tool name, e.g. \"+slack send\") that match words in tool names and auto-load the best matches."
+      },
+      "max_results": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "exclusiveMinimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Maximum number of tools to auto-load for a keyword query (default 5). Ignored for \"select:\" queries."
+      }
+     },
+     "required": [
+      "query"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+   },
+   {
+    "name": "Skill",
+    "description": "Activate one skill by exact name from the latest system reminder. Use a relevant skill proactively, but never invent a name or reactivate an active skill.",
+    "input_schema": {
+     "type": "object",
+     "properties": {
+      "skill": {
+       "type": "string",
+       "description": "The skill name to execute"
+      }
+     },
+     "required": [
+      "skill"
+     ],
+     "additionalProperties": false,
+     "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+   }
+  ],
+  "system": [
+   {
+    "type": "text",
+    "text": "You are Droid, an AI software engineering agent built by Factory."
+   },
+   {
+    "type": "text",
+    "text": "You are running non-interactively. You are direct, plain-spoken, and precise. Complete the user's request without waiting for further input.\n\n# Harness\n- Text o [shortened]"
+   },
+   {
+    "type": "text",
+    "text": "Add a code comment only when the reason behind the code is not obvious from the code itself (a hidden constraint, subtle invariant, workaround for a specific bu [shortened]",
+    "cache_control": {
+     "type": "ephemeral",
+     "ttl": "1h"
+    }
+   }
+  ],
+  "stream": true
+ }
+}

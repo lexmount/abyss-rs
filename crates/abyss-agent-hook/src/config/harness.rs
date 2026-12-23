@@ -115,6 +115,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                     | "continue-cli"
                     | "copilot-cli"
                     | "crush"
+                    | "droid"
                     | "freebuff"
                     | "goose"
                     | "grok-build"

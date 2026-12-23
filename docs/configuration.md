@@ -222,6 +222,9 @@ Its explicit identity takes precedence over Codex/Claude Code compatibility
 fingerprints, including when capture for that client is disabled. Other ambiguous
 matches are skipped. Request headers provide attribution, not authenticated process identity.
 
+[Droid CLI](observe-droid.md) uses `droid`. Its leading `factory-cli/`
+User-Agent product identifies BYOK model calls on every provider protocol.
+
 [Freebuff CLI](observe-freebuff.md) uses `freebuff` for model calls
 through a user-supplied provider. Calls without an explicit session
 use the standard OpenAI HTTP `flow-` fallback.
