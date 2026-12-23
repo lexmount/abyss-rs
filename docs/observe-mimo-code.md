@@ -83,7 +83,12 @@ active session.
 listed by `abyss status` and the TUI, and controlled with
 `abyss config harness enable|disable mimo-code`. An older custom `mimo-code`
 entry with explicit matchers keeps its matcher-based behavior, and such a match
-does not claim the generic session header. Event, plugin and ingestion contracts
+without the leading product does not claim the generic session header. The
+registry checks existing source matchers before the new detector, so a custom
+name already assigned to the process keeps its policy and session rules. The
+MiMo header still outranks Continue CLI's prompt heuristic. The Freebuff BYOK
+product and OpenCode product retain their own detectors and session rules.
+Event, plugin and ingestion contracts
 are unchanged. Packaged consumers pick this up with the next endpoint release.
 
 ```sh
@@ -120,5 +125,11 @@ A loopback base URL is usually excluded by `NO_PROXY`.
 - The [broker black box](../scripts/blackbox_mimo_code.py) sends the same
   recording through a real broker and plugin socket
   (`make test-blackbox-broker-upstream`).
-- The PR records the live CLI, Codex and DSH runs through the broker, delivery
-  plugin and backend.
+- [PR #162](https://github.com/lexmount/abyss-rs/pull/162) records live MiMo,
+  Codex, DSH and Crush checks through the broker, delivery plugin and backend.
+  Compare two processes per protocol against `mimo export` and the stored events.
+  With local Qwen3 and llama-server, a model-side Responses adapter supplies
+  missing creation metadata and sets the message type on assistant history.
+  The adapter runs downstream of the broker and leaves client identity, session
+  headers, tool results and token counts intact. This exercise excludes
+  Xiaomi-hosted inference and TLS interception.

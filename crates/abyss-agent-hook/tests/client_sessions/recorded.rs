@@ -9,7 +9,7 @@ use super::Scenario;
 
 /// One recorded request and its streamed response.
 pub struct Capture {
-    headers: Vec<(String, String)>,
+    headers: Box<[(String, String)]>,
     path: String,
     request: Value,
     response: String,
@@ -17,24 +17,26 @@ pub struct Capture {
 
 impl Capture {
     /// Parses a fixture holding one JSON exchange per line.
-    pub fn all(fixture: &str) -> Vec<Self> {
-        fixture
-            .lines()
-            .map(|line| {
-                let record: Value = serde_json::from_str(line).unwrap();
-                Self {
-                    headers: record["headers"]
-                        .as_object()
-                        .unwrap()
-                        .iter()
-                        .map(|(name, value)| (name.clone(), value.as_str().unwrap().to_owned()))
-                        .collect(),
-                    path: record["path"].as_str().unwrap().to_owned(),
-                    request: record["request"].clone(),
-                    response: record["response"].as_str().unwrap().to_owned(),
-                }
-            })
-            .collect()
+    pub fn all(fixture: &str) -> impl Iterator<Item = Self> + '_ {
+        fixture.lines().map(|line| {
+            let record: Value = serde_json::from_str(line).unwrap();
+            Self {
+                headers: record["headers"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.as_str().unwrap().to_owned()))
+                    .collect(),
+                path: record["path"].as_str().unwrap().to_owned(),
+                request: record["request"].clone(),
+                response: record["response"].as_str().unwrap().to_owned(),
+            }
+        })
+    }
+
+    /// Single-exchange checks need only the first line of the recording.
+    pub fn first(fixture: &str) -> Self {
+        Self::all(fixture).next().expect("empty capture fixture")
     }
 
     /// Sends the exchange through the hook; `extra` headers replace recorded ones.
@@ -101,7 +103,11 @@ pub fn tool_calls(event: &AgentEvent) -> Vec<(&str, Value)> {
         .iter()
         .filter(|entry| entry.role == EntryRole::ToolCall)
         .map(|entry| {
-            let arguments = serde_json::from_str(&entry.text).unwrap_or(Value::Null);
+            let arguments = if entry.text.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&entry.text).unwrap()
+            };
             (entry.name.as_deref().unwrap(), arguments)
         })
         .collect()

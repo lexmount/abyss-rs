@@ -10,6 +10,7 @@ mod continue_cli;
 mod crush;
 mod cursor;
 mod deepseek_harness;
+mod freebuff;
 mod grok_build;
 mod hermes;
 mod kimi_code;
@@ -93,6 +94,7 @@ impl HarnessRegistry {
             &deepseek_harness::DeepSeekHarnessDetector,
             &hermes::HermesDetector,
             &grok_build::GrokBuildDetector,
+            &freebuff::FreebuffDetector,
             &cursor::CursorDetector,
             &workbuddy::WorkBuddyDetector,
             &opencode::OpenCodeDetector,
@@ -101,7 +103,6 @@ impl HarnessRegistry {
             &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,
             &cline_cli::ClineCliDetector,
-            &mimo_code::MimoCodeDetector,
         ];
         let built_in_applies = |detection: &HarnessDetection| {
             (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
@@ -155,12 +156,21 @@ impl HarnessRegistry {
             }
         }
 
-        // A copied system prompt must not override a header, process or custom matcher.
-        detections.into_iter().next().or_else(|| {
-            continue_cli::ContinueCliDetector
-                .detect(&request)
-                .filter(built_in_applies)
-        })
+        // Preserve existing source matchers for the MiMo process. A copied
+        // Continue system prompt must never override a client header.
+        detections
+            .into_iter()
+            .next()
+            .or_else(|| {
+                mimo_code::MimoCodeDetector
+                    .detect(&request)
+                    .filter(built_in_applies)
+            })
+            .or_else(|| {
+                continue_cli::ContinueCliDetector
+                    .detect(&request)
+                    .filter(built_in_applies)
+            })
     }
 }
 

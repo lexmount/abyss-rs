@@ -1,0 +1,2155 @@
+{
+ "source": "Freebuff CLI 0.2.39 BYOK openai-compatible -> llama.cpp Qwen3-1.7B (qwen3-local)",
+ "exchanges": [
+  {
+   "user_agent": "ai-sdk/openai-compatible/0.0.0-test/freebuff-byok ai-sdk/provider-utils/3.0.25 runtime/browser",
+   "path": "/v1/chat/completions",
+   "request": {
+    "model": "qwen3-local",
+    "max_tokens": 2048,
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are Buffy, the coding agent behind Freebuff.\n\nCurrent date: December 21, 2026.\n\n# Rules\n\n- Do all of what the user asked and nothing more. A question gets a [shortened]"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Read notes.txt with the read_files tool, then reply with only its first line."
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read_files",
+       "description": "Read text files and images (PNG, JPEG, GIF, WebP). Read many [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "str_replace",
+       "description": "Edit a file by replacing exact text. Put all edits to one fi [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_file",
+       "description": "Create a file, or replace all of its content. To delete or r [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "run_terminal_command",
+       "description": "Run a bash command.\n- The user's request lets you do the nor [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "code_search",
+       "description": "Search file contents and names with ripgrep. Skips binary, h [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "glob",
+       "description": "Find files by name pattern. Returns paths, newest first.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "list_directory",
+       "description": "List the files and folders in a folder.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_tool_output",
+       "description": "Read the cut part of a long tool result. The cut note gives  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_todos",
+       "description": "Write a step list for a task with several steps. Not for a q [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "web_search",
+       "description": "Search the web. Returns excerpts with URLs. Answer from the  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_url",
+       "description": "Read the text of a web page. Use it instead of curl.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "ask_user",
+       "description": "Ask the user multiple choice questions and wait for the answ [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "suggest_followups",
+       "description": "After a task, suggest about 3 next prompts the user can clic [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "gravity_index",
+       "description": "Find and set up third-party services.\n- search: returns a cu [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "render_ui",
+       "description": "Show the user a button that opens a link. Each call shows on [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "skill",
+       "description": "Load a skill's full instructions by name. Skills:\nNo skills  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "generate_image",
+       "description": "Make or edit one image (about 1 megapixel). Use it only when [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "report_task_check",
+       "description": "Internal tool. Call it only when a message explicitly asks y [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    }
+   },
+   "response_sse": "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"created\":1797899134,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"ZoHiEqYlInIDAroCm9MsfE5wlqWYz2GC\",\"type\":\"function\",\"function\":{\"name\":\"read_files\",\"arguments\":\"{\"}}]}}],\"created\":1797899136,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899137,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"paths\"}}]}}],\"created\":1797899138,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899138,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" [\\\"\"}}]}}],\"created\":1797899138,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"notes\"}}]}}],\"created\":1797899138,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\".txt\"}}]}}],\"created\":1797899139,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"]\"}}]}}],\"created\":1797899139,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]}}],\"created\":1797899139,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"3crUjQgIQaUvctWKPJYtDic3OQ8O4wPv\",\"type\":\"function\",\"function\":{\"name\":\"code_search\",\"arguments\":\"{\"}}]}}],\"created\":1797899142,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899144,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"pattern\"}}]}}],\"created\":1797899144,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899144,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899145,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"notes\"}}]}}],\"created\":1797899145,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\".txt\"}}]}}],\"created\":1797899145,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899146,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899146,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"cwd\"}}]}}],\"created\":1797899146,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899147,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" \\\".\\\"\"}}]}}],\"created\":1797899147,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"}\"}}]}}],\"created\":1797899147,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"9ieRC02tFMxMQNSVs9XlW6m7mgOuJYfF\",\"type\":\"function\",\"function\":{\"name\":\"list_directory\",\"arguments\":\"{\"}}]}}],\"created\":1797899151,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899152,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"path\"}}]}}],\"created\":1797899153,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899153,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\" \\\".\\\"\"}}]}}],\"created\":1797899153,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"}\"}}]}}],\"created\":1797899154,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"id\":\"zFiy8PYdyzhCAFk2dIyNqt91LXhm6Yq9\",\"type\":\"function\",\"function\":{\"name\":\"read_tool_output\",\"arguments\":\"{\"}}]}}],\"created\":1797899159,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899160,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"id\"}}]}}],\"created\":1797899160,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899160,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899160,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"read\"}}]}}],\"created\":1797899161,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"_files\"}}]}}],\"created\":1797899161,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899161,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899162,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"field\"}}]}}],\"created\":1797899162,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899162,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899162,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"content\"}}]}}],\"created\":1797899163,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\"}\"}}]}}],\"created\":1797899163,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"delta\":{}}],\"created\":1797899164,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1797899164,\"id\":\"chatcmpl-fsWWlMtDNypI1NX07q96IZjdqdiXMxQ2\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":95,\"prompt_tokens\":6487,\"total_tokens\":6582,\"prompt_tokens_details\":{\"cached_tokens\":6486}}}\n\ndata: [DONE]\n\n"
+  },
+  {
+   "user_agent": "ai-sdk/openai-compatible/0.0.0-test/freebuff-byok ai-sdk/provider-utils/3.0.25 runtime/browser",
+   "path": "/v1/chat/completions",
+   "request": {
+    "model": "qwen3-local",
+    "max_tokens": 2048,
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are Buffy, the coding agent behind Freebuff.\n\nCurrent date: December 21, 2026.\n\n# Rules\n\n- Do all of what the user asked and nothing more. A question gets a [shortened]"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Read notes.txt with the read_files tool, then reply with only its first line."
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myQZ_IC4y_U",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "myQaHR34Cag",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myQaKEZnoIQ",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myQaMj5vL0Q",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQZ_IC4y_U",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaHR34Cag",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaKEZnoIQ",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaMj5vL0Q",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read_files",
+       "description": "Read text files and images (PNG, JPEG, GIF, WebP). Read many [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "str_replace",
+       "description": "Edit a file by replacing exact text. Put all edits to one fi [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_file",
+       "description": "Create a file, or replace all of its content. To delete or r [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "run_terminal_command",
+       "description": "Run a bash command.\n- The user's request lets you do the nor [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "code_search",
+       "description": "Search file contents and names with ripgrep. Skips binary, h [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "glob",
+       "description": "Find files by name pattern. Returns paths, newest first.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "list_directory",
+       "description": "List the files and folders in a folder.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_tool_output",
+       "description": "Read the cut part of a long tool result. The cut note gives  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_todos",
+       "description": "Write a step list for a task with several steps. Not for a q [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "web_search",
+       "description": "Search the web. Returns excerpts with URLs. Answer from the  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_url",
+       "description": "Read the text of a web page. Use it instead of curl.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "ask_user",
+       "description": "Ask the user multiple choice questions and wait for the answ [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "suggest_followups",
+       "description": "After a task, suggest about 3 next prompts the user can clic [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "gravity_index",
+       "description": "Find and set up third-party services.\n- search: returns a cu [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "render_ui",
+       "description": "Show the user a button that opens a link. Each call shows on [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "skill",
+       "description": "Load a skill's full instructions by name. Skills:\nNo skills  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "generate_image",
+       "description": "Make or edit one image (about 1 megapixel). Use it only when [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "report_task_check",
+       "description": "Internal tool. Call it only when a message explicitly asks y [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    }
+   },
+   "response_sse": "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"created\":1797899188,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"JXlUlWomk6mT7dG4G606A9fI5QFM3t0v\",\"type\":\"function\",\"function\":{\"name\":\"read_files\",\"arguments\":\"{\"}}]}}],\"created\":1797899191,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899192,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"paths\"}}]}}],\"created\":1797899192,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899193,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" [\\\"\"}}]}}],\"created\":1797899193,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"notes\"}}]}}],\"created\":1797899193,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\".txt\"}}]}}],\"created\":1797899194,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899194,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\".\"}}]}}],\"created\":1797899194,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"free\"}}]}}],\"created\":1797899195,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"buff\"}}]}}],\"created\":1797899195,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899195,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\".\"}}]}}],\"created\":1797899195,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"git\"}}]}}],\"created\":1797899196,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"]\"}}]}}],\"created\":1797899196,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]}}],\"created\":1797899197,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"fXnqCXgvndOXCuEQYuBKXmdKbj9fCGsJ\",\"type\":\"function\",\"function\":{\"name\":\"code_search\",\"arguments\":\"{\"}}]}}],\"created\":1797899200,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899202,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"pattern\"}}]}}],\"created\":1797899202,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899202,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899202,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"notes\"}}]}}],\"created\":1797899203,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\".txt\"}}]}}],\"created\":1797899203,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899203,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899204,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"cwd\"}}]}}],\"created\":1797899204,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899204,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" \\\".\\\",\"}}]}}],\"created\":1797899204,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899205,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"max\"}}]}}],\"created\":1797899205,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"Results\"}}]}}],\"created\":1797899205,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899206,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\" 1\"}}]}}],\"created\":1797899206,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"5\"}}]}}],\"created\":1797899207,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"}\"}}]}}],\"created\":1797899207,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"id\":\"ETiWGPOeU5qTRbpIgaX7ixuDtor8YPzE\",\"type\":\"function\",\"function\":{\"name\":\"list_directory\",\"arguments\":\"{\"}}]}}],\"created\":1797899210,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899211,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"path\"}}]}}],\"created\":1797899212,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899212,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\" \\\".\\\"\"}}]}}],\"created\":1797899212,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":2,\"function\":{\"arguments\":\"}\"}}]}}],\"created\":1797899213,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"id\":\"wN2f6sqvylBTcwaJY7BdgC0pewza7NTF\",\"type\":\"function\",\"function\":{\"name\":\"read_tool_output\",\"arguments\":\"{\"}}]}}],\"created\":1797899217,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899218,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"id\"}}]}}],\"created\":1797899219,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899219,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899219,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"read\"}}]}}],\"created\":1797899220,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"_files\"}}]}}],\"created\":1797899220,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899220,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899221,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"field\"}}]}}],\"created\":1797899221,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899222,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899222,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"content\"}}]}}],\"created\":1797899222,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":3,\"function\":{\"arguments\":\"\\\"}\"}}]}}],\"created\":1797899223,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"delta\":{}}],\"created\":1797899223,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1797899223,\"id\":\"chatcmpl-vt4xlufJNpeLO4hNKB2Tc2O7GSXPyA95\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":109,\"prompt_tokens\":6819,\"total_tokens\":6928,\"prompt_tokens_details\":{\"cached_tokens\":6483}}}\n\ndata: [DONE]\n\n"
+  },
+  {
+   "user_agent": "ai-sdk/openai-compatible/0.0.0-test/freebuff-byok ai-sdk/provider-utils/3.0.25 runtime/browser",
+   "path": "/v1/chat/completions",
+   "request": {
+    "model": "qwen3-local",
+    "max_tokens": 2048,
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are Buffy, the coding agent behind Freebuff.\n\nCurrent date: December 21, 2026.\n\n# Rules\n\n- Do all of what the user asked and nothing more. A question gets a [shortened]"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Read notes.txt with the read_files tool, then reply with only its first line."
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myQZ_IC4y_U",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "myQaHR34Cag",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myQaKEZnoIQ",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myQaMj5vL0Q",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQZ_IC4y_U",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaHR34Cag",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaKEZnoIQ",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaMj5vL0Q",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myUDjM92sIg",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\",\".freebuff\",\".git\"]}"
+        }
+       },
+       {
+        "id": "myUDmSgITBg",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myUDnyQIVyU",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myUDqSXr6yw",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDjM92sIg",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"},{\"path\":\".freebuff\",\"content\":\"[FILE_READ_ERROR]\"},{\"path\":\".git\",\"content\":\"[FILE_R [shortened]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDmSgITBg",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDnyQIVyU",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDqSXr6yw",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myYJ4Ht9ONA",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "myYJ7daXgrA",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myYJ85FdpLY",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myYJ-2Hu_gE",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ4Ht9ONA",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ7daXgrA",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ85FdpLY",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ-2Hu_gE",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "mycVC5t_jd8",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "mycVJKVb9Ws",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "mycVLvlvgRU",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "mycVPo1G8Zo",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVC5t_jd8",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVJKVb9Ws",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVLvlvgRU",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVPo1G8Zo",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "{\"name\": \"read_files\", \"arguments\": {\"paths\": [\"notes.txt\"]}}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_instructions>Stop working on the task. Write a structured summary of this whole conversation.\nThe summary replaces the conversation history. Another age [shortened]"
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read_files",
+       "description": "Read text files and images (PNG, JPEG, GIF, WebP). Read many [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "str_replace",
+       "description": "Edit a file by replacing exact text. Put all edits to one fi [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_file",
+       "description": "Create a file, or replace all of its content. To delete or r [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "run_terminal_command",
+       "description": "Run a bash command.\n- The user's request lets you do the nor [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "code_search",
+       "description": "Search file contents and names with ripgrep. Skips binary, h [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "glob",
+       "description": "Find files by name pattern. Returns paths, newest first.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "list_directory",
+       "description": "List the files and folders in a folder.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_tool_output",
+       "description": "Read the cut part of a long tool result. The cut note gives  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_todos",
+       "description": "Write a step list for a task with several steps. Not for a q [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "web_search",
+       "description": "Search the web. Returns excerpts with URLs. Answer from the  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_url",
+       "description": "Read the text of a web page. Use it instead of curl.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "ask_user",
+       "description": "Ask the user multiple choice questions and wait for the answ [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "suggest_followups",
+       "description": "After a task, suggest about 3 next prompts the user can clic [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "gravity_index",
+       "description": "Find and set up third-party services.\n- search: returns a cu [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "render_ui",
+       "description": "Show the user a button that opens a link. Each call shows on [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "skill",
+       "description": "Load a skill's full instructions by name. Skills:\nNo skills  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "generate_image",
+       "description": "Make or edit one image (about 1 megapixel). Use it only when [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "report_task_check",
+       "description": "Internal tool. Call it only when a message explicitly asks y [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    }
+   },
+   "response_sse": "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"created\":1797899450,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899450,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Objective\"}}],\"created\":1797899451,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899452,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899452,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Read\"}}],\"created\":1797899452,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899453,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899453,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899454,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899454,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899455,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" reply\"}}],\"created\":1797899455,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" with\"}}],\"created\":1797899456,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899456,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" first\"}}],\"created\":1797899456,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" line\"}}],\"created\":1797899457,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899457,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899458,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Requirements\"}}],\"created\":1797899458,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899459,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899459,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899459,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" user\"}}],\"created\":1797899460,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" requested\"}}],\"created\":1797899460,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" to\"}}],\"created\":1797899461,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899461,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899462,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899462,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899463,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899463,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899464,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" reply\"}}],\"created\":1797899464,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" with\"}}],\"created\":1797899464,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899465,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" first\"}}],\"created\":1797899465,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" line\"}}],\"created\":1797899466,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899466,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899467,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Dec\"}}],\"created\":1797899467,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"isions\"}}],\"created\":1797899467,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899468,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899468,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899468,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" user\"}}],\"created\":1797899468,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" requested\"}}],\"created\":1797899469,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" to\"}}],\"created\":1797899469,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899470,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899470,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899471,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899471,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899472,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899472,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" reply\"}}],\"created\":1797899472,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" with\"}}],\"created\":1797899473,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899473,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" first\"}}],\"created\":1797899473,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" line\"}}],\"created\":1797899474,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\"}}],\"created\":1797899474,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899474,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899475,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" assistant\"}}],\"created\":1797899475,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" used\"}}],\"created\":1797899475,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" the\"}}],\"created\":1797899476,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899476,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"read\"}}],\"created\":1797899476,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"_files\"}}],\"created\":1797899477,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899477,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" tool\"}}],\"created\":1797899477,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" to\"}}],\"created\":1797899478,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899478,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899478,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899479,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899479,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899479,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899480,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" found\"}}],\"created\":1797899480,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899480,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" content\"}}],\"created\":1797899481,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899481,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899482,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Work\"}}],\"created\":1797899482,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" State\"}}],\"created\":1797899482,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899483,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"###\"}}],\"created\":1797899483,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Completed\"}}],\"created\":1797899483,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899484,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899484,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899484,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899485,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899485,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899486,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" was\"}}],\"created\":1797899486,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899487,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\",\"}}],\"created\":1797899487,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899487,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899488,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" content\"}}],\"created\":1797899488,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" was\"}}],\"created\":1797899489,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" retrieved\"}}],\"created\":1797899489,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\"}}],\"created\":1797899489,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899489,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899490,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" first\"}}],\"created\":1797899490,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" line\"}}],\"created\":1797899490,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" of\"}}],\"created\":1797899491,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899491,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899491,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899491,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899492,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" was\"}}],\"created\":1797899492,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" extracted\"}}],\"created\":1797899493,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899494,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" is\"}}],\"created\":1797899494,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" available\"}}],\"created\":1797899495,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899495,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"###\"}}],\"created\":1797899496,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Active\"}}],\"created\":1797899496,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899498,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899498,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" No\"}}],\"created\":1797899499,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" active\"}}],\"created\":1797899500,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" tasks\"}}],\"created\":1797899500,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" remain\"}}],\"created\":1797899501,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899501,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"###\"}}],\"created\":1797899502,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Blocked\"}}],\"created\":1797899502,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899502,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899503,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" No\"}}],\"created\":1797899503,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" blocking\"}}],\"created\":1797899504,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" tasks\"}}],\"created\":1797899504,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" or\"}}],\"created\":1797899504,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" issues\"}}],\"created\":1797899505,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" were\"}}],\"created\":1797899505,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" encountered\"}}],\"created\":1797899506,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899506,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899507,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Next\"}}],\"created\":1797899507,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Move\"}}],\"created\":1797899508,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899508,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899509,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" No\"}}],\"created\":1797899509,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" further\"}}],\"created\":1797899509,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" actions\"}}],\"created\":1797899510,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" are\"}}],\"created\":1797899510,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" needed\"}}],\"created\":1797899511,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" as\"}}],\"created\":1797899511,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" the\"}}],\"created\":1797899511,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" task\"}}],\"created\":1797899512,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" is\"}}],\"created\":1797899512,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" complete\"}}],\"created\":1797899513,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899513,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899514,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Relevant\"}}],\"created\":1797899514,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Files\"}}],\"created\":1797899514,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899515,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899515,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899516,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899516,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899517,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`:\"}}],\"created\":1797899517,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899518,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" file\"}}],\"created\":1797899518,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" was\"}}],\"created\":1797899519,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899519,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899520,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899520,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" content\"}}],\"created\":1797899521,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" was\"}}],\"created\":1797899521,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" retrieved\"}}],\"created\":1797899522,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899522,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899522,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Important\"}}],\"created\":1797899523,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Context\"}}],\"created\":1797899523,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899524,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899524,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899525,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" user\"}}],\"created\":1797899525,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" requested\"}}],\"created\":1797899526,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" to\"}}],\"created\":1797899526,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899527,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899527,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899528,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899528,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899529,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899529,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" reply\"}}],\"created\":1797899530,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" with\"}}],\"created\":1797899530,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899531,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" first\"}}],\"created\":1797899531,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" line\"}}],\"created\":1797899531,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\"}}],\"created\":1797899532,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899532,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899533,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" assistant\"}}],\"created\":1797899533,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" used\"}}],\"created\":1797899533,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" the\"}}],\"created\":1797899534,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899534,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"read\"}}],\"created\":1797899535,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"_files\"}}],\"created\":1797899535,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899536,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" tool\"}}],\"created\":1797899536,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" to\"}}],\"created\":1797899536,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899537,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899537,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899538,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899538,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899538,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899539,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" found\"}}],\"created\":1797899539,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899539,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" content\"}}],\"created\":1797899540,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\\n\"}}],\"created\":1797899540,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"##\"}}],\"created\":1797899541,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Latest\"}}],\"created\":1797899541,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" Exchange\"}}],\"created\":1797899541,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\n\"}}],\"created\":1797899542,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899542,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899543,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" user\"}}],\"created\":1797899543,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" requested\"}}],\"created\":1797899543,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" to\"}}],\"created\":1797899543,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899544,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899544,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899545,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899545,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899545,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899546,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" reply\"}}],\"created\":1797899546,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" with\"}}],\"created\":1797899547,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899547,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" first\"}}],\"created\":1797899547,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" line\"}}],\"created\":1797899548,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\\n\"}}],\"created\":1797899548,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"-\"}}],\"created\":1797899548,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" The\"}}],\"created\":1797899549,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" assistant\"}}],\"created\":1797899549,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" read\"}}],\"created\":1797899550,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" `\"}}],\"created\":1797899550,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"notes\"}}],\"created\":1797899551,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".txt\"}}],\"created\":1797899551,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"`\"}}],\"created\":1797899551,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" and\"}}],\"created\":1797899552,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" replied\"}}],\"created\":1797899552,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" with\"}}],\"created\":1797899553,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" its\"}}],\"created\":1797899553,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" first\"}}],\"created\":1797899554,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" line\"}}],\"created\":1797899554,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\".\"}}],\"created\":1797899554,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"delta\":{}}],\"created\":1797899555,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1797899555,\"id\":\"chatcmpl-qS3cTMGCOh4hDvQsgq3YNQ0btGsM0g3X\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":249,\"prompt_tokens\":8402,\"total_tokens\":8651,\"prompt_tokens_details\":{\"cached_tokens\":7845}}}\n\ndata: [DONE]\n\n"
+  },
+  {
+   "user_agent": "ai-sdk/openai-compatible/0.0.0-test/freebuff-byok ai-sdk/provider-utils/3.0.25 runtime/browser",
+   "path": "/v1/chat/completions",
+   "request": {
+    "model": "qwen3-local",
+    "max_tokens": 2048,
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are Buffy, the coding agent behind Freebuff.\n\nCurrent date: December 21, 2026.\n\n# Rules\n\n- Do all of what the user asked and nothing more. A question gets a [shortened]"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Read notes.txt with the read_files tool, then reply with only its first line."
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myQZ_IC4y_U",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "myQaHR34Cag",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myQaKEZnoIQ",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myQaMj5vL0Q",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQZ_IC4y_U",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaHR34Cag",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaKEZnoIQ",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaMj5vL0Q",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myUDjM92sIg",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\",\".freebuff\",\".git\"]}"
+        }
+       },
+       {
+        "id": "myUDmSgITBg",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myUDnyQIVyU",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myUDqSXr6yw",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDjM92sIg",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"},{\"path\":\".freebuff\",\"content\":\"[FILE_READ_ERROR]\"},{\"path\":\".git\",\"content\":\"[FILE_R [shortened]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDmSgITBg",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDnyQIVyU",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDqSXr6yw",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myYJ4Ht9ONA",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "myYJ7daXgrA",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myYJ85FdpLY",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myYJ-2Hu_gE",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ4Ht9ONA",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ7daXgrA",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ85FdpLY",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ-2Hu_gE",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "mycVC5t_jd8",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "mycVJKVb9Ws",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "mycVLvlvgRU",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "mycVPo1G8Zo",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVC5t_jd8",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVJKVb9Ws",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVLvlvgRU",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVPo1G8Zo",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "{\"name\": \"read_files\", \"arguments\": {\"paths\": [\"notes.txt\"]}}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Use run_terminal_command to run: wc -l notes.txt. Then reply with the number only."
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read_files",
+       "description": "Read text files and images (PNG, JPEG, GIF, WebP). Read many [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "str_replace",
+       "description": "Edit a file by replacing exact text. Put all edits to one fi [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_file",
+       "description": "Create a file, or replace all of its content. To delete or r [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "run_terminal_command",
+       "description": "Run a bash command.\n- The user's request lets you do the nor [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "code_search",
+       "description": "Search file contents and names with ripgrep. Skips binary, h [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "glob",
+       "description": "Find files by name pattern. Returns paths, newest first.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "list_directory",
+       "description": "List the files and folders in a folder.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_tool_output",
+       "description": "Read the cut part of a long tool result. The cut note gives  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_todos",
+       "description": "Write a step list for a task with several steps. Not for a q [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "web_search",
+       "description": "Search the web. Returns excerpts with URLs. Answer from the  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_url",
+       "description": "Read the text of a web page. Use it instead of curl.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "ask_user",
+       "description": "Ask the user multiple choice questions and wait for the answ [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "suggest_followups",
+       "description": "After a task, suggest about 3 next prompts the user can clic [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "gravity_index",
+       "description": "Find and set up third-party services.\n- search: returns a cu [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "render_ui",
+       "description": "Show the user a button that opens a link. Each call shows on [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "skill",
+       "description": "Load a skill's full instructions by name. Skills:\nNo skills  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "generate_image",
+       "description": "Make or edit one image (about 1 megapixel). Use it only when [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "report_task_check",
+       "description": "Internal tool. Call it only when a message explicitly asks y [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    }
+   },
+   "response_sse": "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"created\":1797899630,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"gX9WmIeebBffwZdYiBPVQlhlkMcHC9nP\",\"type\":\"function\",\"function\":{\"name\":\"run_terminal_command\",\"arguments\":\"{\"}}]}}],\"created\":1797899633,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"\"}}]}}],\"created\":1797899635,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"command\"}}]}}],\"created\":1797899635,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899635,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899636,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"wc\"}}]}}],\"created\":1797899636,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" -\"}}]}}],\"created\":1797899637,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"l\"}}]}}],\"created\":1797899637,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" notes\"}}]}}],\"created\":1797899637,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\".txt\"}}]}}],\"created\":1797899638,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899638,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899639,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"process\"}}]}}],\"created\":1797899639,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"_type\"}}]}}],\"created\":1797899639,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899640,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899640,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"SYNC\"}}]}}],\"created\":1797899640,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\",\"}}]}}],\"created\":1797899641,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\"\"}}]}}],\"created\":1797899641,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"cwd\"}}]}}],\"created\":1797899642,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\"}}]}}],\"created\":1797899642,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\" \\\".\\\"\"}}]}}],\"created\":1797899643,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]}}],\"created\":1797899643,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"delta\":{}}],\"created\":1797899644,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1797899644,\"id\":\"chatcmpl-zemPIfDJSqsMpj2CgLaYzLFqWLb3isIs\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":37,\"prompt_tokens\":8090,\"total_tokens\":8127,\"prompt_tokens_details\":{\"cached_tokens\":7868}}}\n\ndata: [DONE]\n\n"
+  },
+  {
+   "user_agent": "ai-sdk/openai-compatible/0.0.0-test/freebuff-byok ai-sdk/provider-utils/3.0.25 runtime/browser",
+   "path": "/v1/chat/completions",
+   "request": {
+    "model": "qwen3-local",
+    "max_tokens": 2048,
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are Buffy, the coding agent behind Freebuff.\n\nCurrent date: December 21, 2026.\n\n# Rules\n\n- Do all of what the user asked and nothing more. A question gets a [shortened]"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Read notes.txt with the read_files tool, then reply with only its first line."
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myQZ_IC4y_U",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "myQaHR34Cag",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myQaKEZnoIQ",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myQaMj5vL0Q",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQZ_IC4y_U",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaHR34Cag",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaKEZnoIQ",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myQaMj5vL0Q",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myUDjM92sIg",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\",\".freebuff\",\".git\"]}"
+        }
+       },
+       {
+        "id": "myUDmSgITBg",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myUDnyQIVyU",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myUDqSXr6yw",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDjM92sIg",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"},{\"path\":\".freebuff\",\"content\":\"[FILE_READ_ERROR]\"},{\"path\":\".git\",\"content\":\"[FILE_R [shortened]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDmSgITBg",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDnyQIVyU",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myUDqSXr6yw",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "myYJ4Ht9ONA",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "myYJ7daXgrA",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "myYJ85FdpLY",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "myYJ-2Hu_gE",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ4Ht9ONA",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ7daXgrA",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ85FdpLY",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "myYJ-2Hu_gE",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "mycVC5t_jd8",
+        "type": "function",
+        "function": {
+         "name": "read_files",
+         "arguments": "{\"paths\":[\"notes.txt\"]}"
+        }
+       },
+       {
+        "id": "mycVJKVb9Ws",
+        "type": "function",
+        "function": {
+         "name": "code_search",
+         "arguments": "{\"pattern\":\"notes.txt\",\"cwd\":\".\",\"maxResults\":15}"
+        }
+       },
+       {
+        "id": "mycVLvlvgRU",
+        "type": "function",
+        "function": {
+         "name": "list_directory",
+         "arguments": "{\"path\":\".\"}"
+        }
+       },
+       {
+        "id": "mycVPo1G8Zo",
+        "type": "function",
+        "function": {
+         "name": "read_tool_output",
+         "arguments": "{\"id\":\"read_files\",\"field\":\"content\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVC5t_jd8",
+      "content": "[{\"path\":\"notes.txt\",\"content\":\"FREEBUFF-ALPHA-7311\\nFREEBUFF-BETA-2048\\n\"}]"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVJKVb9Ws",
+      "content": "{\"stdout\":\"Found 0 matches\",\"message\":\"Exit code: 1\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVLvlvgRU",
+      "content": "{\"files\":[\"notes.txt\"],\"directories\":[\".freebuff\",\".git\"],\"path\":\".\"}"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mycVPo1G8Zo",
+      "content": "{\"error\":\"No stored output for id read_files. Only the newest 5 cut results are kept. Run the tool again with a narrower request.\"}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "{\"name\": \"read_files\", \"arguments\": {\"paths\": [\"notes.txt\"]}}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Use run_terminal_command to run: wc -l notes.txt. Then reply with the number only."
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "mytuwcDE1YM",
+        "type": "function",
+        "function": {
+         "name": "run_terminal_command",
+         "arguments": "{\"command\":\"wc -l notes.txt\",\"process_type\":\"SYNC\",\"cwd\":\".\",\"timeout_seconds\":30}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "mytuwcDE1YM",
+      "content": "{\"command\":\"wc -l notes.txt\",\"stdout\":\"2 notes.txt\\n\",\"exitCode\":0}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "{\"name\": \"read_tool_output\", \"arguments\": {\"id\": \"run_terminal_command\", \"field\": \"stdout\"}}"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Reply with one short sentence: which file did we inspect?"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>When you write to the user: write in the language the user writes in, and keep it brief and straightforward (in English, use simple English, AS [shortened]"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>Work in batches: make every tool call you already can in this response. Send all the searches you can think of together. Read every file worth  [shortened]"
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read_files",
+       "description": "Read text files and images (PNG, JPEG, GIF, WebP). Read many [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "str_replace",
+       "description": "Edit a file by replacing exact text. Put all edits to one fi [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_file",
+       "description": "Create a file, or replace all of its content. To delete or r [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "run_terminal_command",
+       "description": "Run a bash command.\n- The user's request lets you do the nor [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "code_search",
+       "description": "Search file contents and names with ripgrep. Skips binary, h [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "glob",
+       "description": "Find files by name pattern. Returns paths, newest first.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "list_directory",
+       "description": "List the files and folders in a folder.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_tool_output",
+       "description": "Read the cut part of a long tool result. The cut note gives  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "write_todos",
+       "description": "Write a step list for a task with several steps. Not for a q [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "web_search",
+       "description": "Search the web. Returns excerpts with URLs. Answer from the  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_url",
+       "description": "Read the text of a web page. Use it instead of curl.",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "ask_user",
+       "description": "Ask the user multiple choice questions and wait for the answ [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "suggest_followups",
+       "description": "After a task, suggest about 3 next prompts the user can clic [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "gravity_index",
+       "description": "Find and set up third-party services.\n- search: returns a cu [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "render_ui",
+       "description": "Show the user a button that opens a link. Each call shows on [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "skill",
+       "description": "Load a skill's full instructions by name. Skills:\nNo skills  [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "generate_image",
+       "description": "Make or edit one image (about 1 megapixel). Use it only when [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "report_task_check",
+       "description": "Internal tool. Call it only when a message explicitly asks y [shortened]",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    }
+   },
+   "response_sse": "data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"created\":1797899860,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"{\\\"\"}}],\"created\":1797899860,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"name\"}}],\"created\":1797899860,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\":\"}}],\"created\":1797899861,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" \\\"\"}}],\"created\":1797899862,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"read\"}}],\"created\":1797899862,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"_tool\"}}],\"created\":1797899863,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"_output\"}}],\"created\":1797899863,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\",\"}}],\"created\":1797899864,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" \\\"\"}}],\"created\":1797899864,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"arguments\"}}],\"created\":1797899865,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\":\"}}],\"created\":1797899865,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" {\\\"\"}}],\"created\":1797899866,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"id\"}}],\"created\":1797899866,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\":\"}}],\"created\":1797899867,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" \\\"\"}}],\"created\":1797899867,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"run\"}}],\"created\":1797899868,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"_terminal\"}}],\"created\":1797899868,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"_command\"}}],\"created\":1797899869,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\",\"}}],\"created\":1797899869,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" \\\"\"}}],\"created\":1797899869,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"field\"}}],\"created\":1797899870,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\":\"}}],\"created\":1797899870,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\" \\\"\"}}],\"created\":1797899870,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"stdout\"}}],\"created\":1797899871,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"content\":\"\\\"}}\"}}],\"created\":1797899871,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"delta\":{}}],\"created\":1797899872,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\"}\n\ndata: {\"choices\":[],\"created\":1797899872,\"id\":\"chatcmpl-25w5y1zGCYFLvGGurq0uGO1g9SL0UyN1\",\"model\":\"qwen3-local\",\"system_fingerprint\":\"b13562-d0a75b311\",\"object\":\"chat.completion.chunk\",\"usage\":{\"completion_tokens\":26,\"prompt_tokens\":8515,\"total_tokens\":8541,\"prompt_tokens_details\":{\"cached_tokens\":8271}}}\n\ndata: [DONE]\n\n"
+  }
+ ]
+}

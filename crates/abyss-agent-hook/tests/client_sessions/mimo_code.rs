@@ -57,7 +57,7 @@ async fn a_resumed_session_keeps_its_identity_tools_replies_and_usage() {
     }
 
     // The CLI's own step results: (uncached input, cached input, output).
-    let usage: Vec<_> = exchanges
+    let usage: Box<[_]> = exchanges
         .iter()
         .map(|[request, response]| {
             assert_eq!(request.side, AgentEventSide::Request);
@@ -70,7 +70,7 @@ async fn a_resumed_session_keeps_its_identity_tools_replies_and_usage() {
         })
         .collect();
     assert_eq!(
-        usage,
+        usage.as_ref(),
         [
             (30, 2324, 36),
             (111, 2350, 13),
@@ -91,7 +91,7 @@ async fn a_resumed_session_keeps_its_identity_tools_replies_and_usage() {
 #[tokio::test]
 async fn the_native_session_applies_to_every_protocol() {
     // The built-in `openai` provider adds the OpenCode originator and `session_id`.
-    let openai = [("originator", "opencode"), ("session_id", "ses_a")];
+    let openai = [("originator", "opencode"), ("session_id", "other-session")];
     for (path, extra) in [
         (
             "/v1/chat/completions",
@@ -168,6 +168,7 @@ async fn other_clients_do_not_gain_a_session_from_the_affinity_header() {
     for (user_agent, name) in [
         ("opencode/latest/1.19.4/cli", "opencode"),
         ("Charm-Crush/v1.1.0", "crush"),
+        ("ai-sdk/openai-compatible/1.2.3/freebuff-byok", "freebuff"),
         ("kimi-code-cli/2.10.2", "kimi-code"),
         ("deepseek-harness/0.2.0", "deepseek-harness"),
         ("codex_cli_rs/0.179.0", "codex"),
@@ -194,26 +195,29 @@ async fn other_clients_do_not_gain_a_session_from_the_affinity_header() {
 async fn a_call_without_a_session_keeps_the_protocol_fallback() {
     // Title generation sends the User-Agent alone.
     let scenario = Scenario::new(json!({}));
-    for path in ["/v1/chat/completions", "/v1/messages"] {
+    for path in ["/v1/chat/completions", "/v1/responses", "/v1/messages"] {
         scenario
             .http(&[("user-agent", USER_AGENT)], path, "title")
             .await;
     }
     let events = scenario.sink.0.lock();
-    let sessions: Vec<_> = events
+    let sessions: Box<[_]> = events
         .iter()
         .map(|event| {
             assert_eq!(event.agent.name, "mimo-code");
             event.session_id.split('-').next().unwrap()
         })
         .collect();
-    assert_eq!(sessions, ["flow", "flow", "anthropic", "anthropic"]);
+    assert_eq!(
+        sessions.as_ref(),
+        ["flow", "flow", "flow", "flow", "anthropic", "anthropic"]
+    );
     drop(events);
 }
 
 #[tokio::test]
 async fn capture_and_content_policy_apply() {
-    let capture = Capture::all(CAPTURE).remove(0);
+    let capture = Capture::first(CAPTURE);
     let disabled = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"mimo-code": {"enabled": false}}
     }}}));
@@ -251,10 +255,7 @@ async fn a_legacy_custom_matcher_replaces_detection_without_claiming_the_affinit
     let scenario = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"mimo-code": {"matchers": [{"process_names": ["legacy-mimo"]}]}}
     }}}));
-    Capture::all(CAPTURE)
-        .remove(0)
-        .replay(&scenario, &[], None)
-        .await;
+    Capture::first(CAPTURE).replay(&scenario, &[], None).await;
     assert!(scenario.sink.0.lock().is_empty());
     scenario
         .http_from_source(
@@ -276,4 +277,28 @@ async fn a_legacy_custom_matcher_replaces_detection_without_claiming_the_affinit
         assert!(event.session_id.starts_with("flow-"));
     }
     drop(events);
+}
+
+#[tokio::test]
+async fn a_custom_process_match_keeps_its_own_policy_and_session_rules() {
+    let scenario = Scenario::new(json!({"harness_usage": {"config": {
+        "harnesses": {"my-cli": {
+            "matchers": [{"process_names": ["mimo"]}],
+            "content": {"conversation_text": false}
+        }}
+    }}}));
+    Capture::first(CAPTURE)
+        .replay(
+            &scenario,
+            &[],
+            Some(SourceProcess::new(None, Some("mimo".to_owned()), None)),
+        )
+        .await;
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 2);
+    for event in events.iter() {
+        assert_eq!(event.agent.name, "my-cli");
+        assert!(event.session_id.starts_with("flow-"));
+        assert!(event.omitted.contains(&ContentCategory::ConversationText));
+    }
 }

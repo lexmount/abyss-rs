@@ -222,6 +222,10 @@ Its explicit identity takes precedence over Codex/Claude Code compatibility
 fingerprints, including when capture for that client is disabled. Other ambiguous
 matches are skipped. Request headers provide attribution, not authenticated process identity.
 
+[Freebuff CLI](observe-freebuff.md) uses `freebuff` for model calls
+through a user-supplied provider. Calls without an explicit session
+use the standard OpenAI HTTP `flow-` fallback.
+
 [Grok Build CLI](observe-grok-build.md) uses `grok-build`. Its client
 identifier takes precedence over the Cursor compatibility User-Agent
 even when observation is disabled.
@@ -253,7 +257,8 @@ replace built-in detection.
 
 [MiMo Code](observe-mimo-code.md) (`mimo`) is enabled by default as `mimo-code`.
 Its User-Agent identifies the client and `x-session-affinity` groups its requests.
-Existing custom matchers for `mimo-code` replace built-in detection.
+Existing custom matchers for `mimo-code` replace built-in detection. A source
+matcher that selects a different custom name also retains its priority.
 
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background

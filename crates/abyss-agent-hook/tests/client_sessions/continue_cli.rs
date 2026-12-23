@@ -106,7 +106,7 @@ async fn a_resumed_conversation_retains_its_tools_and_usage_with_protocol_sessio
 #[tokio::test]
 async fn continue_uses_the_shared_session_fallback_and_respects_a_session_header() {
     let scenario = Scenario::new(json!({}));
-    let capture = Capture::all(CAPTURE).remove(0);
+    let capture = Capture::first(CAPTURE);
     capture.replay(&scenario, &[], None).await;
     capture
         .replay(&scenario, &[("originator", "codex_cli_rs")], None)
@@ -131,7 +131,7 @@ async fn continue_uses_the_shared_session_fallback_and_respects_a_session_header
 #[tokio::test]
 async fn header_identities_take_precedence_over_the_continue_prompt() {
     let scenario = Scenario::new(json!({}));
-    let capture = Capture::all(CAPTURE).remove(0);
+    let capture = Capture::first(CAPTURE);
     capture
         .replay(&scenario, &[("originator", "codex_cli_rs")], None)
         .await;
@@ -158,7 +158,7 @@ async fn header_identities_take_precedence_over_the_continue_prompt() {
 
 #[tokio::test]
 async fn capture_and_content_policy_apply_to_continue() {
-    let capture = Capture::all(CAPTURE).remove(0);
+    let capture = Capture::first(CAPTURE);
     let disabled = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"continue-cli": {"enabled": false}}
     }}}));
@@ -194,7 +194,7 @@ async fn existing_custom_matchers_replace_the_builtin_detector() {
     let scenario = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"continue-cli": {"matchers": [{"process_names": ["custom-client"]}]}}
     }}}));
-    let capture = Capture::all(CAPTURE).remove(0);
+    let capture = Capture::first(CAPTURE);
     capture.replay(&scenario, &[], None).await;
     assert!(scenario.sink.0.lock().is_empty());
     capture
@@ -222,7 +222,7 @@ async fn a_custom_harness_that_already_selects_cn_keeps_its_traffic() {
     let scenario = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"my-continue": {"matchers": [{"process_names": ["cn"]}]}}
     }}}));
-    let capture = Capture::all(CAPTURE).remove(0);
+    let capture = Capture::first(CAPTURE);
     capture
         .replay(
             &scenario,

@@ -127,6 +127,11 @@ images = true
 [hooks.harness_usage.config.harnesses."deepseek-harness"]
 enabled = true
 
+# Freebuff BYOK calls go to the provider the user configures; add a TLS
+# intercept rule for that provider's host to observe HTTPS endpoints.
+[hooks.harness_usage.config.harnesses.freebuff]
+enabled = true
+
 [hooks.harness_usage.config.harnesses.grok-build]
 enabled = true
 
