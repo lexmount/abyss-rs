@@ -479,6 +479,24 @@ impl StatusCommandRunner {
         println!("Broker: {broker_state}");
         println!("Proxy: {proxy}");
         println!("Dashboard: {}", dashboard_url.as_deref().unwrap_or("-"));
+        Self::print_harnesses(&hooks);
+        println!(
+            "Context capture: {}",
+            if hooks.harness_usage.config.content.conversation_text {
+                "on"
+            } else {
+                "off"
+            }
+        );
+        println!(
+            "Version: cli={}, broker={version}",
+            env!("CARGO_PKG_VERSION")
+        );
+        Ok(())
+    }
+
+    /// Lists each built-in or configured harness once, with its effective policy.
+    fn print_harnesses(hooks: &HooksConfig) {
         println!("Harnesses:");
         let configured = &hooks.harness_usage.config.harnesses;
         let harnesses = [
@@ -488,6 +506,7 @@ impl StatusCommandRunner {
             BuiltInHarness::Freebuff.id(),
             BuiltInHarness::Goose.id(),
             BuiltInHarness::GrokBuild.id(),
+            BuiltInHarness::KilocodeCli.id(),
             BuiltInHarness::KimiCode.id(),
             BuiltInHarness::KiroCli.id(),
             BuiltInHarness::Hermes.id(),
@@ -505,21 +524,8 @@ impl StatusCommandRunner {
         .chain(configured.keys().map(HarnessId::as_str))
         .collect::<std::collections::BTreeSet<_>>();
         for harness in harnesses {
-            println!("  {harness}: {}", enabled_label(&hooks, harness));
+            println!("  {harness}: {}", enabled_label(hooks, harness));
         }
-        println!(
-            "Context capture: {}",
-            if hooks.harness_usage.config.content.conversation_text {
-                "on"
-            } else {
-                "off"
-            }
-        );
-        println!(
-            "Version: cli={}, broker={version}",
-            env!("CARGO_PKG_VERSION")
-        );
-        Ok(())
     }
 }
 
@@ -635,6 +641,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "freebuff" => Ok(BuiltInHarness::Freebuff.into()),
         "goose" => Ok(BuiltInHarness::Goose.into()),
         "grok-build" => Ok(BuiltInHarness::GrokBuild.into()),
+        "kilocode-cli" => Ok(BuiltInHarness::KilocodeCli.into()),
         "kimi-code" => Ok(BuiltInHarness::KimiCode.into()),
         "kiro-cli" => Ok(BuiltInHarness::KiroCli.into()),
         "hermes" => Ok(BuiltInHarness::Hermes.into()),
@@ -689,6 +696,7 @@ mod tests {
             "freebuff",
             "goose",
             "grok-build",
+            "kilocode-cli",
             "kimi-code",
             "kiro-cli",
             "hermes",

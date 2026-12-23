@@ -128,19 +128,16 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
             tls_rule(
                 "passthrough-openai-support-services",
                 TlsDecryptionAction::Passthrough,
-                true,
                 &["ab.chatgpt.com"],
             ),
             tls_rule(
                 "decrypt-openai-codex",
                 TlsDecryptionAction::Intercept,
-                true,
                 &["openai.com", "*.openai.com", "chatgpt.com", "*.chatgpt.com"],
             ),
             tls_rule(
                 "decrypt-anthropic-claude-code",
                 TlsDecryptionAction::Intercept,
-                true,
                 &[
                     "anthropic.com",
                     "*.anthropic.com",
@@ -151,7 +148,6 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
             tls_rule(
                 "decrypt-kiro-models",
                 TlsDecryptionAction::Intercept,
-                true,
                 &[
                     "runtime.us-east-1.kiro.dev",
                     "runtime.eu-central-1.kiro.dev",
@@ -162,19 +158,16 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
             tls_rule(
                 "decrypt-deepseek-api",
                 TlsDecryptionAction::Intercept,
-                true,
                 &["api.deepseek.com"],
             ),
             tls_rule(
                 "decrypt-grok-build",
                 TlsDecryptionAction::Intercept,
-                true,
                 &["cli-chat-proxy.grok.com", "api.x.ai"],
             ),
             tls_rule(
                 "decrypt-github-copilot",
                 TlsDecryptionAction::Intercept,
-                true,
                 &[
                     "api.githubcopilot.com",
                     "api.individual.githubcopilot.com",
@@ -183,27 +176,28 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
                 ],
             ),
             tls_rule(
+                "decrypt-kilo-gateway",
+                TlsDecryptionAction::Intercept,
+                &["ai-gateway.kilo.ai"],
+            ),
+            tls_rule(
                 "decrypt-glm-api",
                 TlsDecryptionAction::Intercept,
-                true,
                 &["open.bigmodel.cn", "api.z.ai"],
             ),
             tls_rule(
                 "decrypt-kimi-api",
                 TlsDecryptionAction::Intercept,
-                true,
                 &["api.moonshot.cn", "api.moonshot.ai"],
             ),
             tls_rule(
                 "decrypt-minimax-api",
                 TlsDecryptionAction::Intercept,
-                true,
                 &["api.minimax.cn", "api.minimax.io", "api.minimaxi.com"],
             ),
             tls_rule(
                 "decrypt-qwen-api",
                 TlsDecryptionAction::Intercept,
-                true,
                 &[
                     "dashscope.aliyuncs.com",
                     "dashscope-intl.aliyuncs.com",
@@ -225,12 +219,11 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
 fn tls_rule(
     id: &str,
     action: TlsDecryptionAction,
-    enabled: bool,
     destination_hosts: &[&str],
 ) -> TlsDecryptionRule {
     TlsDecryptionRule {
         id: id.to_owned(),
-        enabled,
+        enabled: true,
         action,
         target: None,
         process_names: Vec::new(),

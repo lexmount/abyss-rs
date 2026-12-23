@@ -1,5 +1,5 @@
 //! Chat Completions `choices`, whole or as streamed deltas, assembled per
-//! choice index. A choice contributes its `reasoning_content`, its content,
+//! choice index. A choice contributes its thinking, its content,
 //! its `refusal`, then its tool calls.
 
 use std::collections::BTreeMap;
@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use abyss_plugin_protocol::event::{ConversationEntry, EntryRole};
 use serde_json::Value;
 
-use super::tools::ChatToolCalls;
+use super::{thinking, tools::ChatToolCalls};
 use crate::protocol::{
     model::conversation::ConversationProjection,
     openai::shared::{
@@ -19,7 +19,7 @@ use crate::protocol::{
 /// One choice under assembly.
 #[derive(Default)]
 struct ChatChoice {
-    /// Thinking that compatible APIs return in `reasoning_content`.
+    /// Thinking that compatible APIs return beside the content.
     reasoning: String,
     content: MessageParts,
     refusal: String,
@@ -30,7 +30,7 @@ impl ChatChoice {
     /// Reconciles the choice with a whole `message`.
     fn reconcile(&mut self, message: &Value) {
         let field = |key| message.get(key).and_then(Value::as_str).unwrap_or_default();
-        reconcile(&mut self.reasoning, field("reasoning_content"));
+        reconcile(&mut self.reasoning, thinking(message).unwrap_or_default());
         self.content.reconcile_content(message);
         reconcile(&mut self.refusal, field("refusal"));
         self.tools.reconcile(message);
@@ -39,7 +39,7 @@ impl ChatChoice {
     /// Accumulates one streamed `delta`.
     fn apply_delta(&mut self, delta: &Value) {
         let fragment = |key| delta.get(key).and_then(Value::as_str);
-        if let Some(reasoning) = fragment("reasoning_content") {
+        if let Some(reasoning) = thinking(delta) {
             self.reasoning.push_str(reasoning);
         }
         if let Some(content) = fragment("content").filter(|content| !content.is_empty())
