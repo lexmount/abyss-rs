@@ -67,7 +67,8 @@ The session is the first of these headers, without a `:side:` suffix:
 The order matters for side requests such as `/btw`. Their routing headers name
 the conversation, while `X-Claude-Code-Session-Id` and `thread-id` append
 `:side:` and a request ID. The value equals the ID in `omp -p --mode json` output
-and in the session file name, and stays the same with `--session`.
+and in the session file name, and stays the same with `--session`. The omp
+option `--provider-session-id` overrides it.
 
 In the shape that presents Claude Code, `x-claude-code-prompt-id` becomes
 `turn_id`. omp assigns one to each user prompt, and new ones to automatic
@@ -80,8 +81,10 @@ subagent.
 - omp stores each subagent as a session of its own and sends that session's ID
   without naming the parent. Abyss shows it as a separate session. The optional
   advisor also uses its own session ID.
-- A title request uses a new ID of its own and appears as a separate `oh-my-pi`
-  session. `--no-title` avoids it.
+- By default omp asks for a title in a side request, which joins the
+  conversation. When it uses the title model instead, the request has an ID of
+  its own and appears as a separate `oh-my-pi` session. `--no-title` avoids
+  both.
 - On Messages, and in some other requests, omp puts a `<system-reminder>` with
   the date and directory in front of the user's text. Abyss keeps the message as
   sent, so a session title derived from it can start with that block.
