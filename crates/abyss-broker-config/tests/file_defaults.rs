@@ -1,5 +1,6 @@
 //! Check the distinct defaults for a standalone broker and the CLI editing the same file.
 
+use abyss_agent_hook::BuiltInHarness;
 use abyss_broker_config::{runtime::RuntimePolicyFile, startup::BrokerConfig};
 use abyss_mitm::TlsDecryptionAction;
 use std::path::Path;
@@ -76,13 +77,30 @@ fn grok_build_defaults_select_inference_hosts_and_leave_login_alone() {
 }
 
 #[test]
-fn freebuff_is_observed_by_default_without_a_custom_matcher() {
+fn cli_harnesses_have_stable_ids_and_use_builtin_detectors_by_default() {
     let seeded: RuntimePolicyFile =
         toml::from_str(abyss_broker_config::runtime::CLI_DEFAULTS).unwrap();
     seeded.validate().unwrap();
     let config = &seeded.hooks.harness_usage.config;
-    assert!(config.enabled_for_harness("freebuff"));
-    assert!(config.harnesses["freebuff"].matchers.is_empty());
+    // Hosts persist these keys independently of the Rust variant names.
+    for (harness, id) in [
+        (BuiltInHarness::Crush, "crush"),
+        (BuiltInHarness::GrokBuild, "grok-build"),
+        (BuiltInHarness::KiroCli, "kiro-cli"),
+        (BuiltInHarness::KimiCode, "kimi-code"),
+        (BuiltInHarness::ClineCli, "cline-cli"),
+        (BuiltInHarness::ContinueCli, "continue-cli"),
+        (BuiltInHarness::Freebuff, "freebuff"),
+        (BuiltInHarness::CopilotCli, "copilot-cli"),
+        (BuiltInHarness::Goose, "goose"),
+        (BuiltInHarness::Droid, "droid"),
+        (BuiltInHarness::KilocodeCli, "kilocode-cli"),
+        (BuiltInHarness::MimoCode, "mimo-code"),
+    ] {
+        assert_eq!(harness.id(), id);
+        assert!(config.enabled_for_harness(id), "{id}");
+        assert!(config.harnesses[id].matchers.is_empty(), "{id}");
+    }
 }
 
 #[test]

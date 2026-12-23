@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "abyss-agent-hook"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-mitm",
  "abyss-plugin-protocol",
@@ -29,7 +29,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-broker"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-agent-hook",
  "abyss-broker-config",
@@ -72,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-broker-config"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-agent-hook",
  "abyss-mitm",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-cli"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-agent-hook",
  "abyss-broker-config",
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-connector-plugin"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-sdk",
  "axum",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-data-client"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "jiff",
  "rcgen",
@@ -158,7 +158,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-delivery-plugin"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-sdk",
  "axum",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-mitm"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-plugin-protocol",
  "abyss-wireguard",
@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-model-route"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-sdk",
  "bytes",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-plugin-protocol"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "jiff",
  "serde",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-query-cli"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-data-client",
  "abyss-terminal-auth",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-sdk"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "abyss-plugin-protocol",
  "futures-core",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-storage"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "diesel",
  "libsqlite3-sys",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-terminal-auth"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "base64",
  "jiff",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "abyss-wireguard"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "boringtun",
  "futures-util",
@@ -3116,9 +3116,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
