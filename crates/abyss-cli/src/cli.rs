@@ -195,7 +195,7 @@ pub enum HarnessCommand {
 /// Harness selector.
 #[derive(Debug, Args)]
 pub struct HarnessArgs {
-    /// Harness name: codex, claude-code, deepseek-harness, droid, freebuff, goose, grok-build, kilocode-cli, kimi-code, kiro-cli, hermes, cursor, workbuddy, cline-cli, continue-cli, mimo-code, opencode, crush, copilot-cli, antigravity-cli, antigravity-desktop, or a configured custom name.
+    /// Harness name: codex, claude-code, deepseek-harness, droid, freebuff, goose, grok-build, kilocode-cli, kimi-code, kiro-cli, hermes, cursor, workbuddy, cline-cli, continue-cli, mimo-code, oh-my-pi, opencode, crush, copilot-cli, antigravity-cli, antigravity-desktop, or a configured custom name.
     pub harness: String,
 }
 

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::harness::{BuiltInHarness, HarnessDetection};
 
-use super::{HarnessDetector, HarnessRequest};
+use super::{HarnessDetector, HarnessRequest, system_prompt};
 
 const SYSTEM_PROMPT_PREFIX: &str = "You are an agent in the Continue CLI.";
 
@@ -25,40 +25,9 @@ impl HarnessDetector for ContinueCliDetector {
 
 impl ContinueCliDetector {
     fn matches(payload: &Value) -> bool {
-        Self::system_prompt(payload).is_some_and(|prompt| prompt.starts_with(SYSTEM_PROMPT_PREFIX))
-    }
-
-    /// The leading system text: the Anthropic `system` field, the Responses
-    /// `instructions`, or a leading system or developer message.
-    fn system_prompt(payload: &Value) -> Option<&str> {
-        if let Some(system) = payload.get("system") {
-            return first_text(system);
-        }
-        if let Some(instructions) = payload.get("instructions").and_then(Value::as_str) {
-            return Some(instructions);
-        }
-        let first = payload
-            .get("messages")
-            .or_else(|| payload.get("input"))?
-            .as_array()?
-            .first()?;
-        matches!(
-            first.get("role").and_then(Value::as_str),
-            Some("system" | "developer")
-        )
-        .then(|| first_text(first.get("content")?))
-        .flatten()
-    }
-}
-
-/// Text of a string, or of the first text block in a content array.
-fn first_text(value: &Value) -> Option<&str> {
-    match value {
-        Value::String(text) => Some(text),
-        Value::Array(blocks) => blocks
-            .iter()
-            .find_map(|block| block.get("text").and_then(Value::as_str)),
-        _ => None,
+        system_prompt::texts(payload)
+            .next()
+            .is_some_and(|prompt| prompt.starts_with(SYSTEM_PROMPT_PREFIX))
     }
 }
 
