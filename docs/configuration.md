@@ -227,9 +227,13 @@ through a user-supplied provider. Calls without an explicit session
 use the standard OpenAI HTTP `flow-` fallback.
 
 [Goose](observe-goose.md) uses `goose`. Its `Agent-Session-Id` header
-identifies it only with Goose's `YYYYMMDD_N` session shape. Every other
-built-in identity and every matching custom harness, including disabled
-ones, take precedence over it, as do product session headers.
+identifies it only with Goose's `YYYYMMDD_N` session shape. Other built-in
+header and process identities, Kiro CLI on its supported routes, and matching
+custom harnesses take precedence even when disabled. A Goose header takes
+precedence over the Continue CLI system prompt.
+
+For session grouping, explicit product session IDs take precedence over
+the Goose header. Only requests identified as `goose` use it as a fallback.
 
 [Grok Build CLI](observe-grok-build.md) uses `grok-build`. Its client
 identifier takes precedence over the Cursor compatibility User-Agent
