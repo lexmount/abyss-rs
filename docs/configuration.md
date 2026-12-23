@@ -250,6 +250,13 @@ the Copilot API and on BYOK providers, and `X-Client-Session-Id` groups its
 requests. Existing custom matchers for `copilot-cli` take precedence over
 built-in detection.
 
+[Continue CLI](observe-continue-cli.md) (`cn`) is enabled by default as
+`continue-cli`. The opening sentence of its system prompt identifies the client.
+Session IDs follow the selected provider protocol's standard rules, including
+its fallback when the CLI sends no session ID. Header-based
+identities take precedence, and existing custom matchers for `continue-cli`
+replace built-in detection.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing

@@ -112,6 +112,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                 harness_id.as_str(),
                 "chatgpt-web"
                     | "cline-cli"
+                    | "continue-cli"
                     | "copilot-cli"
                     | "crush"
                     | "grok-build"

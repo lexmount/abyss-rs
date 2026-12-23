@@ -44,6 +44,8 @@ pub enum BuiltInHarness {
     AntigravityCli,
     /// Google Antigravity desktop app traffic.
     AntigravityDesktop,
+    /// Continue CLI (`cn`) provider traffic.
+    ContinueCli,
 }
 
 impl BuiltInHarness {
@@ -69,6 +71,7 @@ impl BuiltInHarness {
             Self::CopilotCli => "copilot-cli",
             Self::AntigravityCli => "antigravity-cli",
             Self::AntigravityDesktop => "antigravity-desktop",
+            Self::ContinueCli => "continue-cli",
         }
     }
 }
@@ -108,6 +111,7 @@ impl HarnessId {
                 | "crush"
                 | "copilot-cli"
                 | "antigravity"
+                | "continue-cli"
         )
     }
 }

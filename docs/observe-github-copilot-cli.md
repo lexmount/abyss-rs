@@ -15,7 +15,9 @@ Anthropic Messages. The detector accepts only this leading product. The
 shared leading-product parser also used by Crush and Kimi Code reads a
 nonempty version token with no further `/`. The registry retains Kiro's
 payload-based detection and Cline's separate client-type and task headers.
-The CLI status and TUI list Copilot alongside Cline, Kimi Code and Kiro,
+Continue CLI's system-prompt fallback runs only after the header and
+custom matchers.
+The CLI status and TUI list Copilot alongside Cline, Continue, Kimi Code and Kiro,
 with a single toggle per harness. The three READMEs
 list Copilot CLI in Tier 2. A model name, the Copilot
 API host and generic headers do not identify the client, because other
@@ -97,13 +99,20 @@ backend migration or companion PR is required.
 - [Configuration tests](../crates/abyss-broker-config/tests/file_defaults.rs)
   check the packaged and seeded host lists, login passthrough, explicit
   policy preservation and the disabled rule. The [TUI test](../scripts/blackbox_tui.py)
-  checks the settings page for Copilot, Kimi Code and Kiro.
+  checks the settings page for Copilot, Continue, Kimi Code and Kiro.
 - Live validation: run a multi-turn Copilot CLI session with tool calls
   through an isolated broker, delivery plugin and backend, using a BYOK
   OpenAI-compatible local model. Resume it with `--resume <session-id>`.
   Then compare the stored session, conversation entries, tool calls and
   token usage with the CLI's own session log. Real `codex` and `dsh` runs
   confirm that their attribution is unchanged. See the [PR validation evidence](https://github.com/lexmount/abyss-rs/pull/152).
+- Provider validation: run the same two-turn file-read test with
+  `deepseek-flash` on both Chat Completions and Responses. The isolated
+  relay adds credentials only on the HTTPS hop to DeepSeek and preserves
+  request bodies and response streams. Compare the CLI session ID, tool
+  results and token usage with the provider responses, the stored events
+  and the dashboard. Check the two inferred turns using the backend's
+  session turns endpoint.
 - Live capture of GitHub's own Copilot API was not possible, because it
   requires a Copilot-entitled GitHub account. Header and host behaviour for
   that path come from the CLI's documented environment and its bundled

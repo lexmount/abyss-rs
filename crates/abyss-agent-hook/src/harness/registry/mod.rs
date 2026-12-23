@@ -6,6 +6,7 @@ mod claude_code;
 mod claude_desktop;
 mod cline_cli;
 mod codex;
+mod continue_cli;
 mod copilot_cli;
 mod crush;
 mod cursor;
@@ -102,8 +103,12 @@ impl HarnessRegistry {
             &kiro_cli::KiroCliDetector,
             &cline_cli::ClineCliDetector,
         ];
-        let enabled = |detection: &HarnessDetection| {
-            !apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str())
+        let built_in_applies = |detection: &HarnessDetection| {
+            (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
+                && config
+                    .harnesses
+                    .get(&detection.harness_id)
+                    .is_none_or(|entry| entry.matchers.is_empty())
         };
         let mut detections: Vec<_> = detectors
             .iter()
@@ -130,13 +135,7 @@ impl HarnessRegistry {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::Cursor.id());
         }
-        detections.retain(|detection| {
-            enabled(detection)
-                && config
-                    .harnesses
-                    .get(&detection.harness_id)
-                    .is_none_or(|entry| entry.matchers.is_empty())
-        });
+        detections.retain(built_in_applies);
 
         for (harness_id, harness) in &config.harnesses {
             if harness.matchers.is_empty()
@@ -156,7 +155,12 @@ impl HarnessRegistry {
             }
         }
 
-        detections.into_iter().next()
+        // A copied system prompt must not override a header, process or custom matcher.
+        detections.into_iter().next().or_else(|| {
+            continue_cli::ContinueCliDetector
+                .detect(&request)
+                .filter(built_in_applies)
+        })
     }
 }
 
