@@ -11,6 +11,9 @@ version before it can offer all twelve choices.
 Use a minor version for the added detectors. Advance the Rust workspace,
 its internal dependency requirements, the lockfile and both SDK manifests
 together. This keeps the SDK major and minor versions aligned with the broker.
+The crate dry run flagged the locked `pin-project-lite` 0.2.17 as yanked.
+Update only that external lockfile entry to 0.2.19 so consumers building
+with `--locked` receive an available patch release.
 The macOS NetBird helper reads the same workspace version at build time.
 The endpoint tag triggers the binary and crates.io workflows. SDK publication
 has a separate lifecycle.
