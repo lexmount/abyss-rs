@@ -18,19 +18,19 @@ use super::{KimiScenario, entries};
 struct Captured {
     session: String,
     record: Record,
-    exchanges: Vec<Exchange>,
+    exchanges: Box<[Exchange]>,
 }
 
 #[derive(Deserialize)]
 struct Record {
-    prompts: Vec<String>,
-    steps: Vec<Step>,
+    prompts: Box<[String]>,
+    steps: Box<[Step]>,
 }
 
 #[derive(Deserialize)]
 struct Step {
     text: String,
-    calls: Vec<Call>,
+    calls: Box<[Call]>,
     usage: Usage,
 }
 
@@ -101,7 +101,7 @@ fn text(event: &AgentEvent, role: EntryRole) -> String {
 }
 
 #[tokio::test]
-async fn resumed_sessions_match_the_cli_record_on_every_protocol() {
+async fn kimi_resumed_sessions_match_the_cli_record_on_every_protocol() {
     for captured in Captured::all() {
         let path = &captured.exchanges[0].path;
         let events = captured.replay().await;
@@ -144,7 +144,7 @@ async fn resumed_sessions_match_the_cli_record_on_every_protocol() {
             &history.conversation.as_ref().unwrap().entries,
             EntryRole::ToolResult,
         );
-        let recorded: Vec<_> = steps.iter().flat_map(|step| &step.calls).collect();
+        let recorded: Box<[_]> = steps.iter().flat_map(|step| &step.calls).collect();
         assert_eq!(results.len(), recorded.len(), "{path}");
         for (entry, call) in results.iter().zip(recorded) {
             assert_eq!(entry.call_id.as_deref(), Some(call.id.as_str()));
@@ -158,9 +158,8 @@ async fn resumed_sessions_match_the_cli_record_on_every_protocol() {
 }
 
 #[tokio::test]
-async fn tool_arguments_cannot_redirect_a_messages_session() {
+async fn kimi_tool_arguments_cannot_redirect_a_messages_session() {
     let mut captured = Captured::all().into_iter().next_back().unwrap();
-    captured.exchanges.truncate(1);
     // Session lookup falls back to any nested `session_id` in the payload.
     captured.exchanges[0].request["messages"]
         .as_array_mut()
@@ -169,7 +168,9 @@ async fn tool_arguments_cannot_redirect_a_messages_session() {
             "type": "tool_use", "id": "call", "name": "Lookup",
             "input": {"session_id": "unrelated"}
         }]}));
-    for event in captured.replay().await {
+    let events = captured.replay().await;
+    assert_eq!(events.len(), captured.exchanges.len() * 2);
+    for event in events {
         assert_eq!(event.session_id, captured.session);
     }
 }

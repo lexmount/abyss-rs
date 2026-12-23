@@ -74,7 +74,7 @@ fn kimi_protocol_streams_reach_plugin_with_disjoint_cache_and_thinking_usage() {
     ] {
         let mut fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
         let session = "session_f3b166ea-79a1-4d67-a369-69b4fb2aea46";
-        if fixture["path"] == "/v1/messages" {
+        if fixture["path"].as_str().unwrap().ends_with("/messages") {
             fixture["request"]["metadata"] = json!({"user_id": session});
         } else {
             fixture["request"]["prompt_cache_key"] = json!(session);
@@ -112,7 +112,7 @@ fn captured_kimi_code_sessions_reach_plugin_as_the_cli_recorded_them() {
         let fixture: serde_json::Value = serde_json::from_str(fixture).unwrap();
         let exchange = &fixture["exchanges"][2];
         let step = &fixture["record"]["steps"][2];
-        let headers: Vec<_> = exchange["headers"]
+        let headers: Box<[_]> = exchange["headers"]
             .as_object()
             .unwrap()
             .iter()

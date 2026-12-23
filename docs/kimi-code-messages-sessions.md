@@ -32,10 +32,13 @@ session: all of them were stored together as
 
 ## Design
 
-`kimi_code::session_id` now accepts the key from either field. The conditions
-that make the key trustworthy are unchanged: the request must lead with the CLI
-product and the value must be `session_` followed by a UUID. Another client's
-`metadata.user_id`, which often names an account, is still ignored.
+Each protocol parser selects its own field and passes its string value to
+`kimi_code::session_id`. The validator requires the leading CLI product and
+a `session_` prefix followed by a UUID. Messages never uses a prompt cache
+key for this decision. Chat Completions and Responses never use an account
+identifier from metadata. This also covers gateways that send both fields or
+omit the expected one. The protocol parser retains its ordinary fallback
+when validation fails.
 
 The Messages session chain consults it directly after Claude Code's metadata.
 Two neighbors determine that position:
@@ -79,5 +82,5 @@ cargo test --locked -p abyss-agent-hook kimi
 cargo test --locked -p abyss-broker --test broker_cli_blackbox kimi
 ```
 
-The pull request records the live runs of Kimi Code, Codex and DSH through the
+[PR #160](https://github.com/lexmount/abyss-rs/pull/160) records the live runs of Kimi Code, Codex and DSH through the
 broker, delivery plugin and backend.
