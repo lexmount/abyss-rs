@@ -1,0 +1,577 @@
+[
+ {
+  "host": "ai-gateway.kilo.ai",
+  "path": "/api/v1/chat/completions",
+  "headers": {
+   "content-type": "application/json",
+   "user-agent": "Kilo-Code/7.10.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.4.4",
+   "http-referer": "https://kilocode.ai",
+   "x-kilocode-editorname": "Kilo CLI 7.10.0",
+   "x-kilocode-feature": "cli",
+   "x-kilocode-mode": "code",
+   "x-kilocode-taskid": "ses_gateway",
+   "x-title": "Kilo Code"
+  },
+  "request": {
+   "model": "kilo-auto/free",
+   "max_tokens": 32000,
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Kilo."
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "\"Use the read tool to read notes.txt, then reply with only the harvest code.\""
+      },
+      {
+       "type": "text",
+       "text": "\n\n<environment_details>\nMessage time: 2026-12-22T08:32:17Z\nWorking directory: /workspace\nWorkspace root folder: /workspace\n</environment_details>"
+      }
+     ]
+    }
+   ],
+   "usage": {
+    "include": true
+   },
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "glob",
+      "description": "glob",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "pattern": {
+         "type": "string",
+         "description": "The glob pattern to match files against"
+        },
+        "path": {
+         "type": "string",
+         "description": "The directory to search in. If not specified, the current working directory will be used. IMPORTANT: Omit this field to use the default directory. DO NOT enter \"undefined\" or \"null\" - simply omit it for the default behavior. Must be a valid directory path if provided."
+        }
+       },
+       "required": [
+        "pattern"
+       ]
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "read",
+      "description": "read",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "filePath": {
+         "type": "string",
+         "description": "The absolute path to the file or directory to read"
+        },
+        "offset": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The line number to start reading from (1-indexed)"
+        },
+        "limit": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The maximum number of lines to read (defaults to 2000)"
+        }
+       },
+       "required": [
+        "filePath"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true
+  },
+  "response": "data: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\"The\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"The\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" user wants me to\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" user wants me to\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" read notes.txt and\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" read notes.txt and\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" reply with only the\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" reply with only the\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" harvest code. Let\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" harvest code. Let\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" me find and\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" me find and\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" read notes\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" read notes\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\".txt.\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\".txt.\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call-gateway_2\",\"type\":\"function\",\"function\":{\"name\":\"glob\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"pattern\\\":\\\"**/notes.txt\\\"}\"}}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"tool_calls\",\"native_finish_reason\":\"tool_calls\"}]}\n\ndata: {\"id\":\"response_gateway_1\",\"object\":\"chat.completion.chunk\",\"created\":1797928347,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"service_tier\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"tool_calls\",\"native_finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":17073,\"completion_tokens\":52,\"total_tokens\":17125,\"cost\":0,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":13008,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0,\"upstream_inference_prompt_cost\":0,\"upstream_inference_completions_cost\":0},\"completion_tokens_details\":{\"reasoning_tokens\":24,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
+ },
+ {
+  "host": "ai-gateway.kilo.ai",
+  "path": "/api/v1/chat/completions",
+  "headers": {
+   "content-type": "application/json",
+   "user-agent": "Kilo-Code/7.10.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.4.4",
+   "http-referer": "https://kilocode.ai",
+   "x-kilocode-editorname": "Kilo CLI 7.10.0",
+   "x-kilocode-feature": "cli",
+   "x-kilocode-mode": "code",
+   "x-kilocode-taskid": "ses_gateway",
+   "x-title": "Kilo Code"
+  },
+  "request": {
+   "model": "kilo-auto/free",
+   "max_tokens": 32000,
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Kilo."
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "\"Use the read tool to read notes.txt, then reply with only the harvest code.\""
+      },
+      {
+       "type": "text",
+       "text": "\n\n<environment_details>\nMessage time: 2026-12-22T08:32:17Z\nWorking directory: /workspace\nWorkspace root folder: /workspace\n</environment_details>"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call-gateway_2",
+       "type": "function",
+       "function": {
+        "name": "glob",
+        "arguments": "{\"pattern\":\"**/notes.txt\"}"
+       }
+      }
+     ],
+     "reasoning": "The user wants me to read notes.txt and reply with only the harvest code. Let me find and read notes.txt.",
+     "reasoning_details": [
+      {
+       "type": "reasoning.text",
+       "text": "The user wants me to read notes.txt and reply with only the harvest code. Let me find and read notes.txt.",
+       "format": "unknown",
+       "index": 0
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call-gateway_2",
+     "content": "/workspace/notes.txt",
+     "name": "glob"
+    }
+   ],
+   "usage": {
+    "include": true
+   },
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "glob",
+      "description": "glob",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "pattern": {
+         "type": "string",
+         "description": "The glob pattern to match files against"
+        },
+        "path": {
+         "type": "string",
+         "description": "The directory to search in. If not specified, the current working directory will be used. IMPORTANT: Omit this field to use the default directory. DO NOT enter \"undefined\" or \"null\" - simply omit it for the default behavior. Must be a valid directory path if provided."
+        }
+       },
+       "required": [
+        "pattern"
+       ]
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "read",
+      "description": "read",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "filePath": {
+         "type": "string",
+         "description": "The absolute path to the file or directory to read"
+        },
+        "offset": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The line number to start reading from (1-indexed)"
+        },
+        "limit": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The maximum number of lines to read (defaults to 2000)"
+        }
+       },
+       "required": [
+        "filePath"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true
+  },
+  "response": "data: {\"id\":\"response_gateway_6\",\"object\":\"chat.completion.chunk\",\"created\":1797928358,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\"Found\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"Found\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_6\",\"object\":\"chat.completion.chunk\",\"created\":1797928358,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" the file. Let\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" the file. Let\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_6\",\"object\":\"chat.completion.chunk\",\"created\":1797928358,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" me read it.\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" me read it.\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_6\",\"object\":\"chat.completion.chunk\",\"created\":1797928358,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call-gateway_7\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"\"}}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_6\",\"object\":\"chat.completion.chunk\",\"created\":1797928358,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":null,\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"filePath\\\":\\\"/workspace/notes.txt\\\"}\"}}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_6\",\"object\":\"chat.completion.chunk\",\"created\":1797928358,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"tool_calls\",\"native_finish_reason\":\"tool_calls\"}]}\n\ndata: {\"id\":\"response_gateway_6\",\"object\":\"chat.completion.chunk\",\"created\":1797928358,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"service_tier\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"tool_calls\",\"native_finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":17164,\"completion_tokens\":56,\"total_tokens\":17220,\"cost\":0,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":13008,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0,\"upstream_inference_prompt_cost\":0,\"upstream_inference_completions_cost\":0},\"completion_tokens_details\":{\"reasoning_tokens\":9,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
+ },
+ {
+  "host": "ai-gateway.kilo.ai",
+  "path": "/api/v1/chat/completions",
+  "headers": {
+   "content-type": "application/json",
+   "user-agent": "Kilo-Code/7.10.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.4.4",
+   "http-referer": "https://kilocode.ai",
+   "x-kilocode-editorname": "Kilo CLI 7.10.0",
+   "x-kilocode-feature": "cli",
+   "x-kilocode-mode": "code",
+   "x-kilocode-taskid": "ses_gateway",
+   "x-title": "Kilo Code"
+  },
+  "request": {
+   "model": "kilo-auto/free",
+   "max_tokens": 32000,
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Kilo."
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "\"Use the read tool to read notes.txt, then reply with only the harvest code.\""
+      },
+      {
+       "type": "text",
+       "text": "\n\n<environment_details>\nMessage time: 2026-12-22T08:32:17Z\nWorking directory: /workspace\nWorkspace root folder: /workspace\n</environment_details>"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call-gateway_2",
+       "type": "function",
+       "function": {
+        "name": "glob",
+        "arguments": "{\"pattern\":\"**/notes.txt\"}"
+       }
+      }
+     ],
+     "reasoning": "The user wants me to read notes.txt and reply with only the harvest code. Let me find and read notes.txt.",
+     "reasoning_details": [
+      {
+       "type": "reasoning.text",
+       "text": "The user wants me to read notes.txt and reply with only the harvest code. Let me find and read notes.txt.",
+       "format": "unknown",
+       "index": 0
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call-gateway_2",
+     "content": "/workspace/notes.txt",
+     "name": "glob"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call-gateway_7",
+       "type": "function",
+       "function": {
+        "name": "read",
+        "arguments": "{\"filePath\":\"/workspace/notes.txt\"}"
+       }
+      }
+     ],
+     "reasoning": "Found the file. Let me read it.",
+     "reasoning_details": [
+      {
+       "type": "reasoning.text",
+       "text": "Found the file. Let me read it.",
+       "format": "unknown",
+       "index": 0
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call-gateway_7",
+     "content": "<path>/workspace/notes.txt</path>\n<type>file</type>\n<content>\n1: The harvest code is AMBER-4417.\n\n(End of file - total 1 lines)\n</content>",
+     "name": "read"
+    }
+   ],
+   "usage": {
+    "include": true
+   },
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "glob",
+      "description": "glob",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "pattern": {
+         "type": "string",
+         "description": "The glob pattern to match files against"
+        },
+        "path": {
+         "type": "string",
+         "description": "The directory to search in. If not specified, the current working directory will be used. IMPORTANT: Omit this field to use the default directory. DO NOT enter \"undefined\" or \"null\" - simply omit it for the default behavior. Must be a valid directory path if provided."
+        }
+       },
+       "required": [
+        "pattern"
+       ]
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "read",
+      "description": "read",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "filePath": {
+         "type": "string",
+         "description": "The absolute path to the file or directory to read"
+        },
+        "offset": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The line number to start reading from (1-indexed)"
+        },
+        "limit": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The maximum number of lines to read (defaults to 2000)"
+        }
+       },
+       "required": [
+        "filePath"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true
+  },
+  "response": "data: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\"The\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"The\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" user wants me\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" user wants me\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" to reply with only\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" to reply with only\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" the harvest code.\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" the harvest code.\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" The harvest code is\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" The harvest code is\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" AMBER-4\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" AMBER-4\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\"417.\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"417.\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"AMBER-\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"4417\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"stop\",\"native_finish_reason\":\"stop\"}]}\n\ndata: {\"id\":\"response_gateway_8\",\"object\":\"chat.completion.chunk\",\"created\":1797928361,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"service_tier\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"native_finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":17300,\"completion_tokens\":33,\"total_tokens\":17333,\"cost\":0,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":13008,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0,\"upstream_inference_prompt_cost\":0,\"upstream_inference_completions_cost\":0},\"completion_tokens_details\":{\"reasoning_tokens\":24,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
+ },
+ {
+  "host": "ai-gateway.kilo.ai",
+  "path": "/api/v1/chat/completions",
+  "headers": {
+   "content-type": "application/json",
+   "user-agent": "Kilo-Code/7.10.0 ai-sdk/provider-utils/4.0.23 runtime/bun/1.4.4",
+   "http-referer": "https://kilocode.ai",
+   "x-kilocode-editorname": "Kilo CLI 7.10.0",
+   "x-kilocode-feature": "cli",
+   "x-kilocode-mode": "code",
+   "x-kilocode-taskid": "ses_gateway",
+   "x-title": "Kilo Code"
+  },
+  "request": {
+   "model": "kilo-auto/free",
+   "max_tokens": 32000,
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Kilo."
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "\"Use the read tool to read notes.txt, then reply with only the harvest code.\""
+      },
+      {
+       "type": "text",
+       "text": "\n\n<environment_details>\nMessage time: 2026-12-22T08:32:17Z\nWorking directory: /workspace\nWorkspace root folder: /workspace\n</environment_details>"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call-gateway_2",
+       "type": "function",
+       "function": {
+        "name": "glob",
+        "arguments": "{\"pattern\":\"**/notes.txt\"}"
+       }
+      }
+     ],
+     "reasoning": "The user wants me to read notes.txt and reply with only the harvest code. Let me find and read notes.txt.",
+     "reasoning_details": [
+      {
+       "type": "reasoning.text",
+       "text": "The user wants me to read notes.txt and reply with only the harvest code. Let me find and read notes.txt.",
+       "format": "unknown",
+       "index": 0
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call-gateway_2",
+     "content": "/workspace/notes.txt",
+     "name": "glob"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call-gateway_7",
+       "type": "function",
+       "function": {
+        "name": "read",
+        "arguments": "{\"filePath\":\"/workspace/notes.txt\"}"
+       }
+      }
+     ],
+     "reasoning": "Found the file. Let me read it.",
+     "reasoning_details": [
+      {
+       "type": "reasoning.text",
+       "text": "Found the file. Let me read it.",
+       "format": "unknown",
+       "index": 0
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call-gateway_7",
+     "content": "<path>/workspace/notes.txt</path>\n<type>file</type>\n<content>\n1: The harvest code is AMBER-4417.\n\n(End of file - total 1 lines)\n</content>",
+     "name": "read"
+    },
+    {
+     "role": "assistant",
+     "content": "AMBER-4417",
+     "reasoning": "The user wants me to reply with only the harvest code. The harvest code is AMBER-4417.",
+     "reasoning_details": [
+      {
+       "type": "reasoning.text",
+       "text": "The user wants me to reply with only the harvest code. The harvest code is AMBER-4417.",
+       "format": "unknown",
+       "index": 0
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "\"Which file did you read? Reply with only its name.\""
+      },
+      {
+       "type": "text",
+       "text": "\n\n<environment_details>\nMessage time: 2026-12-22T08:33:04Z\nWorking directory: /workspace\nWorkspace root folder: /workspace\n</environment_details>"
+      }
+     ]
+    }
+   ],
+   "usage": {
+    "include": true
+   },
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "glob",
+      "description": "glob",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "pattern": {
+         "type": "string",
+         "description": "The glob pattern to match files against"
+        },
+        "path": {
+         "type": "string",
+         "description": "The directory to search in. If not specified, the current working directory will be used. IMPORTANT: Omit this field to use the default directory. DO NOT enter \"undefined\" or \"null\" - simply omit it for the default behavior. Must be a valid directory path if provided."
+        }
+       },
+       "required": [
+        "pattern"
+       ]
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "read",
+      "description": "read",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "filePath": {
+         "type": "string",
+         "description": "The absolute path to the file or directory to read"
+        },
+        "offset": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The line number to start reading from (1-indexed)"
+        },
+        "limit": {
+         "minimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "The maximum number of lines to read (defaults to 2000)"
+        }
+       },
+       "required": [
+        "filePath"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true
+  },
+  "response": "data: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\"The\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\"The\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" user is\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" user is\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" asking which file I\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" asking which file I\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" read. I read\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" read. I read\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" notes.txt.\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" notes.txt.\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" They\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" They\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\" want only its name\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\" want only its name\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":\".\",\"reasoning_details\":[{\"type\":\"reasoning.text\",\"text\":\".\",\"format\":\"unknown\",\"index\":0}]},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"notes.txt\",\"role\":\"assistant\"},\"finish_reason\":null,\"native_finish_reason\":null}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\",\"reasoning\":null},\"finish_reason\":\"stop\",\"native_finish_reason\":\"stop\"}]}\n\ndata: {\"id\":\"response_gateway_9\",\"object\":\"chat.completion.chunk\",\"created\":1797928392,\"model\":\"nvidia/nemotron-3.5-super-vl:free\",\"provider\":\"Nvidia\",\"service_tier\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"native_finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":17379,\"completion_tokens\":24,\"total_tokens\":17403,\"cost\":0,\"is_byok\":false,\"prompt_tokens_details\":{\"cached_tokens\":13008,\"cache_write_tokens\":0,\"audio_tokens\":0,\"video_tokens\":0},\"cost_details\":{\"upstream_inference_cost\":0,\"upstream_inference_prompt_cost\":0,\"upstream_inference_completions_cost\":0},\"completion_tokens_details\":{\"reasoning_tokens\":20,\"image_tokens\":0,\"audio_tokens\":0}}}\n\ndata: [DONE]\n\n"
+ }
+]

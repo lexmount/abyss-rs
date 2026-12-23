@@ -20,6 +20,7 @@ mod grok_build;
 pub(crate) mod harness;
 mod hook;
 mod http_metadata;
+mod kilocode;
 mod kimi_code;
 pub(crate) mod protocol;
 pub(crate) mod provider;

@@ -20,6 +20,9 @@ pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
     {
         return Some(session);
     }
+    if let Some(session) = crate::kilocode::session_id(headers) {
+        return Some(session);
+    }
     header(headers, "x-opencode-session-id")
         .or_else(|| header(headers, "x-opencode-session"))
         .or_else(|| {

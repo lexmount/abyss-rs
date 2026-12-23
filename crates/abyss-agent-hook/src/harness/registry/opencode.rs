@@ -1,7 +1,10 @@
 //! `OpenCode` identity and native request declarations, independent of its provider.
 //! Shared gateway session headers alone do not identify the calling Harness.
 
-use crate::harness::{AgentDeclaration, BuiltInHarness, DeclarationSource, HarnessDetection};
+use crate::{
+    harness::{AgentDeclaration, BuiltInHarness, DeclarationSource, HarnessDetection},
+    http_metadata::{channel_product, leading_product_version},
+};
 
 use super::{HarnessDetector, HarnessRequest, header};
 
@@ -19,19 +22,9 @@ impl HarnessDetector for OpenCodeDetector {
 
 impl OpenCodeDetector {
     fn version(user_agent: &str) -> Option<&str> {
-        let product = user_agent.split_whitespace().next()?;
-        let value = product.strip_prefix("opencode/")?;
-        if value.is_empty() {
-            return None;
-        }
-        // Earlier clients sent opencode/<version>; current clients include the
-        // release channel and client: opencode/<channel>/<version>/<client>.
-        let Some((channel, tail)) = value.split_once('/') else {
-            return Some(value);
-        };
-        let (version, client) = tail.split_once('/')?;
-        (!channel.is_empty() && !version.is_empty() && !client.is_empty() && !client.contains('/'))
-            .then_some(version)
+        // Earlier clients sent a simple product/version pair.
+        leading_product_version(user_agent, "opencode")
+            .or_else(|| channel_product(user_agent, "opencode").map(|(version, _)| version))
     }
 }
 

@@ -114,6 +114,7 @@ pub fn is_sensitive_header(name: &HeaderName) -> bool {
             | "anthropic-api-key"
             | "chatgpt-account-id"
             | "x-amzn-kiro-profile"
+            | "x-kilocode-machineid"
             | "x-msh-device-name"
             | "x-msh-device-id"
     ) || name.contains("token")
@@ -299,6 +300,7 @@ mod tests {
             "anthropic-api-key",
             "chatgpt-account-id",
             "x-amzn-kiro-profile",
+            "x-kilocode-machineid",
             "x-msh-device-name",
             "x-msh-device-id",
             "x-api-key",

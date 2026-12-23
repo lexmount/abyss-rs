@@ -43,3 +43,18 @@ pub fn leading_product_version<'a>(user_agent: &'a str, product: &str) -> Option
         .split_once('/')?;
     (name == product && !version.is_empty() && !version.contains('/')).then_some(version)
 }
+
+/// Reads the version and client from a leading product/channel/version/client
+/// token as sent by both Kilo and `OpenCode`.
+pub fn channel_product<'a>(user_agent: &'a str, product: &str) -> Option<(&'a str, &'a str)> {
+    let mut parts = user_agent.split_whitespace().next()?.split('/');
+    if parts.next()? != product {
+        return None;
+    }
+    match (parts.next()?, parts.next()?, parts.next()?, parts.next()) {
+        (channel, version, client, None) if ![channel, version, client].contains(&"") => {
+            Some((version, client))
+        }
+        _ => None,
+    }
+}
