@@ -296,3 +296,48 @@ fn messages_are_read_only_through_chat_fields() {
         [(EntryRole::User, "hello", None, None)]
     );
 }
+
+#[test]
+fn mistral_thinking_chunks_stream_as_reasoning_beside_the_visible_text() {
+    let conversation = assemble(
+        &[
+            json!({"choices":[{"index":0_i32,"delta":{"role":"assistant","content":""}}]}),
+            json!({"choices":[{"index":0_i32,"delta":{"content":[
+                {"type":"thinking","thinking":[{"type":"text","text":"Read the "}]}
+            ]}}]}),
+            // One delta can close the reasoning and open the answer.
+            json!({"choices":[{"index":0_i32,"delta":{"content":[
+                {"type":"thinking","thinking":[{"type":"text","text":"file."}],"closed":true},
+                {"type":"text","text":"The word"}
+            ]}}]}),
+            json!({"choices":[{"index":0_i32,"delta":{"content":" is amber."}}]}),
+        ],
+        false,
+    );
+    assert_eq!(
+        role_texts(&conversation),
+        [
+            (EntryRole::Reasoning, "Read the file."),
+            (EntryRole::Assistant, "The word is amber."),
+        ]
+    );
+}
+
+#[test]
+fn mistral_thinking_chunks_are_kept_in_whole_messages_and_replayed_history() {
+    let message = json!({"role":"assistant","content":[
+        {"type":"thinking","thinking":[{"type":"text","text":"Read "},{"type":"text","text":"it."}]},
+        {"type":"text","text":"The word is amber."}
+    ]});
+    let expected = [
+        (EntryRole::Reasoning, "Read it."),
+        (EntryRole::Assistant, "The word is amber."),
+    ];
+    let response = assemble(
+        &[json!({"choices":[{"index":0_i32,"message":message}]})],
+        false,
+    );
+    assert_eq!(role_texts(&response), expected);
+    let request = ChatRequest::parse(Some(&json!({"messages":[message]})), false).conversation();
+    assert_eq!(role_texts(&request), expected);
+}

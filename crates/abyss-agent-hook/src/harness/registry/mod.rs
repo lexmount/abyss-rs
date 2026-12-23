@@ -20,6 +20,7 @@ mod kilocode;
 mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
+mod mistral_vibe;
 mod opencode;
 mod workbuddy;
 
@@ -110,6 +111,7 @@ impl HarnessRegistry {
             &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,
             &cline_cli::ClineCliDetector,
+            &mistral_vibe::MistralVibeDetector,
         ];
         let built_in_applies = |detection: &HarnessDetection| {
             (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
@@ -174,11 +176,13 @@ impl HarnessRegistry {
             }
         }
 
-        // The MiMo product is more specific than a Goose-shaped session header.
-        // Policy rejection must not relabel either client via a copied prompt.
+        // The MiMo product is more specific than a Goose-shaped session header,
+        // and both headers outrank Vibe's metadata, which any body can copy.
+        // Policy rejection must not relabel any of them via a copied prompt.
         if let Some(detection) = mimo_code::MimoCodeDetector
             .detect(&request)
             .or_else(|| goose::GooseDetector.detect(&request))
+            .or_else(|| mistral_vibe::MistralVibeMetadataDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
         }

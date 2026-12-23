@@ -404,6 +404,64 @@ def check_freebuff(broker, plugin):
     assert len(set(sessions)) == 3, sessions
 
 
+def check_mistral_vibe(broker, plugin):
+    """Check Vibe's agent and helper calls on its two provider backends."""
+    session = {"x-affinity": "vibe-root", "x-vibe-session-id": "vibe-session"}
+    metadata = {
+        "metadata": {"call_source": "vibe_code", "session_id": "vibe-session"},
+    }
+    dsh = {"X-DeepSeek-Harness-Session-Id": "dsh-session"}
+    for agent, headers, extra, name, session_id in [
+        ("Mistral-Vibe/3.2.8", session, {}, "mistral-vibe", "vibe-session"),
+        ("python-httpx2/2.16.0", session, {}, "mistral-vibe", "vibe-session"),
+        (
+            "mistral-client-python/Mistral-Vibe/3.2.8",
+            {"x-affinity": "vibe-root"},
+            metadata,
+            "mistral-vibe",
+            "vibe-session",
+        ),
+        (
+            "mistral-client-python/3.5.0",
+            {},
+            metadata,
+            "mistral-vibe",
+            "vibe-session",
+        ),
+        # Another client on the same route keeps its own identity and session.
+        ("deepseek-harness/0.2.0", dsh, metadata, "deepseek-harness", "dsh-session"),
+    ]:
+        body = json.dumps(
+            {
+                "model": "requested",
+                "messages": [{"role": "user", "content": "amber"}],
+                **extra,
+            }
+        )
+
+        def send():
+            client = http.client.HTTPConnection(*broker.address, timeout=5)
+            try:
+                client.request(
+                    "POST",
+                    "http://plain.invalid:80/v1/chat/completions",
+                    body,
+                    {"User-Agent": agent, **headers},
+                )
+                response = client.getresponse()
+                assert response.status == 200
+                json.load(response)
+            finally:
+                client.close()
+
+        events = plugin.observe(send, 2)
+        assert [event["side"] for event in events] == ["request", "response"]
+        for event, text in zip(events, ["amber", "answer"]):
+            assert event["agent"]["name"] == name
+            assert event["session_id"] == session_id
+            assert event["conversation"]["entries"][0]["text"] == text
+
+
 def checks(broker, origin, endpoint):
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
@@ -434,6 +492,7 @@ def checks(broker, origin, endpoint):
             check_droid_responses_session(broker, plugin)
             check_continue(broker, plugin)
             check_freebuff(broker, plugin)
+            check_mistral_vibe(broker, plugin)
             current = []
             for path, content in cases:
                 content = dict(content, model=" requested ")
@@ -500,7 +559,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI, Droid, DSH, Freebuff, Goose, Kilo Code and OpenCode attribution, Droid Responses sessions, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, Droid, DSH, Freebuff, Goose, Kilo Code, Mistral Vibe and OpenCode attribution, Droid Responses sessions, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

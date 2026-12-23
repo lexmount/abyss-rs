@@ -5,6 +5,7 @@ mod parser;
 pub use parser::ChatCompletionsParser;
 mod request;
 mod response;
+mod thinking_chunks;
 mod tools;
 
 use serde_json::Value;

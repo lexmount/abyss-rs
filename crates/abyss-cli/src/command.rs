@@ -521,6 +521,7 @@ impl StatusCommandRunner {
             BuiltInHarness::AntigravityDesktop.id(),
             BuiltInHarness::ContinueCli.id(),
             BuiltInHarness::MimoCode.id(),
+            BuiltInHarness::MistralVibe.id(),
         ]
         .into_iter()
         .chain(configured.keys().map(HarnessId::as_str))
@@ -658,6 +659,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "antigravity-desktop" => Ok(BuiltInHarness::AntigravityDesktop.into()),
         "continue-cli" => Ok(BuiltInHarness::ContinueCli.into()),
         "mimo-code" => Ok(BuiltInHarness::MimoCode.into()),
+        "mistral-vibe" => Ok(BuiltInHarness::MistralVibe.into()),
         name => hooks
             .harness_usage
             .config
@@ -715,6 +717,7 @@ mod tests {
             "antigravity-desktop",
             "continue-cli",
             "mimo-code",
+            "mistral-vibe",
         ] {
             let id = super::parse_harness(name, &hooks).unwrap();
             assert_eq!(id.as_str(), name);

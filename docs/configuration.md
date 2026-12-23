@@ -283,6 +283,12 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[Mistral Vibe](observe-mistral-vibe.md) (`vibe`) is enabled by default as
+`mistral-vibe`. Its User-Agent, session header or request metadata identifies the
+client, and its native session ID groups its requests. The packaged policy intercepts the public
+Mistral API hosts; an existing policy file needs the rule added. Existing custom
+matchers for `mistral-vibe` replace built-in detection.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing
