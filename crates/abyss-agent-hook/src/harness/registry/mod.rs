@@ -19,6 +19,7 @@ mod hermes;
 mod kilocode;
 mod kimi_code;
 mod kiro_cli;
+mod mimo_code;
 mod opencode;
 mod workbuddy;
 
@@ -173,11 +174,13 @@ impl HarnessRegistry {
             }
         }
 
-        // A disabled or replaced identity must not fall back to Goose, even
-        // with a copied Continue prompt. Without a Goose header, preserve the
-        // original prompt fallback after filtering disabled identities.
-        if let Some(goose) = goose::GooseDetector.detect(&request) {
-            return (!stronger_identity && built_in_applies(&goose)).then_some(goose);
+        // The MiMo product is more specific than a Goose-shaped session header.
+        // Policy rejection must not relabel either client via a copied prompt.
+        if let Some(detection) = mimo_code::MimoCodeDetector
+            .detect(&request)
+            .or_else(|| goose::GooseDetector.detect(&request))
+        {
+            return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
         }
         continue_cli::ContinueCliDetector
             .detect(&request)
@@ -201,6 +204,7 @@ impl HarnessRegistry {
             id if id == BuiltInHarness::OpenCode.id() || id == BuiltInHarness::KilocodeCli.id() => {
                 opencode::declare(source)
             }
+            id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {

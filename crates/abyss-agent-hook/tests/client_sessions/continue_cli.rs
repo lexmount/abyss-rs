@@ -5,116 +5,21 @@
 //! its answer, a resumed turn with a `Bash` tool call, and its answer. Only the
 //! working directory in the system prompt was renamed.
 
-use abyss_mitm::{CapturedBody, HttpExchange, MitmHook as _, SourceProcess};
-use abyss_plugin_protocol::event::{AgentEvent, AgentEventSide, ContentCategory, EntryRole};
-use http::{Request, Response};
-use serde_json::{Value, json};
+use abyss_mitm::SourceProcess;
+use abyss_plugin_protocol::event::{AgentEventSide, ContentCategory, EntryRole};
+use serde_json::json;
 
-use super::Scenario;
+use super::{
+    Scenario,
+    recorded::{Capture, entries, tool_calls},
+};
 
 const CAPTURE: &str = include_str!("../fixtures/continue_cli/exchanges.jsonl");
-
-/// One recorded request and its streamed response.
-struct Capture {
-    headers: Vec<(String, String)>,
-    path: String,
-    request: Value,
-    response: String,
-}
-
-impl Capture {
-    fn all() -> Vec<Self> {
-        CAPTURE
-            .lines()
-            .map(|line| {
-                let record: Value = serde_json::from_str(line).unwrap();
-                Self {
-                    headers: record["headers"]
-                        .as_object()
-                        .unwrap()
-                        .iter()
-                        .map(|(name, value)| (name.clone(), value.as_str().unwrap().to_owned()))
-                        .collect(),
-                    path: record["path"].as_str().unwrap().to_owned(),
-                    request: record["request"].clone(),
-                    response: record["response"].as_str().unwrap().to_owned(),
-                }
-            })
-            .collect()
-    }
-
-    async fn replay(
-        &self,
-        scenario: &Scenario,
-        extra: &[(&str, &str)],
-        source: Option<SourceProcess>,
-    ) {
-        let mut flow = Scenario::flow();
-        flow.source_process = source;
-        let mut builder = Request::builder()
-            .method("POST")
-            .uri(&self.path)
-            .header("host", "127.0.1.1:38821");
-        for (name, value) in &self.headers {
-            if !extra
-                .iter()
-                .any(|(replaced, _)| name.eq_ignore_ascii_case(replaced))
-            {
-                builder = builder.header(name, value);
-            }
-        }
-        for (name, value) in extra {
-            builder = builder.header(*name, *value);
-        }
-        scenario
-            .hook
-            .on_http_exchange(&HttpExchange::new(
-                flow,
-                builder
-                    .body(CapturedBody::from_bytes(self.request.to_string().into()))
-                    .unwrap(),
-                Response::builder()
-                    .header("content-type", "text/event-stream")
-                    .body(CapturedBody::from_bytes(self.response.clone().into()))
-                    .unwrap(),
-            ))
-            .await
-            .unwrap();
-    }
-}
-
-fn entries(event: &AgentEvent, role: EntryRole) -> Vec<&str> {
-    event
-        .conversation
-        .as_ref()
-        .unwrap()
-        .entries
-        .iter()
-        .filter(|entry| entry.role == role)
-        .map(|entry| entry.text.as_str())
-        .collect()
-}
-
-/// Tool name and decoded arguments of each tool call entry.
-fn tool_calls(event: &AgentEvent) -> Vec<(&str, Value)> {
-    event
-        .conversation
-        .as_ref()
-        .unwrap()
-        .entries
-        .iter()
-        .filter(|entry| entry.role == EntryRole::ToolCall)
-        .map(|entry| {
-            let arguments = serde_json::from_str(&entry.text).unwrap_or(Value::Null);
-            (entry.name.as_deref().unwrap(), arguments)
-        })
-        .collect()
-}
 
 #[tokio::test]
 async fn a_resumed_conversation_retains_its_tools_and_usage_with_protocol_session_ids() {
     let scenario = Scenario::new(json!({}));
-    for capture in Capture::all() {
+    for capture in Capture::all(CAPTURE) {
         capture.replay(&scenario, &[], None).await;
     }
     let events = std::mem::take(&mut *scenario.sink.0.lock());
@@ -201,7 +106,7 @@ async fn a_resumed_conversation_retains_its_tools_and_usage_with_protocol_sessio
 #[tokio::test]
 async fn continue_uses_the_shared_session_fallback_and_respects_a_session_header() {
     let scenario = Scenario::new(json!({}));
-    let capture = Capture::all().remove(0);
+    let capture = Capture::first(CAPTURE);
     capture.replay(&scenario, &[], None).await;
     capture
         .replay(&scenario, &[("originator", "codex_cli_rs")], None)
@@ -226,7 +131,7 @@ async fn continue_uses_the_shared_session_fallback_and_respects_a_session_header
 #[tokio::test]
 async fn header_identities_take_precedence_over_the_continue_prompt() {
     let scenario = Scenario::new(json!({}));
-    let capture = Capture::all().remove(0);
+    let capture = Capture::first(CAPTURE);
     capture
         .replay(&scenario, &[("originator", "codex_cli_rs")], None)
         .await;
@@ -253,7 +158,7 @@ async fn header_identities_take_precedence_over_the_continue_prompt() {
 
 #[tokio::test]
 async fn capture_and_content_policy_apply_to_continue() {
-    let capture = Capture::all().remove(0);
+    let capture = Capture::first(CAPTURE);
     let disabled = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"continue-cli": {"enabled": false}}
     }}}));
@@ -289,7 +194,7 @@ async fn existing_custom_matchers_replace_the_builtin_detector() {
     let scenario = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"continue-cli": {"matchers": [{"process_names": ["custom-client"]}]}}
     }}}));
-    let capture = Capture::all().remove(0);
+    let capture = Capture::first(CAPTURE);
     capture.replay(&scenario, &[], None).await;
     assert!(scenario.sink.0.lock().is_empty());
     capture
@@ -317,7 +222,7 @@ async fn a_custom_harness_that_already_selects_cn_keeps_its_traffic() {
     let scenario = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"my-continue": {"matchers": [{"process_names": ["cn"]}]}}
     }}}));
-    let capture = Capture::all().remove(0);
+    let capture = Capture::first(CAPTURE);
     capture
         .replay(
             &scenario,
@@ -343,7 +248,7 @@ async fn disabled_identities_do_not_hide_continue_without_a_goose_header() {
         "my-continue": {"enabled": false, "matchers": [{"process_names": ["cn"]}]},
         "deepseek-harness": {"enabled": false}
     }}}}));
-    let capture = Capture::all().remove(0);
+    let capture = Capture::first(CAPTURE);
     let cn = SourceProcess::new(None, Some("cn".to_owned()), None);
     capture.replay(&scenario, &[], Some(cn)).await;
     capture

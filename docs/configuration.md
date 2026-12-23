@@ -278,6 +278,11 @@ its fallback when the CLI sends no session ID. Header-based
 identities take precedence, and existing custom matchers for `continue-cli`
 replace built-in detection.
 
+[MiMo Code](observe-mimo-code.md) (`mimo`) is enabled by default as `mimo-code`.
+Its User-Agent identifies the client and `x-session-affinity` groups its requests.
+Existing custom matchers for `mimo-code` replace built-in detection. A source
+matcher that selects a different custom name also retains its priority.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing

@@ -259,7 +259,7 @@ def verify(distribution, root):
             term.wait("Download / s")
             term.resize(39, 10)
             term.wait("Enlarge terminal")
-            term.resize(100, 28)
+            term.resize(100, 40)
             term.wait("Observed agents")
             term.key("3")
             term.wait("Mixed")
@@ -268,6 +268,7 @@ def verify(distribution, root):
             term.wait("droid")
             term.wait("kimi-code")
             term.wait("kiro-cli")
+            term.wait("mimo-code")
             startup = json.loads((root / "runtime/startup-info.json").read_text())
             url = f"http://{startup['api_addr']}/v1/hooks/config"
             auth = "Bearer " + (root / "runtime/broker.token").read_text().strip()

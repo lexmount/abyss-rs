@@ -55,6 +55,10 @@ mod grok_build;
 mod hermes;
 #[path = "client_sessions/kilocode.rs"]
 mod kilocode;
+#[path = "client_sessions/mimo_code.rs"]
+mod mimo_code;
+#[path = "client_sessions/recorded.rs"]
+mod recorded;
 
 #[tokio::test]
 async fn opencode_native_sessions_and_declared_turns_survive_protocol_changes() {

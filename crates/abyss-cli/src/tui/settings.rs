@@ -60,7 +60,7 @@ impl Setting {
         use BuiltInHarness::{
             ChatGpt, ChatGptWeb, ClaudeCode, ClaudeDesktop, ClineCli, Codex, ContinueCli,
             CopilotCli, Crush, Cursor, DeepSeekHarness, Droid, Freebuff, Goose, GrokBuild, Hermes,
-            KilocodeCli, KimiCode, KiroCli, OpenCode, WorkBuddy,
+            KilocodeCli, KimiCode, KiroCli, MimoCode, OpenCode, WorkBuddy,
         };
         let usage = &hooks.harness_usage;
         let ids: BTreeSet<_> = [
@@ -83,6 +83,7 @@ impl Setting {
             KilocodeCli,
             KimiCode,
             KiroCli,
+            MimoCode,
             OpenCode,
             WorkBuddy,
         ]
@@ -140,7 +141,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn freebuff_and_kiro_each_have_one_independent_toggle() {
+    fn client_toggles_are_unique_and_independent() {
         let rows = |hooks: &HooksConfig, id: BuiltInHarness| {
             Setting::rows(hooks)
                 .iter()
@@ -150,7 +151,15 @@ mod tests {
         };
         let freebuff = BuiltInHarness::Freebuff;
         let kiro = BuiltInHarness::KiroCli;
-        for (harness, other) in [(freebuff, kiro), (kiro, freebuff)] {
+        let mimo = BuiltInHarness::MimoCode;
+        for (harness, other) in [
+            (freebuff, kiro),
+            (kiro, freebuff),
+            (mimo, freebuff),
+            (freebuff, mimo),
+            (mimo, BuiltInHarness::Goose),
+            (BuiltInHarness::Goose, mimo),
+        ] {
             let mut hooks = HooksConfig::default();
             assert_eq!(rows(&hooks, harness).as_ref(), ["On"]);
             CaptureChange::Harness {

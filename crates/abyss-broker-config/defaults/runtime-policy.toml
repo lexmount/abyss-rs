@@ -195,3 +195,6 @@ enabled = true
 
 [hooks.harness_usage.config.harnesses.continue-cli]
 enabled = true
+
+[hooks.harness_usage.config.harnesses.mimo-code]
+enabled = true
