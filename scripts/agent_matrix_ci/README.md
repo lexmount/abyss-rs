@@ -13,7 +13,7 @@ delivery plugin into a fresh, digest-pinned Backend and PostgreSQL. They share
 | [Crush Model Matrix](../../.github/workflows/crush-model-matrix.yml) | 15 |
 | [Hermes Model Matrix](../../.github/workflows/hermes-model-matrix.yml) | 15 |
 
-Each group has its own run, per-cell checks, artifacts and required aggregation.
+Each group has its own run, batch jobs, per-cell reports and required aggregation.
 Select the harness's workflow in Actions to inspect or rerun only that group.
 All five call [the shared execution workflow](../../.github/workflows/agent-model-matrix.yml)
 so client installation, assertions and credential handling stay consistent.
@@ -42,20 +42,19 @@ Codex black-box (both jobs) and randomized E2E use OpenAI slots. Claude Code
 black-box uses DeepSeek. The catalog provider determines the pool even with
 endpoint overrides. Providers have independent queues.
 
-The [shared scheduler](../../.github/workflows/e2e-provider-slot.yml) checks
-the repository's active groups and waits when all three are busy. The live
-job locks `abyss-e2e-provider-<provider>`, or that name with `-2` or `-3`,
-through setup, execution and teardown. Jobs on older revisions still hold
-the first slot. See the [design](../../docs/ci-provider-concurrency.md) for
-the admission job, polling cost and handoff race.
+The [batch planner](../ci/matrix_batches.py) partitions each harness by
+provider. A batch runs up to six cases sequentially under one repository
+concurrency group. Hermes uses slot three, DSH and Claude Code share slot one,
+and Crush and Codex share slot two. Additional batches for larger model
+overrides rotate through the slots. Other E2E jobs select a free slot from the
+same three groups. See the [concurrency design](../../docs/ci-provider-concurrency.md).
 
-Both selection and execution use [GitHub Actions `queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
-with `cancel-in-progress: false`. A harness submits up to three cells per
-provider at once to keep larger plans outside the shared queue until needed.
-GitHub allows 100 pending jobs per group. Platform overflow or timeouts fail
-the run. Separate manual dispatches can coexist. New commits on the same
-PR still supersede older runs. Scheduling does not retry provider errors or
-coordinate jobs outside these workflows.
+Live jobs use [GitHub Actions `queue: max`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+with `cancel-in-progress: false`. A busy slot can delay a batch even when
+another slot is free. GitHub allows 100 pending jobs per group. Platform
+overflow or timeouts fail the run. Separate manual dispatches can coexist.
+New commits on the same PR still supersede older runs. Scheduling does not
+retry provider errors or coordinate jobs outside these workflows.
 
 The full local catalog has **70 cells, 28 harness/provider combinations, and 55
 harness/provider/protocol routes**. Each model in a route is tested separately.
@@ -207,17 +206,24 @@ Select the harness's workflow, then optionally filter provider, protocol or
 exact model. Unmatched filters fail. A selection containing only DMX-key or GLM
 cells skips. `fail-fast: false` preserves remaining results. The repository-wide
 limit is three jobs per provider, with four active providers in the default matrix.
-Each group's final aggregation requires an artifact and PASS from **every planned cell**;
-missing artifacts, failed clients, 429s, unavailable models, and mismatches all
+Each batch attempts all its cases and uploads one artifact containing only
+their sanitized `<case-id>/artifacts/result.json` files. Rerunning a failed
+job repeats its batch. Each group's final aggregation requires a result
+and PASS from **every planned cell**. Missing artifacts, failed clients,
+429s, unavailable models, and mismatches all
 fail. The `skip-agent-e2e` label records a deliberate whole-matrix skip. Matching
 forks run credential-free contracts on GitHub-hosted runners and never start
 the live matrix jobs.
 
 ## Runner and local use
 
-All jobs run on GitHub-hosted `ubuntu-latest` runners. Each live cell uses a
-fresh VM with Docker, OpenSSL and Python; the workflow sets up stable Rust
-through the repository's shared action and restores cached Cargo build outputs.
+All jobs run on GitHub-hosted `ubuntu-latest` runners. Each enabled
+plan uses the shared Rust action and builds the locked broker and delivery
+plugin once. Each batch gets a fresh VM with Docker, OpenSSL and Python and
+downloads the two executables from that workflow run. The CLI uses
+`--prebuilt-dir` for these binaries. Without it the stack builds locally.
+Cases share the client installation and Docker image cache. Each starts a
+new stack with its own database, certificates, working directory and evidence.
 The matrix and randomized Codex E2E jobs share the `agent-e2e` Rust cache key.
 Crush jobs install `xxhash` for session verification and check the SHA-256
 digest of the [Crush 1.1.0 Linux release](../ci/install_crush.sh) before
@@ -254,8 +260,8 @@ python3 -m scripts.agent_matrix_ci plan --harness crush
 python3 -m unittest scripts.tests.test_agent_crush_matrix
 python3 -m scripts.agent_matrix_ci plan --harness codex --provider deepseek
 python3 -m unittest discover -s scripts/tests -p 'test_agent_*py'
-python3 -m ruff check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py scripts/tests/test_agent_crush_matrix.py
-python3 -m ruff format --check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py scripts/tests/test_agent_crush_matrix.py
+python3 -m ruff check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py scripts/tests/test_agent_crush_matrix.py scripts/tests/test_agent_provider_slot.py scripts/ci/matrix_batches.py scripts/ci/provider_slot.py scripts/agent_e2e_ci/stack.py
+python3 -m ruff format --check scripts/agent_matrix_ci scripts/tests/test_agent_matrix_ci.py scripts/tests/test_agent_hermes_matrix.py scripts/tests/test_agent_crush_matrix.py scripts/tests/test_agent_provider_slot.py scripts/ci/matrix_batches.py scripts/ci/provider_slot.py scripts/agent_e2e_ci/stack.py
 ```
 
 For a real local run, select an `id` from `plan`, provide the corresponding raw

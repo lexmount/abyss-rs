@@ -7,14 +7,15 @@ alone would allow separate callers to exceed the provider budget.
 
 ## Scheduling and ownership
 
-1. Keep the filtered plan as the source of truth for aggregation. Group its
-   cells by catalog provider for scheduling. Each provider fans out up to
-   three concurrent cell calls per harness to bound the number of requests
-   entering the shared queue, even with model overrides. Other providers have
-   independent matrices. Each live cell keeps its own VM, timeout, selected
-   secret, case ID and artifact.
-2. Before each live job, call the same provider-specific admission workflow.
-   GitHub serializes selection for that provider with `queue: max`. Only the
+1. The [headless matrices](model-matrix-under-ten-minutes.md) keep the flat plan
+   for aggregation. Each enabled harness builds its binaries before entering
+   the provider queues. The planner assigns each batch of up to six cases
+   for one provider a fixed group. Slot one handles DSH and Claude Code,
+   slot two handles Crush and Codex, and slot three handles Hermes. Additional
+   batches rotate through these same groups. Each job holds its group for
+   client installation, sequential isolated CLI runs and evidence upload.
+2. Black-box and randomized E2E jobs still call the provider-specific admission
+   workflow. GitHub serializes selection for that provider with `queue: max`. Only the
    front selector needs a runner. It uses the read-only [active concurrency
    groups API](https://docs.github.com/en/rest/actions/concurrency-groups)
    to choose a free group, waiting if all three are busy. The original
@@ -27,9 +28,9 @@ alone would allow separate callers to exceed the provider budget.
    a job can wait on its chosen group. Completion and cancellation release
    locks automatically. No writable credentials or external state are needed.
 
-Selection costs one short job per case and up to one polling runner per
-saturated provider. The poll interval limits API traffic. GitHub's queue
-limit of 100 pending jobs per group and job time limits still apply.
+Dynamic selection costs one short job per black-box or randomized job and up
+to one polling runner per saturated provider. Matrix batches never poll.
+GitHub's queue limit of 100 pending jobs per group and job time limits still apply.
 Independent manual dispatches use distinct workflow keys. A newer commit on
 the same PR still supersedes its previous run. Provider errors and missing
 results remain failures. Product code, stored data and local runs are unchanged.

@@ -7,12 +7,15 @@ import sys
 import time
 
 
-def available_group(provider: str, active: set[str]) -> str | None:
+def provider_groups(provider: str) -> tuple[str, ...]:
     """Keep the original group as slot one for jobs running older revisions."""
     base = f"abyss-e2e-provider-{provider}"
+    return base, f"{base}-2", f"{base}-3"
+
+
+def available_group(provider: str, active: set[str]) -> str | None:
     return next(
-        (group for group in (base, f"{base}-2", f"{base}-3") if group not in active),
-        None,
+        (group for group in provider_groups(provider) if group not in active), None
     )
 
 

@@ -44,6 +44,7 @@ class TestStack:
         http: LoopbackHttpClient,
         *,
         harness_id: str = "codex",
+        prebuilt_dir: Path | None = None,
         interception_hosts: tuple[str, ...] = (
             "openai.com",
             "*.openai.com",
@@ -55,6 +56,7 @@ class TestStack:
         self.commands = commands
         self.http = http
         self.harness_id = harness_id
+        self.prebuilt_dir = prebuilt_dir
         self.interception_hosts = interception_hosts
         resource_id = config.run_id.lower()[-52:]
         self.network_name = f"abyss-agent-e2e-{resource_id}"
@@ -110,10 +112,22 @@ class TestStack:
     def delivery_log_path(self) -> Path:
         return self.config.runtime_root / "logs" / "delivery-plugin.log"
 
+    @property
+    def binary_dir(self) -> Path:
+        """Resolve both executables from one build, including Cargo overrides."""
+        if self.prebuilt_dir is not None:
+            return self.prebuilt_dir
+        return (
+            self.config.repo_root
+            / os.environ.get("CARGO_TARGET_DIR", "target")
+            / "debug"
+        )
+
     def start(self) -> None:
         self._prepare_directories()
         self._pull_backend()
-        self._build_broker()
+        if self.prebuilt_dir is None:
+            self._build_broker()
         self._write_ca()
         self._create_network()
         self._start_postgres()
@@ -485,10 +499,7 @@ images = true
 
     def _start_broker(self) -> None:
         token_file = self.config.runtime_root / "secrets" / "broker-control-token"
-        target_root = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-        if not target_root.is_absolute():
-            target_root = self.config.repo_root / target_root
-        broker_binary = target_root / "debug" / "abyss-broker"
+        broker_binary = self.binary_dir / "abyss-broker"
         environment = CommandRunner.child_environment(
             {
                 "ABYSS_HOME": str(self.broker_home),
@@ -582,10 +593,7 @@ images = true
             )
 
     def _start_delivery_plugin(self) -> None:
-        target_root = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-        if not target_root.is_absolute():
-            target_root = self.config.repo_root / target_root
-        delivery_binary = target_root / "debug" / "abyss-delivery-plugin"
+        delivery_binary = self.binary_dir / "abyss-delivery-plugin"
         environment = CommandRunner.child_environment(
             {
                 "ABYSS_HOME": str(self.broker_home),

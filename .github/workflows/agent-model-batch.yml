@@ -1,4 +1,4 @@
-name: Headless model cell
+name: Headless model batch
 
 on:
   workflow_call:
@@ -6,10 +6,13 @@ on:
       harness:
         required: true
         type: string
-      provider:
+      batch:
         required: true
         type: string
-      id:
+      group:
+        required: true
+        type: string
+      cases:
         required: true
         type: string
     secrets:
@@ -25,28 +28,24 @@ env:
   ABYSS_E2E_ENDPOINTS: ${{ vars.ABYSS_E2E_ENDPOINTS }}
 
 jobs:
-  slot:
-    uses: ./.github/workflows/e2e-provider-slot.yml
-    with:
-      provider: ${{ inputs.provider }}
-
   run:
-    needs: slot
     name: Run
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
-      group: ${{ needs.slot.outputs.group }}
+      group: ${{ inputs.group }}
       queue: max
       cancel-in-progress: false
     env:
-      ABYSS_AGENT_E2E_RUN_ID: matrix-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.id }}
+      ABYSS_AGENT_E2E_RUN_ID: matrix-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.batch }}
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Rust and build cache
-        uses: ./.github/actions/setup-rust
+      - uses: actions/download-artifact@v4
         with:
-          cache-shared-key: agent-e2e
+          name: endpoint
+          path: ${{ runner.temp }}/endpoint
+      - name: Restore executable permissions
+        run: chmod +x "$RUNNER_TEMP/endpoint/abyss-broker" "$RUNNER_TEMP/endpoint/abyss-delivery-plugin"
       - name: Set up client runtime
         if: inputs.harness != 'crush'
         uses: actions/setup-node@v4
@@ -56,7 +55,7 @@ jobs:
         if: inputs.harness != 'hermes' && inputs.harness != 'crush'
         env:
           HARNESS: ${{ inputs.harness }}
-          MATRIX_CASE: ${{ inputs.id }}
+          MATRIX_BATCH: ${{ inputs.batch }}
         shell: bash
         run: |
           set -euo pipefail
@@ -66,17 +65,17 @@ jobs:
             deepseek-harness) package='@deepseek-ai/dsh@0.2.0-rc.2' ;;
             *) echo 'Unknown headless harness' >&2; exit 1 ;;
           esac
-          tools_dir="$RUNNER_TEMP/abyss-matrix-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
+          tools_dir="$RUNNER_TEMP/abyss-matrix-tools-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_BATCH"
           npm install --prefix "$tools_dir" --no-audit --no-fund "$package"
           echo "$tools_dir/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Install pinned Crush and session ID tool
         if: inputs.harness == 'crush'
         env:
-          MATRIX_CASE: ${{ inputs.id }}
+          MATRIX_BATCH: ${{ inputs.batch }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xxhash
-          bash scripts/ci/install_crush.sh "$RUNNER_TEMP/abyss-crush-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
+          bash scripts/ci/install_crush.sh "$RUNNER_TEMP/abyss-crush-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_BATCH"
       - name: Set up Hermes Python installer
         if: inputs.harness == 'hermes'
         uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
@@ -86,22 +85,32 @@ jobs:
       - name: Install pinned Hermes with locked dependencies
         if: inputs.harness == 'hermes'
         env:
-          MATRIX_CASE: ${{ inputs.id }}
-        run: bash scripts/ci/install_hermes.sh "$RUNNER_TEMP/abyss-hermes-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_CASE"
+          MATRIX_BATCH: ${{ inputs.batch }}
+        run: bash scripts/ci/install_hermes.sh "$RUNNER_TEMP/abyss-hermes-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$MATRIX_BATCH"
       - name: Set up Codex Linux sandbox
         if: inputs.harness == 'codex'
         uses: ./.github/actions/setup-codex-sandbox
-      - name: Run real headless client through Abyss
+      - name: Run real headless clients through Abyss
         env:
           ABYSS_MATRIX_API_KEY: ${{ secrets.provider-key }}
-          MATRIX_CASE: ${{ inputs.id }}
-          ABYSS_AGENT_E2E_RUNTIME_ROOT: ${{ runner.temp }}/abyss-matrix-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.id }}
-        run: python3 -m scripts.agent_matrix_ci run --case "$MATRIX_CASE"
+          MATRIX_CASES: ${{ inputs.cases }}
+        shell: bash
+        run: |
+          # Case IDs are whitespace-free catalog slugs. Attempt all cases even
+          # on failure, keeping each stack and sanitized report independent.
+          read -r -a cases <<< "$MATRIX_CASES"
+          status=0
+          for id in "${cases[@]}"; do
+            export ABYSS_AGENT_E2E_RUNTIME_ROOT="$RUNNER_TEMP/cells/$id"
+            python3 -m scripts.agent_matrix_ci run --case "$id" --prebuilt-dir "$RUNNER_TEMP/endpoint" || status=1
+          done
+          exit "$status"
       - name: Upload sanitized cell evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: matrix-${{ inputs.id }}
-          path: ${{ runner.temp }}/abyss-matrix-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.id }}/artifacts
-          if-no-files-found: warn
+          name: matrix-${{ inputs.batch }}
+          path: ${{ runner.temp }}/cells/*/artifacts/result.json
+          if-no-files-found: error
+          overwrite: true
           retention-days: 14

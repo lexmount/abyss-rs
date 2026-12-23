@@ -15,8 +15,8 @@ from pathlib import Path
 from scripts.agent_e2e_ci.config import RuntimeConfig
 from scripts.agent_e2e_ci.model import ContractError
 from scripts.agent_e2e_ci.process import (
-    CommandRunner,
     CommandResult,
+    CommandRunner,
     LoopbackHttpClient,
     OrchestrationError,
 )
@@ -43,7 +43,7 @@ class MatrixApplication:
         self.commands = CommandRunner()
         self.http = LoopbackHttpClient()
 
-    def run(self) -> int:
+    def run(self, *, prebuilt_dir: Path | None = None) -> int:
         # Parent operations must never inherit the provider key. The caller
         # removes it from os.environ and passes it only to the native client.
         stack = TestStack(
@@ -51,6 +51,7 @@ class MatrixApplication:
             self.commands,
             self.http,
             harness_id=self.case.harness,
+            prebuilt_dir=prebuilt_dir,
             interception_hosts=(self.case.host,),
         )
         redactor = SecretRedactor(self.key, stack.native_token, *self.endpoint_secrets)
@@ -297,6 +298,11 @@ def main(arguments: list[str] | None = None) -> int:
     for name in ("harness", "provider", "protocol", "model", "case"):
         parser.add_argument("--" + name, default="")
     parser.add_argument("--results", type=Path)
+    parser.add_argument(
+        "--prebuilt-dir",
+        type=Path,
+        help="Run the broker and delivery plugin built by this workflow's plan job",
+    )
     args = parser.parse_args(arguments)
     try:
         catalog = MatrixCatalog(
@@ -333,7 +339,9 @@ def main(arguments: list[str] | None = None) -> int:
         config = replace(config, run_id=selected[0].resource_id(config.run_id))
         if config.runtime_root.exists():
             raise ContractError("runtime root already exists; use a fresh path")
-        return MatrixApplication(selected[0], config, key, endpoint=endpoint).run()
+        return MatrixApplication(selected[0], config, key, endpoint=endpoint).run(
+            prebuilt_dir=args.prebuilt_dir
+        )
     except (ContractError, OrchestrationError, OSError, ValueError, KeyError) as error:
         print(f"matrix: {error}", file=sys.stderr)
         return 2

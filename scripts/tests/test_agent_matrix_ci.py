@@ -14,16 +14,21 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from scripts.agent_e2e_ci.model import ContractError
 from scripts.agent_e2e_ci.codex import CodexOrchestrator
-from scripts.agent_e2e_ci.preflight import RunnerPreflight, REQUIRED_CODEX_EXEC_OPTIONS
-from scripts.agent_e2e_ci.process import CommandRunner, OrchestrationError
+from scripts.agent_e2e_ci.config import RuntimeConfig
+from scripts.agent_e2e_ci.model import ContractError
+from scripts.agent_e2e_ci.preflight import REQUIRED_CODEX_EXEC_OPTIONS, RunnerPreflight
+from scripts.agent_e2e_ci.process import (
+    CommandRunner,
+    LoopbackHttpClient,
+    OrchestrationError,
+)
+from scripts.agent_e2e_ci.stack import TestStack
 from scripts.agent_matrix_ci.catalog import HARNESS_PROTOCOLS, MatrixCatalog
 from scripts.agent_matrix_ci.cli import MatrixApplication, summarize
 from scripts.agent_matrix_ci.clients import HeadlessClient
 from scripts.agent_matrix_ci.transcript import Transcript
 from scripts.agent_matrix_ci.verification import MatrixVerifier, SecretRedactor
-
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -224,9 +229,11 @@ class ClientTests(unittest.TestCase):
             self.assertNotIn("fixture-key", json.dumps(args))
             self.assertIn("CODEX_API_KEY", json.dumps(args))
         self.assertNotIn(["codex", "login", "status"], commands.calls)
-        with patch.dict(os.environ, {"CODEX_API_KEY": ""}):
-            with self.assertRaises(OrchestrationError):
-                CodexOrchestrator._api_provider_arguments()
+        with (
+            patch.dict(os.environ, {"CODEX_API_KEY": ""}),
+            self.assertRaises(OrchestrationError),
+        ):
+            CodexOrchestrator._api_provider_arguments()
 
     def test_every_invocation_uses_only_selected_key_and_temp_configuration(self):
         with (
@@ -522,14 +529,14 @@ class VerificationTests(unittest.TestCase):
         ]
 
     def verify(self, events=None, **overrides):
-        args = dict(
-            marker="marker",
-            nonce="nonce",
-            exit_code=0,
-            timed_out=False,
-            healthy=True,
-            spool_empty=True,
-        )
+        args = {
+            "marker": "marker",
+            "nonce": "nonce",
+            "exit_code": 0,
+            "timed_out": False,
+            "healthy": True,
+            "spool_empty": True,
+        }
         args.update(overrides)
         return MatrixVerifier.verify(
             self.case, self.native, self.events if events is None else events, **args
@@ -617,6 +624,26 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(self.verify()["status"], "fail")
 
 
+class MatrixBinaryTests(unittest.TestCase):
+    def test_prebuilt_directory_selects_both_binaries_over_cargo_target(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = RuntimeConfig.from_environment()
+            for prebuilt in (None, root / "endpoint"):
+                stack = TestStack(
+                    config, CommandRunner(), LoopbackHttpClient(), prebuilt_dir=prebuilt
+                )
+                try:
+                    for target in ("relative", str(root / "absolute")):
+                        with patch.dict(os.environ, CARGO_TARGET_DIR=target):
+                            self.assertEqual(
+                                stack.binary_dir,
+                                prebuilt or config.repo_root / target / "debug",
+                            )
+                finally:
+                    stack.stop()
+
+
 class MatrixCliBlackboxTests(unittest.TestCase):
     def command(self, *args, env=None):
         environment = HeadlessClient.base_environment()
@@ -625,6 +652,7 @@ class MatrixCliBlackboxTests(unittest.TestCase):
             [sys.executable, "-m", "scripts.agent_matrix_ci", *args],
             cwd=ROOT,
             env=environment,
+            check=False,
             text=True,
             capture_output=True,
             timeout=30,
@@ -689,6 +717,32 @@ class MatrixCliBlackboxTests(unittest.TestCase):
                     exit_code,
                 )
 
+    def test_batch_artifact_requires_an_exact_set_of_cell_reports(self):
+        cases = [
+            c.as_dict()
+            for c in MatrixCatalog().cases(harness="codex", provider="deepseek")
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            env = {"ABYSS_E2E_EXPECTED_MATRIX": json.dumps({"include": cases})}
+
+            def aggregate():
+                return self.command("summarize", "--results", root, env=env).returncode
+
+            for case in cases:
+                path = Path(root) / "matrix-deepseek-1" / case["id"] / "artifacts"
+                path.mkdir(parents=True)
+                (path / "result.json").write_text(
+                    json.dumps({"case": case, "status": "pass"})
+                )
+            self.assertEqual(aggregate(), 0)
+            report = path / "result.json"
+            duplicate = Path(root) / "result.json"
+            duplicate.write_bytes(report.read_bytes())
+            self.assertEqual(aggregate(), 2)
+            duplicate.unlink()
+            report.unlink()
+            self.assertEqual(aggregate(), 1)
+
     def test_workflow_limits_credentials_and_keeps_other_cells_running(self):
         workflow = (ROOT / ".github/workflows/agent-model-matrix.yml").read_text()
         self.assertIn("fail-fast: false", workflow)
@@ -703,17 +757,26 @@ class MatrixCliBlackboxTests(unittest.TestCase):
         self.assertNotIn("workflow_dispatch:", workflow)
         self.assertNotIn("concurrency:", workflow.split("\njobs:", 1)[0])
         self.assertNotIn("self-hosted", workflow)
-        workflow = (ROOT / ".github/workflows/agent-model-cell.yml").read_text()
+        self.assertIn("uses: ./.github/actions/setup-rust", workflow)
+        self.assertIn("cache-shared-key: agent-e2e", workflow)
+        self.assertIn(
+            "cargo build --locked --package abyss-broker --package abyss-delivery-plugin",
+            workflow,
+        )
+        self.assertIn("pattern: matrix-*", workflow)
+        workflow = (ROOT / ".github/workflows/agent-model-batch.yml").read_text()
         self.assertIn("secrets.provider-key", workflow)
         self.assertNotIn("pull_request_target", workflow)
         self.assertNotIn("login", workflow)
         self.assertNotIn("self-hosted", workflow)
-        self.assertIn("uses: ./.github/actions/setup-rust", workflow)
-        self.assertIn("cache-shared-key: agent-e2e", workflow)
+        self.assertIn("uses: actions/download-artifact@v4", workflow)
+        self.assertIn("name: endpoint", workflow)
+        self.assertIn("--prebuilt-dir", workflow)
+        self.assertIn("cells/*/artifacts/result.json", workflow)
         self.assertIn("uses: ./.github/actions/setup-codex-sandbox", workflow)
         self.assertLess(
             workflow.index("uses: ./.github/actions/setup-codex-sandbox"),
-            workflow.index("- name: Run real headless client through Abyss"),
+            workflow.index("- name: Run real headless clients through Abyss"),
         )
         self.assertIn('npm install --prefix "$tools_dir"', workflow)
         self.assertNotIn("npm install -g", workflow)
