@@ -26,6 +26,8 @@ pub enum BuiltInHarness {
     Goose,
     /// Grok Build CLI model traffic.
     GrokBuild,
+    /// Kilo Code CLI model traffic.
+    KilocodeCli,
     /// Kimi Code CLI model calls.
     KimiCode,
     /// Kiro CLI model calls.
@@ -68,6 +70,7 @@ impl BuiltInHarness {
             Self::Freebuff => "freebuff",
             Self::Goose => "goose",
             Self::GrokBuild => "grok-build",
+            Self::KilocodeCli => "kilocode-cli",
             Self::KimiCode => "kimi-code",
             Self::KiroCli => "kiro-cli",
             Self::Hermes => "hermes",
@@ -112,6 +115,7 @@ impl HarnessId {
                 | "freebuff"
                 | "goose"
                 | "grok-build"
+                | "kilocode-cli"
                 | "kimi-code"
                 | "kiro-cli"
                 | "hermes"

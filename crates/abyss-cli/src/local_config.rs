@@ -329,6 +329,7 @@ mod tests {
             BuiltInHarness::Freebuff,
             BuiltInHarness::Goose,
             BuiltInHarness::GrokBuild,
+            BuiltInHarness::KilocodeCli,
             BuiltInHarness::KimiCode,
             BuiltInHarness::KiroCli,
             BuiltInHarness::Hermes,
@@ -361,6 +362,7 @@ mod tests {
             for host in [
                 "runtime.us-east-1.kiro.dev",
                 "runtime.eu-central-1.kiro.dev",
+                "ai-gateway.kilo.ai",
                 "q.us-east-1.amazonaws.com",
                 "q.eu-central-1.amazonaws.com",
                 "open.bigmodel.cn",
@@ -391,6 +393,9 @@ mod tests {
             for host in [
                 "runtime.us-east-1.kiro.dev.example",
                 "management.us-east-1.kiro.dev",
+                "app.kilo.ai",
+                "api.kilo.ai",
+                "ai-gateway.kilo.ai.example",
                 "telemetry.eu-central-1.kiro.dev",
                 "s3.us-east-1.amazonaws.com",
                 "bigmodel.cn",

@@ -132,6 +132,39 @@ fn compatible_thinking_is_assembled_per_choice_and_reconciled_with_snapshots() {
 }
 
 #[test]
+fn gateway_reasoning_is_thinking_and_a_mirrored_field_is_not_repeated() {
+    let conversation = assemble(
+        &[
+            json!({"choices":[{"index":0_i32,"delta":{"content":"","reasoning":"plan "}}]}),
+            json!({"choices":[{"index":0_i32,"delta":{"reasoning":"first","reasoning_content":"first"}}]}),
+            json!({"choices":[{"index":0_i32,"delta":{"content":"answer","reasoning":null}}]}),
+        ],
+        false,
+    );
+    assert_eq!(
+        role_texts(&conversation),
+        [
+            (EntryRole::Reasoning, "plan first"),
+            (EntryRole::Assistant, "answer"),
+        ]
+    );
+}
+
+#[test]
+fn reasoning_content_wins_unless_empty_in_history_and_whole_responses() {
+    for (primary, expected) in [("primary", "primary"), ("", "gateway")] {
+        let message =
+            json!({"role":"assistant", "reasoning_content":primary, "reasoning":"gateway"});
+        let history =
+            ChatRequest::parse(Some(&json!({"messages":[message]})), false).conversation();
+        let response = assemble(&[json!({"choices":[{"message":message}]})], false);
+        for conversation in [&history, &response] {
+            assert_eq!(role_texts(conversation), [(EntryRole::Reasoning, expected)]);
+        }
+    }
+}
+
+#[test]
 fn incomplete_thinking_keeps_partial_status_and_null_thinking_adds_no_entry() {
     let conversation = assemble(
         &[json!({"choices":[{"index":0_i32,"delta":{"reasoning_content":"unfinished"}}]})],

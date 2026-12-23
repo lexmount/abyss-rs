@@ -313,7 +313,7 @@ The role of an entry follows from the protocol structure alone:
 | `developer` | — | `instructions`; each content part of a `role: "developer"` message | `developer` |
 | `user` | `text` blocks of user messages | `input_text` of user messages | `user` |
 | `assistant` | `text` blocks of assistant messages | `output_text`, `refusal` | assistant `content`, `refusal` |
-| `reasoning` | `thinking`, `redacted_thinking` | `reasoning` (its content, else its summary) | assistant `reasoning_content` |
+| `reasoning` | `thinking`, `redacted_thinking` | `reasoning` (its content, else its summary) | assistant `reasoning_content`, or `reasoning` when the former is absent or empty |
 | `tool_call` | `tool_use`, `server_tool_use`, `mcp_tool_use` | every `*_call` item | each assistant `tool_calls[]` |
 | `tool_result` | `tool_result`, every `*_tool_result` | every `*_output` item | `tool` |
 | `unknown` | — | an item without a recognized `role`, such as `agent_message` | a message without a recognized `role` |
@@ -325,8 +325,8 @@ A `thinking` or `redacted_thinking` block or a `reasoning` item produces its
 entry even when it carries no readable text, such as a reasoning item with only
 `encrypted_content`; the entry's `text` is then empty. A block, part, or item
 that carries no text, such as an image or a tool definition, produces no entry;
-images are carried by `attachments`. Chat Completions `reasoning_content`
-precedes the content of its message.
+images are carried by `attachments`. A Chat Completions `reasoning`
+entry precedes the content of its message.
 Responses use the same table: Anthropic response content blocks and OpenAI
 output items become entries the same way, after the collector assembles
 streamed fragments, so a streamed block appears as one entry with its complete
@@ -416,8 +416,8 @@ them.
 The values are verbatim except for credential redaction, applied once by the
 collector: the values of `authorization`, `proxy-authorization`, `cookie`,
 `set-cookie`, `api-key`, `x-api-key`, `x-goog-api-key`, `anthropic-api-key`,
-`chatgpt-account-id`, `x-amzn-kiro-profile`, `x-msh-device-name`,
-`x-msh-device-id`, and of any header whose name contains `token`, become
+`chatgpt-account-id`, `x-amzn-kiro-profile`, `x-kilocode-machineid`,
+`x-msh-device-name`, `x-msh-device-id`, and of any header whose name contains `token`, become
 `<redacted>` and the names are kept. The content policy does not govern
 headers. The list is omitted when empty.
 

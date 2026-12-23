@@ -15,6 +15,7 @@ mod freebuff;
 mod goose;
 mod grok_build;
 mod hermes;
+mod kilocode;
 mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
@@ -100,6 +101,7 @@ impl HarnessRegistry {
             &cursor::CursorDetector,
             &workbuddy::WorkBuddyDetector,
             &opencode::OpenCodeDetector,
+            &kilocode::KilocodeCliDetector,
             &crush::CrushDetector,
             &copilot_cli::CopilotCliDetector,
             &antigravity::AntigravityDetector,
@@ -138,6 +140,16 @@ impl HarnessRegistry {
         {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::Cursor.id());
+        }
+        // Kilo Code is an OpenCode fork whose OpenAI provider and Snowflake
+        // sign-in still send the upstream product. Disabling Kilo must not
+        // relabel its calls.
+        if detections
+            .iter()
+            .any(|detection| detection.harness_id.as_str() == BuiltInHarness::KilocodeCli.id())
+        {
+            detections
+                .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::OpenCode.id());
         }
         let mut stronger_identity = !detections.is_empty();
         if let Some(detection) = detections.into_iter().find(built_in_applies) {
@@ -186,7 +198,10 @@ impl HarnessRegistry {
             id if id == BuiltInHarness::Hermes.id() => hermes::declare(source),
             id if id == BuiltInHarness::Cursor.id() => cursor::declare(source),
             id if id == BuiltInHarness::WorkBuddy.id() => workbuddy::declare(source),
-            id if id == BuiltInHarness::OpenCode.id() => opencode::declare(source),
+            // Kilo Code keeps OpenCode's request headers on OpenCode providers.
+            id if id == BuiltInHarness::OpenCode.id() || id == BuiltInHarness::KilocodeCli.id() => {
+                opencode::declare(source)
+            }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>

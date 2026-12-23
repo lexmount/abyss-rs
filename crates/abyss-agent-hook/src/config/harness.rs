@@ -118,6 +118,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                     | "freebuff"
                     | "goose"
                     | "grok-build"
+                    | "kilocode-cli"
                     | "kimi-code"
                     | "kiro-cli"
                     | "mimo-code"

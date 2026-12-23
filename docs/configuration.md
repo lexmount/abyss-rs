@@ -239,6 +239,11 @@ the Goose header. Only requests identified as `goose` use it as a fallback.
 identifier takes precedence over the Cursor compatibility User-Agent
 even when observation is disabled.
 
+[Kilo Code CLI](observe-kilocode-cli.md) uses `kilocode-cli`. Its identity takes
+precedence over the OpenCode User-Agent that some of its providers send, even
+when observation is disabled. Existing custom matchers for `kilocode-cli` take
+precedence over built-in detection.
+
 Cursor Local is built in as `cursor`; see [supported clients and native session
 headers](cursor.md). The ordinary Cursor cloud CLI uses a separate, unsupported
 RPC protocol.

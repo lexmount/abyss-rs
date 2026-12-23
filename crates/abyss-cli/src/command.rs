@@ -495,7 +495,7 @@ impl StatusCommandRunner {
         Ok(())
     }
 
-    /// Include built-ins even when the installed policy predates their defaults.
+    /// Lists each built-in or configured harness once, with its effective policy.
     fn print_harnesses(hooks: &HooksConfig) {
         println!("Harnesses:");
         let configured = &hooks.harness_usage.config.harnesses;
@@ -506,6 +506,7 @@ impl StatusCommandRunner {
             BuiltInHarness::Freebuff.id(),
             BuiltInHarness::Goose.id(),
             BuiltInHarness::GrokBuild.id(),
+            BuiltInHarness::KilocodeCli.id(),
             BuiltInHarness::KimiCode.id(),
             BuiltInHarness::KiroCli.id(),
             BuiltInHarness::Hermes.id(),
@@ -641,6 +642,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "freebuff" => Ok(BuiltInHarness::Freebuff.into()),
         "goose" => Ok(BuiltInHarness::Goose.into()),
         "grok-build" => Ok(BuiltInHarness::GrokBuild.into()),
+        "kilocode-cli" => Ok(BuiltInHarness::KilocodeCli.into()),
         "kimi-code" => Ok(BuiltInHarness::KimiCode.into()),
         "kiro-cli" => Ok(BuiltInHarness::KiroCli.into()),
         "hermes" => Ok(BuiltInHarness::Hermes.into()),
@@ -696,6 +698,7 @@ mod tests {
             "freebuff",
             "goose",
             "grok-build",
+            "kilocode-cli",
             "kimi-code",
             "kiro-cli",
             "hermes",

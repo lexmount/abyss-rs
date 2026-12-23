@@ -183,7 +183,7 @@ def websocket_turns(broker):
 
 
 def check_client_sessions(broker, plugin):
-    """Publish Crush, DSH and Goose calls to one provider without mixing identities."""
+    """Publish Crush, DSH, Goose, Kilo Code and OpenCode calls to one provider without mixing identities."""
     body = json.dumps(
         {"model": "requested", "messages": [{"role": "user", "content": "amber"}]}
     )
@@ -222,12 +222,55 @@ def check_client_sessions(broker, plugin):
         # A subagent has its own ID. The next parent turn retains the original.
         ("goose", {"Agent-Session-Id": "20261222_2"}, "20261222_2"),
         ("goose", {"Agent-Session-Id": "20261222_1"}, "20261222_1"),
+        (
+            "kilocode-cli",
+            {
+                "User-Agent": "ai/6.0.235",
+                "X-KiloCode-EditorName": "Kilo CLI 7.10.0",
+                "X-KiloCode-TaskId": "kilocode-cli-session",
+                "X-Session-Id": "other",
+            },
+            "kilocode-cli-session",
+        ),
+        (
+            "kilocode-cli",
+            {"User-Agent": "Kilo-Code/7.10.0", "X-Session-Id": "kilocode-cli-session"},
+            "kilocode-cli-session",
+        ),
+        (
+            "kilocode-cli",
+            {
+                "User-Agent": "kilo/latest/7.10.0/cli",
+                "X-OpenCode-Session": "kilocode-cli-session",
+                "X-OpenCode-Request": "msg_1",
+            },
+            "kilocode-cli-session",
+        ),
+        # Kilo's OpenAI provider keeps the OpenCode product of its upstream.
+        (
+            "kilocode-cli",
+            {
+                "User-Agent": "opencode/7.10.0 (linux 6.12; x64)",
+                "X-Session-Id": "kilocode-cli-session",
+                "X-Title": "Kilo Code",
+            },
+            "kilocode-cli-session",
+        ),
+        (
+            "opencode",
+            {
+                "User-Agent": "opencode/latest/1.19.4/cli",
+                "X-Session-Id": "opencode-session",
+            },
+            "opencode-session",
+        ),
     ]:
         events = plugin.observe(send, 2)
         assert [event["side"] for event in events] == ["request", "response"]
         for event, text in zip(events, ["amber", "answer"]):
             assert event["agent"]["name"] == agent
             assert event["session_id"] == session
+            assert event.get("turn_id") == headers.get("X-OpenCode-Request")
             assert event["conversation"]["entries"][0]["text"] == text
 
 
@@ -426,7 +469,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI, DSH, Freebuff and Goose attribution, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, DSH, Freebuff, Goose, Kilo Code and OpenCode attribution, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

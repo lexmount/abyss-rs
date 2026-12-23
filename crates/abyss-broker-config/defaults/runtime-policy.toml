@@ -99,6 +99,12 @@ destination_hosts = [
     "api.enterprise.githubcopilot.com",
 ]
 
+[[mitm.tls_decryption.rules]]
+id = "decrypt-kilo-gateway"
+enabled = true
+action = "intercept"
+destination_hosts = ["ai-gateway.kilo.ai"]
+
 [hooks.harness_usage]
 enabled = true
 
@@ -148,6 +154,9 @@ enabled = true
 enabled = true
 
 [hooks.harness_usage.config.harnesses.grok-build]
+enabled = true
+
+[hooks.harness_usage.config.harnesses.kilocode-cli]
 enabled = true
 
 [hooks.harness_usage.config.harnesses.kimi-code]

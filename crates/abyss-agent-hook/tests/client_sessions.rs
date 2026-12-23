@@ -51,6 +51,8 @@ mod goose;
 mod grok_build;
 #[path = "client_sessions/hermes.rs"]
 mod hermes;
+#[path = "client_sessions/kilocode.rs"]
+mod kilocode;
 #[path = "client_sessions/mimo_code.rs"]
 mod mimo_code;
 #[path = "client_sessions/recorded.rs"]

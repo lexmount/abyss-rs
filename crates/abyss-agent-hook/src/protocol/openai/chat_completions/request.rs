@@ -1,16 +1,19 @@
 //! Chat Completions ordered `messages` history and `prompt`.
 //!
-//! Each message contributes, in order: its `reasoning_content` when the
-//! assistant's thinking is preserved, one entry per content part, its
-//! `refusal`, then one tool call per `tool_calls` element. A `tool` message is
-//! the result of one call. Chat Completions entries carry no item identity.
+//! Each message contributes, in order: the assistant's thinking when the client
+//! preserved it, one entry per content part, its `refusal`, then one tool call
+//! per `tool_calls` element. A `tool` message is the result of one call. Chat
+//! Completions entries carry no item identity.
 
 use abyss_plugin_protocol::event::{
     ContentCompleteness, Conversation, ConversationEntry, EntryRole,
 };
 use serde_json::Value;
 
-use super::tools::{message_call_entries, tool_message_entry};
+use super::{
+    thinking,
+    tools::{message_call_entries, tool_message_entry},
+};
 use crate::protocol::{
     model::conversation::ConversationProjection, openai::shared::content::content_entries,
     shared::text::non_empty_trimmed,
@@ -69,10 +72,7 @@ fn message_entries(message: &Value, entries: &mut Vec<ConversationEntry>) {
     }
     // Compatible APIs preserve the assistant's thinking alongside its content.
     if role == EntryRole::Assistant
-        && let Some(reasoning) = message
-            .get("reasoning_content")
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
+        && let Some(reasoning) = thinking(message)
     {
         entries.push(ConversationProjection::text(
             EntryRole::Reasoning,

@@ -60,7 +60,7 @@ impl Setting {
         use BuiltInHarness::{
             ChatGpt, ChatGptWeb, ClaudeCode, ClaudeDesktop, ClineCli, Codex, ContinueCli,
             CopilotCli, Crush, Cursor, DeepSeekHarness, Freebuff, Goose, GrokBuild, Hermes,
-            KimiCode, KiroCli, MimoCode, OpenCode, WorkBuddy,
+            KilocodeCli, KimiCode, KiroCli, MimoCode, OpenCode, WorkBuddy,
         };
         let usage = &hooks.harness_usage;
         let ids: BTreeSet<_> = [
@@ -79,6 +79,7 @@ impl Setting {
             Goose,
             GrokBuild,
             Hermes,
+            KilocodeCli,
             KimiCode,
             KiroCli,
             MimoCode,

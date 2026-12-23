@@ -1,0 +1,151 @@
+[
+ {
+  "host": "127.0.0.1:39971",
+  "path": "/v1/responses",
+  "headers": {
+   "content-type": "application/json",
+   "user-agent": "opencode/7.10.0 (linux 6.12.113+deb13-amd64; x64) ai-sdk/provider-utils/4.0.40 runtime/bun/1.4.4",
+   "http-referer": "https://kilocode.ai",
+   "originator": "opencode",
+   "session-id": "ses_responses",
+   "x-session-affinity": "ses_responses",
+   "x-session-id": "ses_responses",
+   "x-title": "Kilo Code"
+  },
+  "request": {
+   "model": "qwen3-local",
+   "input": [
+    {
+     "role": "system",
+     "content": "You are Kilo."
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_text",
+       "text": "\"Read /workspace/notes.txt with the read tool, then reply with only the harvest code.\""
+      },
+      {
+       "type": "input_text",
+       "text": "\n\n<environment_details>\nMessage time: 2026-12-22T08:39:15Z\nWorking directory: /workspace\nWorkspace root folder: /workspace\n</environment_details>"
+      }
+     ]
+    }
+   ],
+   "store": false,
+   "prompt_cache_key": "ses_responses",
+   "tools": [
+    {
+     "type": "function",
+     "name": "read",
+     "description": "Read a file or directory from the local filesystem. If the path does not exist, an error is returned.\n\nUsage:\n- The filePath parameter should be an absolute path.\n- By default, this tool returns up to 2000 lines from the start of the file.\n- The offset parameter is the line number to start from (1-indexed).\n- To read later sections, call this tool again with a larger offset.\n- Use the grep tool to find specific content in large files or files with long lines.\n- If you are unsure of the correct file path, use the glob tool to look up filenames by glob pattern.\n- Contents are returned with each line prefixed by its line number as `<line>: <content>`. For example, if a file has contents \"foo\\n\", you will receive \"1: foo\\n\". For directories, entries are returned one per line (without line numbers) with a trailing `/` for subdirectories.\n- Any line longer than 2000 characters is truncated.\n- Call this tool in parallel when you know there are multiple files you want to read.\n- Avoid tiny repeated slices (30 line chunks). If you need more context, read a larger window.\n- This tool can read image files and PDFs and return them as file attachments.\n",
+     "parameters": {
+      "properties": {
+       "filePath": {
+        "description": "The absolute path to the file or directory to read",
+        "type": "string"
+       },
+       "offset": {
+        "description": "The line number to start reading from (1-indexed)",
+        "type": "integer"
+       },
+       "limit": {
+        "description": "The maximum number of lines to read (defaults to 2000)",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "filePath"
+      ],
+      "type": "object"
+     },
+     "strict": false
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true
+  },
+  "response": ":\n\nevent: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_responses_1\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_responses_1\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"id\":\"fc_responses_2\",\"arguments\":\"\",\"call_id\":\"call_responses_3\",\"name\":\"read\",\"type\":\"function_call\",\"status\":\"in_progress\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"filePath\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\":\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\" \\\"/workspace\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"/\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"notes\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\".txt\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"}\",\"item_id\":\"fc_responses_2\",\"output_index\":0}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_responses_2\",\"output_index\":0,\"arguments\":\"{\\\"filePath\\\": \\\"/workspace/notes.txt\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"fc_responses_2\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"filePath\\\": \\\"/workspace/notes.txt\\\"}\",\"call_id\":\"call_responses_3\",\"name\":\"read\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_responses_1\",\"object\":\"response\",\"created_at\":1797928794,\"completed_at\":1797928794,\"status\":\"completed\",\"incomplete_details\":null,\"model\":\"qwen3-local\",\"output\":[{\"id\":\"fc_responses_2\",\"type\":\"function_call\",\"status\":\"completed\",\"arguments\":\"{\\\"filePath\\\": \\\"/workspace/notes.txt\\\"}\",\"call_id\":\"call_responses_3\",\"name\":\"read\"}],\"usage\":{\"input_tokens\":1099,\"output_tokens\":37,\"total_tokens\":1136,\"input_tokens_details\":{\"cached_tokens\":361}}},\"timings\":{\"cache_n\":361,\"prompt_n\":738,\"prompt_ms\":32102.247,\"prompt_per_token_ms\":43.49897967479675,\"prompt_per_second\":22.989044972459403,\"predicted_n\":37,\"predicted_ms\":4380.83,\"predicted_per_token_ms\":121.68972222222222,\"predicted_per_second\":8.217620861800162}}\n\n"
+ },
+ {
+  "host": "127.0.0.1:39971",
+  "path": "/v1/responses",
+  "headers": {
+   "content-type": "application/json",
+   "user-agent": "opencode/7.10.0 (linux 6.12.113+deb13-amd64; x64) ai-sdk/provider-utils/4.0.40 runtime/bun/1.4.4",
+   "http-referer": "https://kilocode.ai",
+   "originator": "opencode",
+   "session-id": "ses_responses",
+   "x-session-affinity": "ses_responses",
+   "x-session-id": "ses_responses",
+   "x-title": "Kilo Code"
+  },
+  "request": {
+   "model": "qwen3-local",
+   "input": [
+    {
+     "role": "system",
+     "content": "You are Kilo."
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_text",
+       "text": "\"Read /workspace/notes.txt with the read tool, then reply with only the harvest code.\""
+      },
+      {
+       "type": "input_text",
+       "text": "\n\n<environment_details>\nMessage time: 2026-12-22T08:39:15Z\nWorking directory: /workspace\nWorkspace root folder: /workspace\n</environment_details>"
+      }
+     ]
+    },
+    {
+     "type": "function_call",
+     "call_id": "call_responses_3",
+     "name": "read",
+     "arguments": "{\"filePath\":\"/workspace/notes.txt\"}"
+    },
+    {
+     "type": "function_call_output",
+     "call_id": "call_responses_3",
+     "output": "<path>/workspace/notes.txt</path>\n<type>file</type>\n<content>\n1: The harvest code is AMBER-4417.\n\n(End of file - total 1 lines)\n</content>"
+    }
+   ],
+   "store": false,
+   "prompt_cache_key": "ses_responses",
+   "tools": [
+    {
+     "type": "function",
+     "name": "read",
+     "description": "Read a file or directory from the local filesystem. If the path does not exist, an error is returned.\n\nUsage:\n- The filePath parameter should be an absolute path.\n- By default, this tool returns up to 2000 lines from the start of the file.\n- The offset parameter is the line number to start from (1-indexed).\n- To read later sections, call this tool again with a larger offset.\n- Use the grep tool to find specific content in large files or files with long lines.\n- If you are unsure of the correct file path, use the glob tool to look up filenames by glob pattern.\n- Contents are returned with each line prefixed by its line number as `<line>: <content>`. For example, if a file has contents \"foo\\n\", you will receive \"1: foo\\n\". For directories, entries are returned one per line (without line numbers) with a trailing `/` for subdirectories.\n- Any line longer than 2000 characters is truncated.\n- Call this tool in parallel when you know there are multiple files you want to read.\n- Avoid tiny repeated slices (30 line chunks). If you need more context, read a larger window.\n- This tool can read image files and PDFs and return them as file attachments.\n",
+     "parameters": {
+      "properties": {
+       "filePath": {
+        "description": "The absolute path to the file or directory to read",
+        "type": "string"
+       },
+       "offset": {
+        "description": "The line number to start reading from (1-indexed)",
+        "type": "integer"
+       },
+       "limit": {
+        "description": "The maximum number of lines to read (defaults to 2000)",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "filePath"
+      ],
+      "type": "object"
+     },
+     "strict": false
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true
+  },
+  "response": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_responses_4\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_responses_4\",\"object\":\"response\",\"status\":\"in_progress\"}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"content\":[],\"id\":\"msg_responses_5\",\"role\":\"assistant\",\"status\":\"in_progress\",\"type\":\"message\"}}\n\nevent: response.content_part.added\ndata: {\"type\":\"response.content_part.added\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\"}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"I\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"'ve\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" read\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" the\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" notes\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\".txt\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" file\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" and\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" the\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" harvest\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" code\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" is\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\" AM\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"BER\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"-\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"4\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"4\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"1\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\"7\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"delta\":\".\"}\n\nevent: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"text\":\"I've read the notes.txt file and the harvest code is AMBER-4417.\"}\n\nevent: response.content_part.done\ndata: {\"type\":\"response.content_part.done\",\"item_id\":\"msg_responses_5\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"I've read the notes.txt file and the harvest code is AMBER-4417.\"}}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"message\",\"status\":\"completed\",\"id\":\"msg_responses_5\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"I've read the notes.txt file and the harvest code is AMBER-4417.\"}],\"role\":\"assistant\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_responses_4\",\"object\":\"response\",\"created_at\":1797928802,\"completed_at\":1797928802,\"status\":\"completed\",\"incomplete_details\":null,\"model\":\"qwen3-local\",\"output\":[{\"type\":\"message\",\"status\":\"completed\",\"id\":\"msg_responses_5\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"I've read the notes.txt file and the harvest code is AMBER-4417.\"}],\"role\":\"assistant\"}],\"usage\":{\"input_tokens\":1209,\"output_tokens\":21,\"total_tokens\":1230,\"input_tokens_details\":{\"cached_tokens\":1095}}},\"timings\":{\"cache_n\":1095,\"prompt_n\":114,\"prompt_ms\":5139.988,\"prompt_per_token_ms\":45.087614035087725,\"prompt_per_second\":22.179040106708417,\"predicted_n\":21,\"predicted_ms\":2490.698,\"predicted_per_token_ms\":124.5349,\"predicted_per_second\":8.029877568456714}}\n\n"
+ }
+]
