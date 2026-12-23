@@ -54,35 +54,39 @@ impl Scenario {
     }
 }
 
-fn entries(event: &AgentEvent, role: EntryRole) -> Vec<&ConversationEntry> {
+fn entries(event: &AgentEvent, role: EntryRole) -> impl Iterator<Item = &ConversationEntry> {
     event
         .conversation
         .as_ref()
         .unwrap()
         .entries
         .iter()
-        .filter(|entry| entry.role == role)
-        .collect()
+        .filter(move |entry| entry.role == role)
+}
+
+fn only_tool_call(event: &AgentEvent) -> &ConversationEntry {
+    let mut calls = entries(event, EntryRole::ToolCall);
+    let call = calls.next().expect("one tool call");
+    assert!(calls.next().is_none(), "unexpected extra tool call");
+    call
 }
 
 /// Asserts the call an event's response made and returns its ID.
 fn tool_call<'a>(event: &'a AgentEvent, command: &str) -> &'a str {
-    let calls = entries(event, EntryRole::ToolCall);
-    assert_eq!(calls.len(), 1, "one call for {command}");
-    assert_eq!(calls[0].name.as_deref(), Some("shell"), "{command}");
+    let call = only_tool_call(event);
+    assert_eq!(call.name.as_deref(), Some("shell"), "{command}");
     assert_eq!(
-        serde_json::from_str::<Value>(&calls[0].text).unwrap(),
+        serde_json::from_str::<Value>(&call.text).unwrap(),
         json!({"command": command}),
         "arguments of {command}"
     );
-    calls[0].call_id.as_deref().unwrap()
+    call.call_id.as_deref().unwrap()
 }
 
 /// Asserts that a request carries the tool result for `call_id`.
 fn has_tool_result(event: &AgentEvent, call_id: &str, output: &str) {
     assert!(
         entries(event, EntryRole::ToolResult)
-            .iter()
             .any(|entry| entry.call_id.as_deref() == Some(call_id) && entry.text.contains(output)),
         "missing result for {call_id}"
     );
@@ -90,7 +94,6 @@ fn has_tool_result(event: &AgentEvent, call_id: &str, output: &str) {
 
 fn reply(event: &AgentEvent) -> String {
     entries(event, EntryRole::Assistant)
-        .iter()
         .map(|entry| entry.text.as_str())
         .collect()
 }
@@ -196,9 +199,7 @@ async fn responses_resume_keeps_both_marker_reads_and_the_exported_usage() {
         (0, "alpha", "PR154_ALPHA_2f2b0a79"),
         (4, "beta", "PR154_BETA_7611cac9"),
     ] {
-        let calls = entries(&events[turn + 1], EntryRole::ToolCall);
-        assert_eq!(calls.len(), 1);
-        let call = calls[0];
+        let call = only_tool_call(&events[turn + 1]);
         assert_eq!(call.name.as_deref(), Some("marker__read_marker"));
         assert_eq!(
             serde_json::from_str::<Value>(&call.text).unwrap(),
@@ -208,7 +209,7 @@ async fn responses_resume_keeps_both_marker_reads_and_the_exported_usage() {
         has_tool_result(&events[turn + 2], id, output);
         assert_eq!(reply(&events[turn + 3]), output);
     }
-    let first = entries(&events[1], EntryRole::ToolCall)[0];
+    let first = only_tool_call(&events[1]);
     has_tool_result(
         &events[4],
         first.call_id.as_deref().unwrap(),
@@ -416,16 +417,14 @@ async fn a_configured_custom_identity_outranks_the_goose_header() {
     let desktop = SourceProcess::new(None, Some("goose-desktop".to_owned()), None);
     scenario.replay(MESSAGES, Some(&desktop)).await;
     scenario.replay(MESSAGES, None).await;
-    let agents: Vec<String> = scenario
-        .sink
-        .0
-        .lock()
-        .iter()
-        .map(|event| event.agent.name.clone())
-        .collect();
-    assert_eq!(agents.len(), 8);
-    assert!(agents[..4].iter().all(|agent| agent == "goose-desktop"));
-    assert!(agents[4..].iter().all(|agent| agent == "goose"));
+    let events = std::mem::take(&mut *scenario.sink.0.lock());
+    assert_eq!(events.len(), 8);
+    assert!(
+        events[..4]
+            .iter()
+            .all(|event| event.agent.name == "goose-desktop")
+    );
+    assert!(events[4..].iter().all(|event| event.agent.name == "goose"));
 
     // Disabling the matching custom identity must not hand it to Goose.
     let disabled = Scenario::new(json!({"harness_usage": {"config": {

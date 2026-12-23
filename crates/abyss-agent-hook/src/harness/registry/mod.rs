@@ -138,40 +138,35 @@ impl HarnessRegistry {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::Cursor.id());
         }
-        // An identified client owns its traffic even when policy disables
-        // it or replaces its detector. Never hand it to the Goose fallback.
-        let built_in_matched = !detections.is_empty();
+        let mut stronger_identity = !detections.is_empty();
         if let Some(detection) = detections.into_iter().find(built_in_applies) {
             return Some(detection);
         }
 
-        let mut custom = config
-            .harnesses
-            .iter()
-            .filter(|(_, harness)| {
-                harness
-                    .matchers
-                    .iter()
-                    .any(|matcher| HarnessMatcher::new(matcher).matches(flow))
-            })
-            .peekable();
-        if custom.peek().is_some() {
-            return custom
-                .find(|(_, harness)| !apply_audit_policy || harness.enabled.unwrap_or(true))
-                .map(|(harness_id, _)| HarnessDetection {
-                    harness_id: harness_id.clone(),
-                    version: None,
-                });
-        }
-        if built_in_matched {
-            return None;
+        for (harness_id, harness) in &config.harnesses {
+            if harness
+                .matchers
+                .iter()
+                .any(|matcher| HarnessMatcher::new(matcher).matches(flow))
+            {
+                if !apply_audit_policy || harness.enabled.unwrap_or(true) {
+                    return Some(HarnessDetection {
+                        harness_id: harness_id.clone(),
+                        version: None,
+                    });
+                }
+                stronger_identity = true;
+            }
         }
 
-        // The Goose session header outranks a copied Continue prompt. Apply
-        // policy after recognition so disabling Goose cannot relabel its traffic.
-        goose::GooseDetector
+        // A disabled or replaced identity must not fall back to Goose, even
+        // with a copied Continue prompt. Without a Goose header, preserve the
+        // original prompt fallback after filtering disabled identities.
+        if let Some(goose) = goose::GooseDetector.detect(&request) {
+            return (!stronger_identity && built_in_applies(&goose)).then_some(goose);
+        }
+        continue_cli::ContinueCliDetector
             .detect(&request)
-            .or_else(|| continue_cli::ContinueCliDetector.detect(&request))
             .filter(built_in_applies)
     }
 }
