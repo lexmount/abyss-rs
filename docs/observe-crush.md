@@ -68,3 +68,9 @@ apply [Crush's session ID encoding](https://github.com/charmbracelet/crush/blob/
 Compare these observations and the printed reply with the backend's events.
 Reject missing or incomplete evidence. Keep the database, configuration
 and raw logs outside uploaded artifacts.
+
+When response evidence is missing, compare the number of native requests
+with the number of responses that contain usage. The check reports transport
+errors and title limits or failures as counts only. A title retry can explain
+an extra request, but each attempt still needs a complete response. Keep raw
+provider errors and bodies in the isolated job directory.

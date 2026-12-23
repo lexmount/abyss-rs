@@ -14,6 +14,7 @@ mod config;
 mod copilot_cli;
 mod crush;
 mod delivery;
+mod droid;
 pub(crate) mod event;
 mod goose;
 mod grok_build;

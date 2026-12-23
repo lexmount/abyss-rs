@@ -224,12 +224,18 @@ impl AgentResponseParser {
             return Vec::new();
         };
         let provider = ProviderResolver::resolve(&http_host(exchange), protocol);
-        // Agent-Session-Id is generic. Only interpret it as a Goose ID
-        // after the registry has resolved built-in and configured identities.
-        let session_hint = if scope.harness() == crate::BuiltInHarness::Goose.id() {
-            crate::goose::session_id(exchange.request.headers())
-        } else {
-            None
+        // Interpret generic session fields only after the registry resolves
+        // built-in and configured identities.
+        let session_hint = match scope.harness() {
+            id if id == crate::BuiltInHarness::Goose.id() => {
+                crate::goose::session_id(exchange.request.headers())
+            }
+            id if id == crate::BuiltInHarness::Droid.id() => crate::droid::session_id(
+                exchange.request.headers(),
+                protocol,
+                exchange.request.body().json(),
+            ),
+            _ => None,
         };
         match protocol {
             LlmProtocol::OpenAi(protocol) => {

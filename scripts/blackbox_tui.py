@@ -265,6 +265,7 @@ def verify(distribution, root):
             term.wait("Mixed")
             term.wait("continue-cli")
             term.wait("copilot-cli")
+            term.wait("droid")
             term.wait("kimi-code")
             term.wait("kiro-cli")
             term.wait("mimo-code")

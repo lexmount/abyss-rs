@@ -141,3 +141,24 @@ fn copilot_cli_defaults_select_copilot_api_hosts_and_leave_github_sign_in_alone(
         }
     }
 }
+
+#[test]
+fn droid_defaults_enable_observation_without_new_decryption_hosts() {
+    let seeded: RuntimePolicyFile =
+        toml::from_str(abyss_broker_config::runtime::CLI_DEFAULTS).unwrap();
+    let mut omitted: RuntimePolicyFile = toml::from_str("schema_version = 1").unwrap();
+    omitted.apply_cli_defaults();
+    for policy in [seeded, omitted] {
+        policy.validate().unwrap();
+        assert!(
+            policy
+                .hooks
+                .harness_usage
+                .config
+                .enabled_for_harness("droid")
+        );
+        // BYOK calls use the provider's own host, covered by existing rules.
+        let rules = policy.mitm.unwrap().tls_decryption.rules;
+        assert!(rules.iter().all(|rule| !rule.id.contains("droid")));
+    }
+}
