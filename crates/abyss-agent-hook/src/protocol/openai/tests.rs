@@ -952,7 +952,7 @@ fn parse_openai_exchange(exchange: &HttpExchange) -> Option<super::ParsedOpenAiE
     else {
         return None;
     };
-    super::parse_openai_exchange(exchange, protocol)
+    super::parse_openai_exchange(exchange, protocol, None)
 }
 
 #[test]

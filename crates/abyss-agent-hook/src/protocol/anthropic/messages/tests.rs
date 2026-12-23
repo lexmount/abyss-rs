@@ -9,8 +9,13 @@ use abyss_plugin_protocol::event::EntryRole;
 use http::{Request, Response};
 use serde_json::{Value, json};
 
-use super::parse_anthropic_messages_exchange;
 use crate::protocol::model::conversation::role_texts;
+
+fn parse_anthropic_messages_exchange(
+    exchange: &HttpExchange,
+) -> Option<super::ParsedAnthropicMessagesExchange> {
+    super::parse_anthropic_messages_exchange(exchange, None)
+}
 
 #[test]
 fn parses_messages_json_without_harness_assumptions() {

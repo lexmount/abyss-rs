@@ -74,7 +74,7 @@ pub(super) fn parse_exchange(exchange: &HttpExchange) -> Option<ParsedOpenAiExch
                 .and_then(|v| string_field(v, "conversation_id"))
                 .map(str::to_owned);
         }
-        OpenAiHttpExchange::assemble_exchange(exchange, request, response)
+        OpenAiHttpExchange::assemble_exchange(exchange, request, response, None)
     })
 }
 

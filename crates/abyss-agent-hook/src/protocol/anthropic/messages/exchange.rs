@@ -20,14 +20,18 @@ use crate::protocol::{
 #[must_use]
 pub fn parse_anthropic_messages_exchange(
     exchange: &HttpExchange,
+    session_hint: Option<&str>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
-    parse_http_exchange::<MessagesParser, _, _>(exchange, assemble_exchange)
+    parse_http_exchange::<MessagesParser, _, _>(exchange, |exchange, request, response| {
+        assemble_exchange(exchange, request, response, session_hint)
+    })
 }
 
 fn assemble_exchange(
     exchange: &HttpExchange,
     request: RequestContent,
     response: ResponseContent,
+    session_hint: Option<&str>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
     let Some(host) = request_host(exchange.request.headers(), exchange.request.uri())
         .or_else(|| flow_server_name(&exchange.flow))
@@ -70,7 +74,12 @@ fn assemble_exchange(
     let previous_response_id = request.metadata.previous_response_id;
 
     Some(ParsedAnthropicMessagesExchange {
-        session_id: anthropic_session_id(headers, request_json.unwrap_or(&Value::Null), &host),
+        session_id: anthropic_session_id(
+            headers,
+            request_json.unwrap_or(&Value::Null),
+            &host,
+            session_hint,
+        ),
         request_hash,
         request_conversation,
         response_conversation: response.conversation,

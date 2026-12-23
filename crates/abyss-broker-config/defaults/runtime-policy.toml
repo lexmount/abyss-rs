@@ -144,6 +144,9 @@ enabled = true
 [hooks.harness_usage.config.harnesses.freebuff]
 enabled = true
 
+[hooks.harness_usage.config.harnesses.goose]
+enabled = true
+
 [hooks.harness_usage.config.harnesses.grok-build]
 enabled = true
 

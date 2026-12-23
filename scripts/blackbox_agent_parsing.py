@@ -182,8 +182,8 @@ def websocket_turns(broker):
         websocket_send(stream, b"", opcode=8)
 
 
-def check_crush(broker, plugin):
-    """Publish two clients' calls to the same provider without mixing identities."""
+def check_client_sessions(broker, plugin):
+    """Publish Crush, DSH and Goose calls to one provider without mixing identities."""
     body = json.dumps(
         {"model": "requested", "messages": [{"role": "user", "content": "amber"}]}
     )
@@ -200,16 +200,34 @@ def check_crush(broker, plugin):
         finally:
             client.close()
 
-    for agent, product, session_header in [
-        ("crush", "Charm-Crush/v1.1.0 (https://charm.land/crush)", "X-Session-Id"),
-        ("deepseek-harness", "deepseek-harness/0.2.0", "X-DeepSeek-Harness-Session-Id"),
+    for agent, headers, session in [
+        (
+            "crush",
+            {
+                "User-Agent": "Charm-Crush/v1.1.0 (https://charm.land/crush)",
+                "X-Session-Id": "crush-session",
+            },
+            "crush-session",
+        ),
+        (
+            "deepseek-harness",
+            {
+                "User-Agent": "deepseek-harness/0.2.0",
+                "X-DeepSeek-Harness-Session-Id": "dsh-session",
+            },
+            "dsh-session",
+        ),
+        # Goose sends no User-Agent; its session header identifies it.
+        ("goose", {"Agent-Session-Id": "20261222_1"}, "20261222_1"),
+        # A subagent has its own ID. The next parent turn retains the original.
+        ("goose", {"Agent-Session-Id": "20261222_2"}, "20261222_2"),
+        ("goose", {"Agent-Session-Id": "20261222_1"}, "20261222_1"),
     ]:
-        headers = {"User-Agent": product, session_header: f"{agent}-session"}
         events = plugin.observe(send, 2)
         assert [event["side"] for event in events] == ["request", "response"]
         for event, text in zip(events, ["amber", "answer"]):
             assert event["agent"]["name"] == agent
-            assert event["session_id"] == f"{agent}-session"
+            assert event["session_id"] == session
             assert event["conversation"]["entries"][0]["text"] == text
 
 
@@ -258,6 +276,10 @@ def check_continue(broker, plugin):
 
     events = plugin.observe(lambda: send(first, {"Originator": "codex_cli_rs"}), 2)
     assert {event["agent"]["name"] for event in events} == {"codex"}
+
+    events = plugin.observe(lambda: send(first, {"Agent-Session-Id": "20261222_3"}), 2)
+    assert {event["agent"]["name"] for event in events} == {"goose"}
+    assert {event["session_id"] for event in events} == {"20261222_3"}
 
 
 def check_freebuff(broker, plugin):
@@ -335,7 +357,7 @@ def checks(broker, origin, endpoint):
     for inspected in [False, True]:
         plugin = Plugin(endpoint, inspected)
         try:
-            check_crush(broker, plugin)
+            check_client_sessions(broker, plugin)
             check_continue(broker, plugin)
             check_freebuff(broker, plugin)
             current = []
@@ -404,7 +426,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI, DSH and Freebuff attribution, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, DSH, Freebuff and Goose attribution, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()
