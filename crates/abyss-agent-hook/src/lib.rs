@@ -11,6 +11,7 @@
 
 mod chatgpt;
 mod config;
+mod copilot_cli;
 mod crush;
 mod delivery;
 pub(crate) mod event;

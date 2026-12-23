@@ -113,6 +113,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                 "chatgpt-web"
                     | "cline-cli"
                     | "continue-cli"
+                    | "copilot-cli"
                     | "crush"
                     | "freebuff"
                     | "grok-build"

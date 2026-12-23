@@ -1,0 +1,68 @@
+{
+ "exchanges": [
+  {
+   "path": "/v1/messages",
+   "headers": {
+    "user-agent": "copilot-agent-runtime/1.0.129",
+    "x-client-session-id": "8f5178ee-21ea-4b55-8203-ba9c9701bab0",
+    "content-type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "x-interaction-type": "conversation-user",
+    "x-initiator": "user"
+   },
+   "request": {
+    "model": "qwen3-local",
+    "max_tokens": 256,
+    "system": [
+     {
+      "type": "text",
+      "text": "Copilot CLI system prompt (elided)"
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "<system_reminder>\n<environment_limitations>\nCurrent command-sandbox guidance, superseding earlier sandbox status:\nYou are *not* operating in a sandboxed environment dedicated to this task. You may be sharing the environment with other users.\n</environment_limitations>\n</system_reminder>\n\n\n<current_datetime>2026-12-21T15:14:22.358-08:00</current_datetime>\n\nReply with exactly: pong"
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "name": "view",
+      "description": "Tool description (elided)",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "description": "Existing file or directory's absolute path."
+        },
+        "view_range": {
+         "type": "array",
+         "items": {
+          "type": "integer"
+         },
+         "description": "Optional 1-based inclusive line range. [start,-1] reads through EOF. Prefer for files over 20KB, which are otherwise truncated."
+        },
+        "forceReadLargeFiles": {
+         "type": "boolean",
+         "description": "Read an entire large file despite the size limit; default false. Use only when full content justifies the context cost."
+        }
+       },
+       "required": [
+        "path"
+       ]
+      }
+     }
+    ],
+    "temperature": 0,
+    "stream": true
+   },
+   "response": ":\n\nevent: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"chatcmpl-v5stPNEhYWTdG0Dc46c6wZGvMoW5NbAn\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"qwen3-local\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"cache_read_input_tokens\":1039,\"input_tokens\":1270,\"output_tokens\":0}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"pong\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":2},\"timings\":{\"cache_n\":1039,\"prompt_n\":1270,\"prompt_ms\":50326.384,\"prompt_per_token_ms\":39.62707401574803,\"prompt_per_second\":25.235272218246397,\"predicted_n\":2,\"predicted_ms\":123.223,\"predicted_per_token_ms\":123.223,\"predicted_per_second\":8.11536807251893}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+  }
+ ]
+}

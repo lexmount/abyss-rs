@@ -335,6 +335,7 @@ mod tests {
             BuiltInHarness::ClineCli,
             BuiltInHarness::OpenCode,
             BuiltInHarness::Crush,
+            BuiltInHarness::CopilotCli,
             BuiltInHarness::AntigravityCli,
             BuiltInHarness::AntigravityDesktop,
             BuiltInHarness::ContinueCli,
