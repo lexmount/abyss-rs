@@ -324,6 +324,7 @@ async fn a_disabled_custom_source_is_not_reenabled_by_the_mimo_header() {
     let events = scenario.sink.0.lock();
     assert_eq!(events.len(), 2);
     assert!(events.iter().all(|event| event.agent.name == "mimo-code"));
+    drop(events);
 }
 
 #[tokio::test]
