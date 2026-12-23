@@ -20,7 +20,9 @@ mod kilocode;
 mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
+mod oh_my_pi;
 mod opencode;
+mod system_prompt;
 mod workbuddy;
 
 use abyss_mitm::FlowContext;
@@ -66,6 +68,11 @@ impl HarnessRegistry {
     /// Routes where shared client headers are insufficient for attribution.
     pub(crate) fn needs_payload<B>(flow: &FlowContext, head: &Request<B>) -> bool {
         kiro_cli::CliRoute::detect(flow, head.method(), head.uri(), head.headers()).is_some()
+            // oh-my-pi presents Claude Code's headers; only its prompt differs.
+            || (head.method() == Method::POST
+                && claude_code::ClaudeCodeDetector
+                    .detect(&HarnessRequest::new(flow, head))
+                    .is_some())
     }
 
     /// Recognition can be reused independently of observation enablement.
@@ -123,12 +130,15 @@ impl HarnessRegistry {
             .filter_map(|detector| detector.detect(&request))
             .collect();
 
-        // Hermes can send Codex/Claude compatibility fingerprints.
+        let oh_my_pi = oh_my_pi::OhMyPiDetector.detect(&request);
+
+        // Hermes and oh-my-pi can send Codex/Claude compatibility fingerprints.
         // Apply their explicit identity before policy filtering so disabling
         // one cannot relabel its traffic as the impersonated client.
-        if detections
-            .iter()
-            .any(|detection| detection.harness_id.as_str() == "hermes")
+        if oh_my_pi.is_some()
+            || detections
+                .iter()
+                .any(|detection| detection.harness_id.as_str() == "hermes")
         {
             detections.retain(|detection| {
                 !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
@@ -174,10 +184,11 @@ impl HarnessRegistry {
             }
         }
 
-        // The MiMo product is more specific than a Goose-shaped session header.
-        // Policy rejection must not relabel either client via a copied prompt.
-        if let Some(detection) = mimo_code::MimoCodeDetector
-            .detect(&request)
+        // The oh-my-pi and MiMo products are more specific than a Goose-shaped
+        // session header. Policy rejection must not relabel these clients via a
+        // copied prompt.
+        if let Some(detection) = oh_my_pi
+            .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
@@ -205,6 +216,7 @@ impl HarnessRegistry {
                 opencode::declare(source)
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
+            id if id == BuiltInHarness::OhMyPi.id() => oh_my_pi::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {

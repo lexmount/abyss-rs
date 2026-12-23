@@ -57,6 +57,8 @@ mod hermes;
 mod kilocode;
 #[path = "client_sessions/mimo_code.rs"]
 mod mimo_code;
+#[path = "client_sessions/oh_my_pi.rs"]
+mod oh_my_pi;
 #[path = "client_sessions/recorded.rs"]
 mod recorded;
 

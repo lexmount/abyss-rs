@@ -123,6 +123,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                     | "kimi-code"
                     | "kiro-cli"
                     | "mimo-code"
+                    | "oh-my-pi"
             ) && !harness.matchers.is_empty();
             if harness_id.is_reserved() && !legacy_custom {
                 if !harness.matchers.is_empty() {
