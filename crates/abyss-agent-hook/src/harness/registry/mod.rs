@@ -20,6 +20,7 @@ mod kilocode;
 mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
+mod openclaude;
 mod opencode;
 mod workbuddy;
 
@@ -153,6 +154,15 @@ impl HarnessRegistry {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::OpenCode.id());
         }
+        // OpenClaude is a Claude Code fork that keeps the upstream product and
+        // session header. Neither its own policy nor a custom matcher for it
+        // may leave its calls labeled as Claude Code.
+        let openclaude = openclaude::OpenClaudeDetector.detect(&request);
+        if openclaude.is_some() {
+            detections.retain(|detection| {
+                detection.harness_id.as_str() != BuiltInHarness::ClaudeCode.id()
+            });
+        }
         let mut stronger_identity = !detections.is_empty();
         if let Some(detection) = detections.into_iter().find(built_in_applies) {
             return Some(detection);
@@ -174,10 +184,11 @@ impl HarnessRegistry {
             }
         }
 
-        // The MiMo product is more specific than a Goose-shaped session header.
-        // Policy rejection must not relabel either client via a copied prompt.
-        if let Some(detection) = mimo_code::MimoCodeDetector
-            .detect(&request)
+        // The OpenClaude and MiMo products are more specific than a Goose-shaped
+        // session header. Policy rejection must not relabel these clients via a
+        // copied prompt.
+        if let Some(detection) = openclaude
+            .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
@@ -205,6 +216,7 @@ impl HarnessRegistry {
                 opencode::declare(source)
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
+            id if id == BuiltInHarness::OpenClaude.id() => openclaude::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {
@@ -323,6 +335,34 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_disabled_openclaude_is_inspected_under_its_own_identity() {
+        let flow = FlowContext::from_optional_addrs(
+            None,
+            None,
+            OriginalDestination::from(SocketAddr::from(([127, 0, 0, 1], 443))),
+            TransparentProtocol::PlainHttp,
+            None,
+        );
+        let request = Request::post("/v1/messages")
+            .header("user-agent", "claude-cli/99.0.0 (undefined, cli)")
+            .header("x-claude-code-session-id", "session-1")
+            .body(())
+            .unwrap();
+        let config = serde_json::from_value::<HarnessUsageConfig>(serde_json::json!({
+            "harnesses": {"openclaude": {"enabled": false}}
+        }))
+        .unwrap();
+        for (apply_audit_policy, expected) in [(true, None), (false, Some("openclaude"))] {
+            let detected =
+                HarnessRegistry::recognize_request(&flow, &request, &config, apply_audit_policy);
+            assert_eq!(
+                detected.as_ref().map(|item| item.harness_id.as_str()),
+                expected
+            );
         }
     }
 
