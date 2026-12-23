@@ -181,6 +181,11 @@ fn packaged_default_tls_decryption_policy() -> TlsDecryptionPolicy {
                 &["ai-gateway.kilo.ai"],
             ),
             tls_rule(
+                "decrypt-mistral-api",
+                TlsDecryptionAction::Intercept,
+                &["api.mistral.ai", "api.eu.mistral.ai", "api.us.mistral.ai"],
+            ),
+            tls_rule(
                 "decrypt-glm-api",
                 TlsDecryptionAction::Intercept,
                 &["open.bigmodel.cn", "api.z.ai"],

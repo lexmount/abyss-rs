@@ -23,6 +23,7 @@ mod hook;
 mod http_metadata;
 mod kilocode;
 mod kimi_code;
+mod mistral_vibe;
 pub(crate) mod protocol;
 pub(crate) mod provider;
 mod request;

@@ -115,7 +115,7 @@ impl AgentResponseParser {
         }
         Self::request_body(head, transport)
             .await
-            .is_some_and(|body| ProtocolDetector::detect_payload(body.json()).is_some())
+            .is_some_and(|body| ProtocolDetector::detect_payload(head.uri(), body.json()).is_some())
     }
 
     async fn request_body<'a>(
@@ -159,7 +159,7 @@ impl AgentResponseParser {
         let body = Self::request_body(head, transport).await?;
         let scope = self.scope_with_payload(flow, head, true, body.json())?;
         ProtocolDetector::model_operation(flow, head)
-            .or_else(|| ProtocolDetector::detect_payload(body.json()))
+            .or_else(|| ProtocolDetector::detect_payload(head.uri(), body.json()))
             .map(|_| scope)
     }
 
@@ -204,7 +204,12 @@ impl AgentResponseParser {
         crate::event::AgentEventConversionError,
     > {
         let protocol = ProtocolDetector::model_operation(&exchange.flow, &exchange.request)
-            .or_else(|| ProtocolDetector::detect_payload(exchange.request.body().json()));
+            .or_else(|| {
+                ProtocolDetector::detect_payload(
+                    exchange.request.uri(),
+                    exchange.request.body().json(),
+                )
+            });
         self.http_events(exchange, scope, protocol)
             .into_iter()
             .map(TryInto::try_into)
@@ -233,6 +238,10 @@ impl AgentResponseParser {
             id if id == crate::BuiltInHarness::Droid.id() => crate::droid::session_id(
                 exchange.request.headers(),
                 protocol,
+                exchange.request.body().json(),
+            ),
+            id if id == crate::BuiltInHarness::MistralVibe.id() => crate::mistral_vibe::session_id(
+                exchange.request.headers(),
                 exchange.request.body().json(),
             ),
             _ => None,

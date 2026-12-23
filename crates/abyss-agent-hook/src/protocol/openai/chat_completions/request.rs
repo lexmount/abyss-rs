@@ -5,6 +5,8 @@
 //! per `tool_calls` element. A `tool` message is the result of one call. Chat
 //! Completions entries carry no item identity.
 
+use std::borrow::Cow;
+
 use abyss_plugin_protocol::event::{
     ContentCompleteness, Conversation, ConversationEntry, EntryRole,
 };
@@ -12,6 +14,7 @@ use serde_json::Value;
 
 use super::{
     thinking,
+    thinking_chunks::thinking_chunks,
     tools::{message_call_entries, tool_message_entry},
 };
 use crate::protocol::{
@@ -72,11 +75,14 @@ fn message_entries(message: &Value, entries: &mut Vec<ConversationEntry>) {
     }
     // Compatible APIs preserve the assistant's thinking alongside its content.
     if role == EntryRole::Assistant
-        && let Some(reasoning) = thinking(message)
+        && let Some(reasoning) = thinking(message).map(Cow::Borrowed).or_else(|| {
+            let chunks: String = thinking_chunks(message.get("content")).collect();
+            (!chunks.is_empty()).then_some(Cow::Owned(chunks))
+        })
     {
         entries.push(ConversationProjection::text(
             EntryRole::Reasoning,
-            reasoning,
+            &reasoning,
         ));
     }
     content_entries(message.get("content"), role, entries);

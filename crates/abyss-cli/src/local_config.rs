@@ -343,6 +343,7 @@ mod tests {
             BuiltInHarness::AntigravityDesktop,
             BuiltInHarness::ContinueCli,
             BuiltInHarness::MimoCode,
+            BuiltInHarness::MistralVibe,
         ] {
             let entry = &policy.hooks.harness_usage.config.harnesses[harness.id()];
             assert_eq!(entry.enabled, Some(true));
@@ -373,6 +374,9 @@ mod tests {
                 "api.minimax.cn",
                 "api.minimax.io",
                 "api.minimaxi.com",
+                "api.mistral.ai",
+                "api.eu.mistral.ai",
+                "api.us.mistral.ai",
                 "dashscope.aliyuncs.com",
                 "dashscope-intl.aliyuncs.com",
                 "dashscope-us.aliyuncs.com",
@@ -413,6 +417,11 @@ mod tests {
                 "api.minimax.cn.example",
                 "api.minimax.io.example",
                 "api.minimaxi.com.example",
+                // Vibe signs in and refreshes tokens on these hosts.
+                "console.mistral.ai",
+                "auth.mistral.ai",
+                "mistral.ai",
+                "api.mistral.ai.example",
                 "aliyuncs.com",
                 "oss-cn-beijing.aliyuncs.com",
                 "maas.aliyuncs.com",

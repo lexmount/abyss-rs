@@ -7,10 +7,11 @@ use std::collections::BTreeMap;
 use abyss_plugin_protocol::event::{ConversationEntry, EntryRole};
 use serde_json::Value;
 
-use super::{thinking, tools::ChatToolCalls};
+use super::{thinking, thinking_chunks::thinking_chunks, tools::ChatToolCalls};
 use crate::protocol::{
     model::conversation::ConversationProjection,
     openai::shared::{
+        content::response_part_text,
         output::{MessageParts, reconcile},
         response::OpenAiResponse,
     },
@@ -19,7 +20,8 @@ use crate::protocol::{
 /// One choice under assembly.
 #[derive(Default)]
 struct ChatChoice {
-    /// Thinking that compatible APIs return beside the content.
+    /// Thinking that compatible APIs return beside the content, or Mistral
+    /// returns inside it.
     reasoning: String,
     content: MessageParts,
     refusal: String,
@@ -31,6 +33,8 @@ impl ChatChoice {
     fn reconcile(&mut self, message: &Value) {
         let field = |key| message.get(key).and_then(Value::as_str).unwrap_or_default();
         reconcile(&mut self.reasoning, thinking(message).unwrap_or_default());
+        let chunks: String = thinking_chunks(message.get("content")).collect();
+        reconcile(&mut self.reasoning, &chunks);
         self.content.reconcile_content(message);
         reconcile(&mut self.refusal, field("refusal"));
         self.tools.reconcile(message);
@@ -42,15 +46,29 @@ impl ChatChoice {
         if let Some(reasoning) = thinking(delta) {
             self.reasoning.push_str(reasoning);
         }
-        if let Some(content) = fragment("content").filter(|content| !content.is_empty())
-            && let Some(text) = self.content.text_part(0)
-        {
-            text.push_str(content);
+        self.reasoning.extend(thinking_chunks(delta.get("content")));
+        // Mistral streams a string or an array of chunks, and can switch
+        // between them within one reply.
+        match delta.get("content") {
+            Some(Value::Array(chunks)) => chunks
+                .iter()
+                .filter_map(response_part_text)
+                .for_each(|text| self.push_content(text)),
+            content => self.push_content(content.and_then(Value::as_str).unwrap_or_default()),
         }
         if let Some(refusal) = fragment("refusal") {
             self.refusal.push_str(refusal);
         }
         self.tools.apply_delta(delta);
+    }
+
+    /// Appends visible text; an empty fragment opens no content part.
+    fn push_content(&mut self, fragment: &str) {
+        if !fragment.is_empty()
+            && let Some(text) = self.content.text_part(0)
+        {
+            text.push_str(fragment);
+        }
     }
 
     fn entries(&self) -> impl Iterator<Item = ConversationEntry> + '_ {

@@ -105,6 +105,12 @@ enabled = true
 action = "intercept"
 destination_hosts = ["ai-gateway.kilo.ai"]
 
+[[mitm.tls_decryption.rules]]
+id = "decrypt-mistral-api"
+enabled = true
+action = "intercept"
+destination_hosts = ["api.mistral.ai", "api.eu.mistral.ai", "api.us.mistral.ai"]
+
 [hooks.harness_usage]
 enabled = true
 
@@ -197,4 +203,7 @@ enabled = true
 enabled = true
 
 [hooks.harness_usage.config.harnesses.mimo-code]
+enabled = true
+
+[hooks.harness_usage.config.harnesses.mistral-vibe]
 enabled = true

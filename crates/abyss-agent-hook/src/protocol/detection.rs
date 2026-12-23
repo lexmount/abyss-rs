@@ -64,7 +64,7 @@ impl ProtocolDetector {
         request: &Request<B>,
         payload: Option<&serde_json::Value>,
     ) -> Option<LlmProtocol> {
-        Self::route(flow, request, false).or_else(|| Self::detect_payload(payload))
+        Self::route(flow, request, false).or_else(|| Self::detect_payload(request.uri(), payload))
     }
 
     /// Pre-delivery inspection applies to model generation and stored output.
@@ -141,7 +141,15 @@ impl ProtocolDetector {
         None
     }
 
-    pub fn detect_payload(payload: Option<&serde_json::Value>) -> Option<LlmProtocol> {
+    /// Recognizes a dialect by its body on routes that no rule above names.
+    pub fn detect_payload(
+        uri: &http::Uri,
+        payload: Option<&serde_json::Value>,
+    ) -> Option<LlmProtocol> {
+        // Speech synthesis also names its text `input`; it is not a prompt.
+        if uri.path().trim_end_matches('/').ends_with("/audio/speech") {
+            return None;
+        }
         let request = payload?;
         if request.get("input").is_some() {
             return Some(LlmProtocol::OpenAi(OpenAiProtocol::Responses));
