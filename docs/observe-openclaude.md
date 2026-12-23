@@ -84,6 +84,8 @@ ANTHROPIC_CUSTOM_HEADERS="session-id: $id" \
 
 The OpenAI and Messages parsers read `session-id`, so all requests of that
 process are grouped under the CLI's ID. Set the same header again with `--resume "$id"`.
+There are two exceptions. The CLI drops custom headers on its LLMTR and Command
+Code routes (source), and on Messages a `session_id` in the body takes precedence.
 
 ## Limits
 
@@ -108,10 +110,11 @@ process are grouped under the CLI's ID. Set the same header again with `--resume
 `openclaude` is a reserved ID, enabled by default in `runtime-policy.toml`. It is
 listed by `abyss status` and the TUI, and controlled with
 `abyss config harness enable|disable openclaude`. An older custom `openclaude`
-entry with explicit matchers keeps its matcher-based behavior. Existing source
+entry with explicit matchers keeps its matcher-based behavior. Source
 matchers are checked before the new detector: a custom name assigned to the
-process keeps its policy and session rules, and a disabled source stays
-disabled.
+process applies its own policy, and a disabled source stays disabled. This
+includes matchers that had no effect on `claude-cli/99.0.0` calls before, because
+the enabled built-in `claude-code` match came first.
 
 Until now OpenClaude calls followed the `claude-code` policy. After an upgrade
 they follow `openclaude`, which is enabled by default. A deployment that disabled
