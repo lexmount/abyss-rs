@@ -350,7 +350,7 @@ class CrushMatrixTests(unittest.TestCase):
             log = state / "logs/crush.log"
 
             def write(events):
-                log.write_text("\n".join(map(json.dumps, events)) + "\n")
+                log.write_text("".join(json.dumps(event) + "\n" for event in events))
 
             with patch.object(
                 CommandRunner,
@@ -369,7 +369,28 @@ class CrushMatrixTests(unittest.TestCase):
                 self.assertEqual(native.tool_outputs, ["from file"])
                 self.assertEqual(native.call_ids, {"call-id"})
                 self.assertEqual(len(native.usage), 3)
+                write(
+                    [
+                        request,
+                        {
+                            "msg": "HTTP request failed",
+                            "error": "private-provider-detail: EOF",
+                        },
+                        {"msg": "Error generating title with small model; trying next"},
+                        request,
+                        response,
+                        {"msg": "Title generation hit token limit with large model"},
+                    ]
+                )
+                with self.assertRaises(ContractError) as failure:
+                    client.transcript(workspace, "reply")
+                self.assertEqual(
+                    str(failure.exception),
+                    "missing Crush response evidence: requests=2 responses=1 "
+                    "transport_errors={'eof': 1} title_limits=1 title_errors=1",
+                )
                 for bad in (
+                    [],
                     entries[:-1],
                     [request, dict(response, body_truncated=True)],
                     [request, dict(response, status_code=401)],
