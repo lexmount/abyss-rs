@@ -5,6 +5,9 @@
 //! Those requests still open with omp's own system prompt. omp is built on Pi,
 //! whose requests carry neither marker.
 
+#[cfg(test)]
+mod tests;
+
 use http::Method;
 use serde_json::Value;
 
@@ -15,10 +18,21 @@ use crate::{
 
 use super::{HarnessDetector, HarnessRequest, claude_code, codex, header, system_prompt};
 
-/// Openings of the agent prompt, shared by subagents, and of the title prompt.
-const SYSTEM_PROMPT_PREFIXES: [&str; 2] = [
+/// Openings of omp's built-in prompts, limited to sentences specific enough to
+/// name the client: the agent, shared by subagents, then the auxiliary calls a
+/// session makes for titles, names, summaries and captions.
+const SYSTEM_PROMPT_PREFIXES: [&str; 11] = [
     "You are omp's trusted coding assistant.",
+    "You are omp commit workflow's conventional commit expert.",
     "You are a title function for a coding agent. The `<user>` message",
+    "You head coding-agent session titles with a small card.",
+    "# Task\nLabel the delegated work in the next user message:",
+    "# Task\nName the background agent that carries out the request in the final `<user>` turn:",
+    "# Task\nName the plan in the next user message:",
+    "Summarize user\u{2013}AI coding-assistant conversations in the exact specified structured format.",
+    "You caption one step of a coding agent's work for a person skimming the transcript.",
+    "You explain one background shell command to a person glancing at a list of running jobs.",
+    "You design the live status widget of a coding agent's background job",
 ];
 /// Blocks omp puts before its own prompt when it presents Claude Code.
 const CLAUDE_CODE_BLOCK_PREFIXES: [&str; 2] = [
@@ -75,7 +89,7 @@ impl OhMyPiDetector {
 }
 
 /// omp fills in the Claude Code and Codex request metadata it presents, so the
-/// prompt and compaction declarations keep their meaning. Its Codex thread ID
+/// prompt declared to Anthropic and the compaction declared to Codex are kept. Its Codex thread ID
 /// is random per process and names no subagent.
 pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
     AgentDeclaration {
@@ -93,57 +107,5 @@ pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
         purpose: codex::declare(source).purpose,
         turn_id: claude_code::declare(source).turn_id,
         ..AgentDeclaration::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::{CLAUDE_CODE_BLOCK_PREFIXES, OhMyPiDetector, SYSTEM_PROMPT_PREFIXES};
-
-    #[test]
-    fn only_the_leading_prompt_identifies_a_presented_client() {
-        let [prompt, title] = SYSTEM_PROMPT_PREFIXES.map(|prefix| format!("{prefix} More."));
-        let [billing, claude] = CLAUDE_CODE_BLOCK_PREFIXES;
-        for (payload, expected) in [
-            (
-                json!({"system": [{"text": billing}, {"text": claude}, {"text": prompt}]}),
-                true,
-            ),
-            (
-                json!({"system": [{"text": billing}, {"text": claude}, {"text": title}]}),
-                true,
-            ),
-            (json!({"system": [{"text": prompt}]}), true),
-            (json!({"system": prompt}), true),
-            (json!({"instructions": prompt}), true),
-            (
-                json!({"messages": [{"role": "system", "content": prompt}]}),
-                true,
-            ),
-            // Claude Code's own prompt can quote or append another one.
-            (
-                json!({"system": [
-                    {"text": billing}, {"text": claude}, {"text": "You are an agent."}, {"text": prompt}
-                ]}),
-                false,
-            ),
-            (
-                json!({"system": [{"text": billing}, {"text": claude}]}),
-                false,
-            ),
-            (
-                json!({"system": [{"text": format!("{claude} {prompt}")}]}),
-                false,
-            ),
-            (
-                json!({"messages": [{"role": "user", "content": prompt}]}),
-                false,
-            ),
-            (json!({"messages": []}), false),
-        ] {
-            assert_eq!(OhMyPiDetector::is_prompted(&payload), expected, "{payload}");
-        }
     }
 }

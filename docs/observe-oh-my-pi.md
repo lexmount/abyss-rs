@@ -30,10 +30,12 @@ Before this change, Abyss therefore reported these calls as `claude-code` or
 `OhMyPiDetector` accepts either marker:
 
 - `omp/<version>` as the leading User-Agent product, with a numeric version.
-- A system prompt that opens with `You are omp's trusted coding assistant.` or
-  with omp's title-generation sentence. The two Claude Code blocks may come
-  first. A Claude Code prompt that quotes or appends omp's text does not match.
-  Subagents share the agent prompt.
+- A system prompt that opens with one of omp's built-in prompts. The two Claude
+  Code blocks may come first. A Claude Code prompt that quotes or appends omp's
+  text does not match. The list covers the agent prompt, which subagents share,
+  and the auxiliary calls a session makes on its own: titles and title cards,
+  subagent, background-agent and plan names, conversation summaries, step
+  captions, job captions and widgets, and the `omp commit` agent.
 
 Pi sends neither marker, so its traffic is not attributed to `oh-my-pi`. The
 version is unset when only the prompt matches, because the User-Agent then names
@@ -41,8 +43,8 @@ the presented client's version.
 
 When omp matches, the registry drops the `claude-code` and `codex` matches that
 its compatibility headers produce. This happens before policy filtering:
-disabling `oh-my-pi` does not relabel its calls, and disabling `claude-code` or
-`codex` does not hide them. Other header identities and configured source
+for every call recognized as omp, disabling `oh-my-pi` does not relabel it, and
+disabling `claude-code` or `codex` does not hide it. Other header identities and configured source
 matchers still come first.
 
 Response inspection chooses its client before the exchange completes. Requests
@@ -67,8 +69,10 @@ the conversation, while `X-Claude-Code-Session-Id` and `thread-id` append
 `:side:` and a request ID. The value equals the ID in `omp -p --mode json` output
 and in the session file name, and stays the same with `--session`.
 
-In the shape that presents Claude Code, `x-claude-code-prompt-id` identifies the
-user prompt and becomes `turn_id`. Codex turn metadata marks compaction requests.
+In the shape that presents Claude Code, `x-claude-code-prompt-id` becomes
+`turn_id`. omp assigns one to each user prompt, and new ones to automatic
+continuations and prompts from other agents. Codex turn metadata marks compaction
+requests.
 omp's Codex `thread-id` is random, so it is not read as a subagent.
 
 ## Limits
@@ -82,7 +86,13 @@ omp's Codex `thread-id` is random, so it is not read as a subagent.
   sent, so a session title derived from it can start with that block.
 - When omp presents another client and its prompt is replaced
   (`--system-prompt`, `SYSTEM.md`) or the captured body is incomplete, nothing
-  identifies omp. Messages requests are then reported as `claude-code`.
+  identifies omp. Messages requests are then reported as `claude-code`, and
+  GitHub Copilot requests are not observed. The same applies to omp's built-in
+  prompts that are too generic to match: web search, image description, memory
+  extraction, speech rewriting, agent creation and the non-agentic commit
+  messages.
+- Only the Codex backend marks compaction. On other providers a conversation
+  summary is an ordinary call of its session.
 - omp also presents first-party clients for Kiro, Antigravity, Cursor, Devin,
   GitLab Duo and Cline. Those routes were read in the source, not captured, so
   their attribution is unverified.
