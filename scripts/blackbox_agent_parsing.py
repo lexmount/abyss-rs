@@ -23,6 +23,11 @@ from blackbox_request_blocking import (
     write_frame,
 )
 
+FREEBUFF_RECORDING = (
+    Path(__file__).resolve().parent.parent
+    / "crates/abyss-agent-hook/tests/fixtures/freebuff/byok-chat-completions.json"
+)
+
 
 class Provider(socketserver.BaseRequestHandler):
     def handle(self):
@@ -255,6 +260,55 @@ def check_continue(broker, plugin):
     assert {event["agent"]["name"] for event in events} == {"codex"}
 
 
+def check_freebuff(broker, plugin):
+    """Check the shared flow fallback and explicit sessions for Freebuff BYOK."""
+    exchanges = json.loads(FREEBUFF_RECORDING.read_text())["exchanges"]
+    opening, follow_up = exchanges[0], exchanges[1]
+    other = json.loads(json.dumps(opening["request"]))
+    other["messages"][1]["content"][0]["text"] = "Explain this codebase"
+    sessions = []
+    for exchange, request_body, explicit_session in [
+        (opening, opening["request"], None),
+        (follow_up, follow_up["request"], None),
+        (opening, other, None),
+        (opening, opening["request"], "explicit-session"),
+    ]:
+        body = json.dumps(request_body)
+        headers = {
+            "User-Agent": exchange["user_agent"],
+            "Content-Type": "application/json",
+        }
+        if explicit_session:
+            headers["Session-Id"] = explicit_session
+
+        def send():
+            client = http.client.HTTPConnection(*broker.address, timeout=5)
+            try:
+                client.request(
+                    "POST", "http://plain.invalid:80/v1/chat/completions", body, headers
+                )
+                assert client.getresponse().status == 200
+            finally:
+                client.close()
+
+        events = plugin.observe(send, 2)
+        assert [event["side"] for event in events] == ["request", "response"]
+        assert all(event["agent"]["name"] == "freebuff" for event in events), events
+        assert events[0]["session_id"] == events[1]["session_id"]
+        if explicit_session:
+            assert events[0]["session_id"] == explicit_session, events[0]
+        else:
+            assert events[0]["session_id"].startswith("flow-"), events[0]
+            sessions.append(events[0]["session_id"])
+        if exchange is follow_up:
+            entries = events[0]["conversation"]["entries"]
+            calls = [e["call_id"] for e in entries if e["role"] == "tool_call"]
+            results = [e["call_id"] for e in entries if e["role"] == "tool_result"]
+            assert len(calls) == 4 and calls == results, entries
+            assert events[1]["token_usage"]["output_tokens"] == 2
+    assert len(set(sessions)) == 3, sessions
+
+
 def checks(broker, origin, endpoint):
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
@@ -283,6 +337,7 @@ def checks(broker, origin, endpoint):
         try:
             check_crush(broker, plugin)
             check_continue(broker, plugin)
+            check_freebuff(broker, plugin)
             current = []
             for path, content in cases:
                 content = dict(content, model=" requested ")
@@ -349,7 +404,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI and DSH attribution, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, DSH and Freebuff attribution, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

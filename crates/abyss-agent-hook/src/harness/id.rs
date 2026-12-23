@@ -20,6 +20,8 @@ pub enum BuiltInHarness {
     ClaudeDesktop,
     /// DSH headless, TUI, and Web model traffic.
     DeepSeekHarness,
+    /// Freebuff CLI model traffic through a user-supplied provider.
+    Freebuff,
     /// Grok Build CLI model traffic.
     GrokBuild,
     /// Kimi Code CLI model calls.
@@ -57,6 +59,7 @@ impl BuiltInHarness {
             Self::ClaudeCode => "claude-code",
             Self::ClaudeDesktop => "claude-desktop",
             Self::DeepSeekHarness => "deepseek-harness",
+            Self::Freebuff => "freebuff",
             Self::GrokBuild => "grok-build",
             Self::KimiCode => "kimi-code",
             Self::KiroCli => "kiro-cli",
@@ -97,6 +100,7 @@ impl HarnessId {
                 | "claude-code"
                 | "claude-desktop"
                 | "deepseek-harness"
+                | "freebuff"
                 | "grok-build"
                 | "kimi-code"
                 | "kiro-cli"
