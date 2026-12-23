@@ -259,7 +259,7 @@ def verify(distribution, root):
             term.wait("Download / s")
             term.resize(39, 10)
             term.wait("Enlarge terminal")
-            term.resize(100, 28)
+            term.resize(100, 40)
             term.wait("Observed agents")
             term.key("3")
             term.wait("Mixed")
