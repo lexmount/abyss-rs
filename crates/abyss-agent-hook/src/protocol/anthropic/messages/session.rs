@@ -5,12 +5,16 @@ use serde_json::Value;
 
 use crate::protocol::shared::{
     http::{client_session_id, header},
-    json::collect_string_field,
-    text::non_empty_trimmed,
+    json::{collect_string_field, string_field},
 };
 
-pub(super) fn anthropic_session_id(headers: &HeaderMap, payload: &Value, host: &str) -> String {
-    provider_session_id(headers, payload).unwrap_or_else(|| {
+pub(super) fn anthropic_session_id(
+    headers: &HeaderMap,
+    payload: &Value,
+    host: &str,
+    session_hint: Option<&str>,
+) -> String {
+    provider_session_id(headers, payload, session_hint).unwrap_or_else(|| {
         format!(
             "anthropic-unattributed-{}",
             sanitize_session_component(host)
@@ -18,44 +22,62 @@ pub(super) fn anthropic_session_id(headers: &HeaderMap, payload: &Value, host: &
     })
 }
 
-fn provider_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
+fn provider_session_id(
+    headers: &HeaderMap,
+    payload: &Value,
+    session_hint: Option<&str>,
+) -> Option<String> {
     header(headers, "x-claude-code-session-id")
         .or_else(|| header(headers, "x-claude-session-id"))
         .or_else(|| header(headers, "x-deepseek-harness-session-id"))
         .or_else(|| header(headers, "x-hermes-session-id"))
         .or_else(|| client_session_id(headers))
         .map(str::to_owned)
-        .or_else(|| metadata_session_id(payload))
+        // Resolve declared identities before the recursive search reaches tool arguments.
+        .or_else(|| metadata_session_id(headers, payload))
+        .or_else(|| {
+            // On a recognized harness with a session hint, authoritative
+            // headers precede recursive searches through tool arguments.
+            session_hint.map(|hint| {
+                generic_session_header(headers)
+                    .or_else(|| cursor_conversation_id(headers))
+                    .or_else(|| header(headers, CONVERSATION_HEADER))
+                    .unwrap_or(hint)
+                    .to_owned()
+            })
+        })
         .or_else(|| collect_string_field(payload, "session_id"))
-        .or_else(|| header(headers, "session-id").map(str::to_owned))
-        .or_else(|| header(headers, "session_id").map(str::to_owned))
-        .or_else(|| header(headers, "thread-id").map(str::to_owned))
+        .or_else(|| generic_session_header(headers).map(str::to_owned))
         .or_else(|| collect_string_field(payload, "thread_id"))
         .or_else(|| collect_string_field(payload, "conversation_id"))
-        .or_else(|| {
-            // Only Cursor Local defines X-Agent-Id as its conversation ID.
-            header(headers, "user-agent")?.strip_prefix("Cursor-CLI/")?;
-            header(headers, "x-agent-id").map(str::to_owned)
-        })
-        .or_else(|| header(headers, "x-conversation-id").map(str::to_owned))
+        .or_else(|| cursor_conversation_id(headers).map(str::to_owned))
+        .or_else(|| header(headers, CONVERSATION_HEADER).map(str::to_owned))
 }
 
-fn metadata_session_id(payload: &Value) -> Option<String> {
-    let user_id = payload
-        .get("metadata")
-        .and_then(Value::as_object)
-        .and_then(|metadata| metadata.get("user_id"))
-        .and_then(Value::as_str)
-        .and_then(non_empty_trimmed)?;
-    serde_json::from_str::<Value>(user_id)
+/// Generic session headers, read in this order after the body `session_id`.
+const GENERIC_SESSION_HEADERS: [&str; 3] = ["session-id", "session_id", "thread-id"];
+/// Generic conversation header, the final header source.
+const CONVERSATION_HEADER: &str = "x-conversation-id";
+
+fn generic_session_header(headers: &HeaderMap) -> Option<&str> {
+    GENERIC_SESSION_HEADERS
+        .into_iter()
+        .find_map(|name| header(headers, name))
+}
+
+/// Only Cursor Local defines X-Agent-Id as its conversation ID.
+fn cursor_conversation_id(headers: &HeaderMap) -> Option<&str> {
+    header(headers, "user-agent")?.strip_prefix("Cursor-CLI/")?;
+    header(headers, "x-agent-id")
+}
+
+fn metadata_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
+    let user_id = payload.pointer("/metadata/user_id")?.as_str()?;
+    // Claude Code encodes a JSON object here. Kimi Code sends a bare session key.
+    serde_json::from_str::<Value>(user_id.trim())
         .ok()
-        .and_then(|metadata| {
-            metadata
-                .get("session_id")
-                .and_then(Value::as_str)
-                .and_then(non_empty_trimmed)
-                .map(str::to_owned)
-        })
+        .and_then(|metadata| string_field(&metadata, "session_id").map(str::to_owned))
+        .or_else(|| crate::kimi_code::session_id(headers, user_id).map(str::to_owned))
 }
 
 fn sanitize_session_component(value: &str) -> String {

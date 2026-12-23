@@ -87,9 +87,10 @@ without the leading product does not claim the generic session header. The
 registry checks existing source matchers before the new detector, so a custom
 name already assigned to the process keeps its policy and session rules.
 If only disabled source rules match, the new detector cannot turn capture back
-on. Resolve the MiMo header before considering Continue CLI's prompt heuristic,
-even when MiMo capture is off. This prevents a copied prompt from bypassing the
-switch. Freebuff, Copilot CLI and OpenCode keep their own session rules.
+on. The registry checks the MiMo product before Goose's generic
+`Agent-Session-Id` header and Continue CLI's prompt heuristic. Neither can
+bypass a disabled MiMo policy. Freebuff, Copilot CLI and OpenCode keep their
+own session rules.
 
 Event, plugin and ingestion contracts are unchanged. Packaged consumers pick
 this up with the next endpoint release.

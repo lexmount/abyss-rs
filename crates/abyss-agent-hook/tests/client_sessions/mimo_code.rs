@@ -328,22 +328,37 @@ async fn a_disabled_custom_source_is_not_reenabled_by_the_mimo_header() {
 }
 
 #[tokio::test]
+async fn a_goose_session_header_cannot_override_the_mimo_product_or_policy() {
+    let capture = Capture::first(CAPTURE);
+    let headers = [("agent-session-id", "20261222_7")];
+    check_mimo_policy(&capture, &headers).await;
+}
+
+#[tokio::test]
 async fn a_copied_continue_prompt_cannot_bypass_the_mimo_capture_switch() {
     let capture = Capture::first(include_str!("../fixtures/continue_cli/exchanges.jsonl"));
     let headers = [("user-agent", USER_AGENT), ("x-session-affinity", SESSION)];
+    check_mimo_policy(&capture, &headers).await;
+}
+
+async fn check_mimo_policy(capture: &Capture, headers: &[(&str, &str)]) {
     let enabled = Scenario::new(json!({}));
-    capture.replay(&enabled, &headers, None).await;
+    capture.replay(&enabled, headers, None).await;
     let events = std::mem::take(&mut *enabled.sink.0.lock());
-    assert_eq!(events.len(), 2);
+    assert_eq!(events.len(), 2, "expected a MiMo request and response");
     assert!(
         events
             .iter()
-            .all(|event| event.agent.name == "mimo-code" && event.session_id == SESSION)
+            .all(|event| event.agent.name == "mimo-code" && event.session_id == SESSION),
+        "a weaker match overrode the MiMo session"
     );
 
     let disabled = Scenario::new(json!({"harness_usage": {"config": {
         "harnesses": {"mimo-code": {"enabled": false}}
     }}}));
-    capture.replay(&disabled, &headers, None).await;
-    assert!(disabled.sink.0.lock().is_empty());
+    capture.replay(&disabled, headers, None).await;
+    assert!(
+        disabled.sink.0.lock().is_empty(),
+        "a weaker match bypassed the disabled MiMo policy"
+    );
 }

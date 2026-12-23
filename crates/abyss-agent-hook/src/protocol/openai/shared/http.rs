@@ -18,6 +18,7 @@ impl OpenAiHttpExchange {
         exchange: &HttpExchange,
         request: RequestContent,
         response: ResponseContent,
+        session_hint: Option<&str>,
     ) -> Option<ParsedOpenAiExchange> {
         let request_conversation = request.conversation;
         let request_images = request.images;
@@ -64,8 +65,13 @@ impl OpenAiHttpExchange {
                 .session_id
                 .or_else(|| session_id(headers))
                 .or_else(|| {
-                    crate::kimi_code::session_id(headers, exchange.request.body().json())
-                        .map(str::to_owned)
+                    let key = exchange
+                        .request
+                        .body()
+                        .json()?
+                        .get("prompt_cache_key")?
+                        .as_str()?;
+                    crate::kimi_code::session_id(headers, key).map(str::to_owned)
                 })
                 .or_else(|| {
                     // Kiro's Responses endpoint carries the conversation ID in the body.
@@ -75,6 +81,8 @@ impl OpenAiHttpExchange {
                     let metadata = exchange.request.body().json()?.get("metadata")?;
                     string_field(metadata, "kiro:conversation_id").map(str::to_owned)
                 })
+                // Explicit protocol session sources outrank the harness hint.
+                .or_else(|| session_hint.map(str::to_owned))
                 .unwrap_or_else(|| format!("flow-{}", &request_hash[..16])),
             request_hash,
             request_conversation,

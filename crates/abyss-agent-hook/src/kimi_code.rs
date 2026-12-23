@@ -1,7 +1,6 @@
 //! Kimi Code CLI product and native session declarations on model requests.
 
 use http::HeaderMap;
-use serde_json::Value;
 use uuid::Uuid;
 
 use crate::http_metadata::{header, leading_product_version};
@@ -11,10 +10,9 @@ pub fn version(headers: &HeaderMap) -> Option<&str> {
         .filter(|version| version.starts_with(|c: char| c.is_ascii_digit()))
 }
 
-/// This CLI sends its session ID as the prompt cache key. Other clients can
-/// share a cache across sessions, so the key alone cannot establish identity.
-pub fn session_id<'a>(headers: &HeaderMap, payload: Option<&'a Value>) -> Option<&'a str> {
-    let key = payload?.get("prompt_cache_key")?.as_str()?;
+/// Validate only the field selected by the wire protocol. Other clients can
+/// share cache keys across sessions or send an account ID in user metadata.
+pub fn session_id<'a>(headers: &HeaderMap, key: &'a str) -> Option<&'a str> {
     let id = key.strip_prefix("session_")?;
     version(headers)?;
     Uuid::try_parse(id).ok()?;
@@ -24,7 +22,6 @@ pub fn session_id<'a>(headers: &HeaderMap, payload: Option<&'a Value>) -> Option
 #[cfg(test)]
 mod tests {
     use http::HeaderMap;
-    use serde_json::json;
 
     use super::{session_id, version};
 
@@ -51,14 +48,12 @@ mod tests {
     fn cache_keys_are_scoped_to_the_declaring_client() {
         let mut headers = HeaderMap::new();
         let key = "session_c45a0385-e67f-44da-b033-57b15b266e30";
-        let payload = json!({"prompt_cache_key": key});
         headers.insert("user-agent", "deepseek-harness/0.2".parse().unwrap());
-        assert_eq!(session_id(&headers, Some(&payload)), None);
+        assert_eq!(session_id(&headers, key), None);
         headers.insert("user-agent", "kimi-code-cli/2.10.2".parse().unwrap());
-        assert_eq!(session_id(&headers, Some(&payload)), Some(key));
+        assert_eq!(session_id(&headers, key), Some(key));
         for other in ["shared", "session_", "session_shared"] {
-            let payload = json!({"prompt_cache_key": other});
-            assert_eq!(session_id(&headers, Some(&payload)), None);
+            assert_eq!(session_id(&headers, other), None);
         }
     }
 }

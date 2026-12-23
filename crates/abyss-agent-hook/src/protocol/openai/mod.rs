@@ -13,13 +13,16 @@ pub use shared::exchange::ParsedOpenAiExchange;
 pub fn parse_openai_exchange(
     exchange: &abyss_mitm::HttpExchange,
     protocol: super::OpenAiProtocol,
+    session_hint: Option<&str>,
 ) -> Option<ParsedOpenAiExchange> {
     match protocol {
         super::OpenAiProtocol::ChatCompletions => {
-            chat_completions::parse_chat_completions_exchange(exchange)
+            chat_completions::parse_chat_completions_exchange(exchange, session_hint)
         }
         super::OpenAiProtocol::ChatGptConversation => chatgpt::parse_exchange(exchange),
-        super::OpenAiProtocol::Responses => responses::parse_responses_exchange(exchange),
+        super::OpenAiProtocol::Responses => {
+            responses::parse_responses_exchange(exchange, session_hint)
+        }
     }
 }
 

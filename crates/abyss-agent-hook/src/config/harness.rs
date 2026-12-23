@@ -116,6 +116,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                     | "copilot-cli"
                     | "crush"
                     | "freebuff"
+                    | "goose"
                     | "grok-build"
                     | "kimi-code"
                     | "kiro-cli"

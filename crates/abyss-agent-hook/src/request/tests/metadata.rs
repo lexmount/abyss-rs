@@ -193,7 +193,8 @@ fn parse_metadata(path: &str, payload: &Value, transport: RequestTransport) -> [
         match path {
             "/v1/messages" => {
                 let parsed =
-                    protocol::anthropic::parse_anthropic_messages_exchange(&exchange).unwrap();
+                    protocol::anthropic::parse_anthropic_messages_exchange(&exchange, None)
+                        .unwrap();
                 Metadata {
                     model: parsed.model,
                     previous_response_id: parsed.previous_response_id,
@@ -208,9 +209,11 @@ fn parse_metadata(path: &str, payload: &Value, transport: RequestTransport) -> [
             }
             _ => {
                 let parsed = if path == "/v1/responses" {
-                    protocol::openai::responses::parse_responses_exchange(&exchange)
+                    protocol::openai::responses::parse_responses_exchange(&exchange, None)
                 } else {
-                    protocol::openai::chat_completions::parse_chat_completions_exchange(&exchange)
+                    protocol::openai::chat_completions::parse_chat_completions_exchange(
+                        &exchange, None,
+                    )
                 }
                 .unwrap();
                 Metadata {

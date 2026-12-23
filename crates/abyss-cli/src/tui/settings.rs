@@ -59,8 +59,8 @@ impl Setting {
     pub(super) fn rows(hooks: &HooksConfig) -> Box<[(Self, Toggle)]> {
         use BuiltInHarness::{
             ChatGpt, ChatGptWeb, ClaudeCode, ClaudeDesktop, ClineCli, Codex, ContinueCli,
-            CopilotCli, Crush, Cursor, DeepSeekHarness, Freebuff, GrokBuild, Hermes, KimiCode,
-            KiroCli, MimoCode, OpenCode, WorkBuddy,
+            CopilotCli, Crush, Cursor, DeepSeekHarness, Freebuff, Goose, GrokBuild, Hermes,
+            KimiCode, KiroCli, MimoCode, OpenCode, WorkBuddy,
         };
         let usage = &hooks.harness_usage;
         let ids: BTreeSet<_> = [
@@ -76,6 +76,7 @@ impl Setting {
             Cursor,
             DeepSeekHarness,
             Freebuff,
+            Goose,
             GrokBuild,
             Hermes,
             KimiCode,
@@ -154,6 +155,8 @@ mod tests {
             (kiro, freebuff),
             (mimo, freebuff),
             (freebuff, mimo),
+            (mimo, BuiltInHarness::Goose),
+            (BuiltInHarness::Goose, mimo),
         ] {
             let mut hooks = HooksConfig::default();
             assert_eq!(rows(&hooks, harness).as_ref(), ["On"]);

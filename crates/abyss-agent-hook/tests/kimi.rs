@@ -1,5 +1,5 @@
 //! Kimi wire contracts exercised through the public Agent Hook boundary.
-//! Fixtures are synthetic and credential-free; live client verification is separate.
+//! The fixtures below are synthetic; `captured` replays recorded CLI sessions.
 
 use std::{convert::Infallible, future::Future, net::SocketAddr, sync::Arc};
 
@@ -16,6 +16,9 @@ use abyss_plugin_protocol::event::{
 use http::{Request, Response};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+
+#[path = "kimi/captured.rs"]
+mod captured;
 
 const FIXTURES: [(&str, &str); 3] = [
     (
@@ -381,6 +384,78 @@ async fn kimi_code_obeys_harness_and_content_overrides_on_a_gateway() {
                     .iter()
                     .all(|e| e.text.is_empty())
             );
+        }
+    }
+}
+
+#[tokio::test]
+async fn kimi_session_fields_are_protocol_specific() {
+    let messages_id = "session_65ab2c99-3ded-475a-b7e6-78ff72f7b4fd";
+    for (fixture, stream) in FIXTURES {
+        let fixture: Value = serde_json::from_str(fixture).unwrap();
+        let path = fixture["path"].as_str().unwrap();
+        let messages = path.ends_with("/messages");
+        let mut request = fixture["request"].clone();
+        request["metadata"] = json!({"user_id": messages_id});
+        request["prompt_cache_key"] = json!(SESSION);
+        let scenario = KimiScenario::new(HooksConfig::default());
+        scenario
+            .exchange_as("gateway.example", path, &request, stream, cli())
+            .await;
+        request.as_object_mut().unwrap().remove(if messages {
+            "metadata"
+        } else {
+            "prompt_cache_key"
+        });
+        scenario
+            .exchange_as("gateway.example", path, &request, stream, cli())
+            .await;
+
+        let events = scenario.sink.events.lock();
+        assert_eq!(events.len(), 4, "{path}");
+        for event in &events[..2] {
+            assert_eq!(
+                event.session_id,
+                if messages { messages_id } else { SESSION },
+                "{path}"
+            );
+        }
+        for event in &events[2..] {
+            if messages {
+                assert_eq!(event.session_id, "anthropic-unattributed-gateway-example");
+            } else {
+                assert!(event.session_id.starts_with("flow-"), "{path}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn kimi_messages_respects_client_headers_claude_metadata_and_other_clients() {
+    let (fixture, stream) = FIXTURES[2];
+    let mut request = serde_json::from_str::<Value>(fixture).unwrap()["request"].take();
+    let scenario = KimiScenario::new(HooksConfig::default());
+    for (client, user_id, expected) in [
+        (
+            cli().header("x-claude-code-session-id", "header"),
+            SESSION,
+            "header",
+        ),
+        (cli(), r#"{"session_id":"claude"}"#, "claude"),
+        (
+            Request::builder().header("user-agent", "deepseek-harness/0.2.0-rc.2"),
+            SESSION,
+            "anthropic-unattributed-gateway-example",
+        ),
+    ] {
+        request["metadata"] = json!({"user_id": user_id});
+        scenario
+            .exchange_as("gateway.example", "/v1/messages", &request, stream, client)
+            .await;
+        let mut events = scenario.sink.events.lock();
+        assert_eq!(events.len(), 2);
+        for event in events.drain(..) {
+            assert_eq!(event.session_id, expected);
         }
     }
 }

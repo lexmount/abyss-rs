@@ -22,6 +22,8 @@ pub enum BuiltInHarness {
     DeepSeekHarness,
     /// Freebuff CLI model traffic through a user-supplied provider.
     Freebuff,
+    /// Goose CLI model traffic.
+    Goose,
     /// Grok Build CLI model traffic.
     GrokBuild,
     /// Kimi Code CLI model calls.
@@ -64,6 +66,7 @@ impl BuiltInHarness {
             Self::ClaudeDesktop => "claude-desktop",
             Self::DeepSeekHarness => "deepseek-harness",
             Self::Freebuff => "freebuff",
+            Self::Goose => "goose",
             Self::GrokBuild => "grok-build",
             Self::KimiCode => "kimi-code",
             Self::KiroCli => "kiro-cli",
@@ -107,6 +110,7 @@ impl HarnessId {
                 | "claude-desktop"
                 | "deepseek-harness"
                 | "freebuff"
+                | "goose"
                 | "grok-build"
                 | "kimi-code"
                 | "kiro-cli"

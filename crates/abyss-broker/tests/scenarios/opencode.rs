@@ -12,7 +12,7 @@ use reqwest::blocking::Client;
 use serde_json::{Value, json};
 
 use super::{
-    BrokerProcess, HTTP_TIMEOUT, REST_TIMEOUT, loopback_ephemeral_addr, read_plugin_frame,
+    BrokerProcess, HTTP_TIMEOUT, REST_TIMEOUT, entry, loopback_ephemeral_addr, read_plugin_frame,
     reserve_api_loopback_addr, runtime_root_path, write_plugin_frame,
 };
 
@@ -167,16 +167,6 @@ impl OpenCodeScenario {
         self.broker.shutdown();
         self.broker.wait_for_exit();
     }
-}
-
-/// The first conversation entry of `event` in `role`.
-fn entry<'a>(event: &'a Value, role: &str) -> &'a Value {
-    event["conversation"]["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["role"] == role)
-        .unwrap_or_else(|| panic!("the event must carry a {role} entry"))
 }
 
 #[test]

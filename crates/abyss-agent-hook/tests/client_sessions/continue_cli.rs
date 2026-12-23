@@ -241,3 +241,24 @@ async fn a_custom_harness_that_already_selects_cn_keeps_its_traffic() {
         ["my-continue", "my-continue", "continue-cli", "continue-cli"]
     );
 }
+
+#[tokio::test]
+async fn disabled_identities_do_not_hide_continue_without_a_goose_header() {
+    let scenario = Scenario::new(json!({"harness_usage": {"config": {"harnesses": {
+        "my-continue": {"enabled": false, "matchers": [{"process_names": ["cn"]}]},
+        "deepseek-harness": {"enabled": false}
+    }}}}));
+    let capture = Capture::first(CAPTURE);
+    let cn = SourceProcess::new(None, Some("cn".to_owned()), None);
+    capture.replay(&scenario, &[], Some(cn)).await;
+    capture
+        .replay(&scenario, &[("user-agent", "deepseek-harness/0.2.0")], None)
+        .await;
+    let events = std::mem::take(&mut *scenario.sink.0.lock());
+    assert_eq!(events.len(), 4);
+    assert!(
+        events
+            .iter()
+            .all(|event| event.agent.name == "continue-cli")
+    );
+}
