@@ -283,6 +283,12 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[OpenClaude](observe-openclaude.md) is enabled by default as `openclaude`. It
+derives from Claude Code and keeps some of its headers; the fixed `99.0.0`
+compatibility version in its User-Agent separates the two. Disabling
+`openclaude` does not turn its requests into `claude-code` events. Existing
+custom matchers for `openclaude` replace built-in detection.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing
