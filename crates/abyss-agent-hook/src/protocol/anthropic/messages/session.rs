@@ -5,8 +5,7 @@ use serde_json::Value;
 
 use crate::protocol::shared::{
     http::{client_session_id, header},
-    json::collect_string_field,
-    text::non_empty_trimmed,
+    json::{collect_string_field, string_field},
 };
 
 pub(super) fn anthropic_session_id(headers: &HeaderMap, payload: &Value, host: &str) -> String {
@@ -25,7 +24,8 @@ fn provider_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
         .or_else(|| header(headers, "x-hermes-session-id"))
         .or_else(|| client_session_id(headers))
         .map(str::to_owned)
-        .or_else(|| metadata_session_id(payload))
+        // Resolve declared identities before the recursive search reaches tool arguments.
+        .or_else(|| metadata_session_id(headers, payload))
         .or_else(|| collect_string_field(payload, "session_id"))
         .or_else(|| header(headers, "session-id").map(str::to_owned))
         .or_else(|| header(headers, "session_id").map(str::to_owned))
@@ -40,22 +40,13 @@ fn provider_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
         .or_else(|| header(headers, "x-conversation-id").map(str::to_owned))
 }
 
-fn metadata_session_id(payload: &Value) -> Option<String> {
-    let user_id = payload
-        .get("metadata")
-        .and_then(Value::as_object)
-        .and_then(|metadata| metadata.get("user_id"))
-        .and_then(Value::as_str)
-        .and_then(non_empty_trimmed)?;
-    serde_json::from_str::<Value>(user_id)
+fn metadata_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
+    let user_id = payload.pointer("/metadata/user_id")?.as_str()?;
+    // Claude Code encodes a JSON object here. Kimi Code sends a bare session key.
+    serde_json::from_str::<Value>(user_id.trim())
         .ok()
-        .and_then(|metadata| {
-            metadata
-                .get("session_id")
-                .and_then(Value::as_str)
-                .and_then(non_empty_trimmed)
-                .map(str::to_owned)
-        })
+        .and_then(|metadata| string_field(&metadata, "session_id").map(str::to_owned))
+        .or_else(|| crate::kimi_code::session_id(headers, user_id).map(str::to_owned))
 }
 
 fn sanitize_session_component(value: &str) -> String {

@@ -64,8 +64,13 @@ impl OpenAiHttpExchange {
                 .session_id
                 .or_else(|| session_id(headers))
                 .or_else(|| {
-                    crate::kimi_code::session_id(headers, exchange.request.body().json())
-                        .map(str::to_owned)
+                    let key = exchange
+                        .request
+                        .body()
+                        .json()?
+                        .get("prompt_cache_key")?
+                        .as_str()?;
+                    crate::kimi_code::session_id(headers, key).map(str::to_owned)
                 })
                 .or_else(|| {
                     // Kiro's Responses endpoint carries the conversation ID in the body.
