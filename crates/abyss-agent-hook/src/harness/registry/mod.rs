@@ -138,41 +138,39 @@ impl HarnessRegistry {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::Cursor.id());
         }
-        detections.retain(built_in_applies);
+        if let Some(detection) = detections.into_iter().find(built_in_applies) {
+            return Some(detection);
+        }
 
+        // Preserve the first enabled custom match. A disabled source rule also
+        // matters when adding automatic recognition to an existing installation.
+        let mut disabled_source = false;
         for (harness_id, harness) in &config.harnesses {
-            if harness.matchers.is_empty()
-                || (apply_audit_policy && !harness.enabled.unwrap_or(true))
-            {
-                continue;
-            }
-            if harness
+            if !harness
                 .matchers
                 .iter()
                 .any(|matcher| HarnessMatcher::new(matcher).matches(flow))
             {
-                detections.push(HarnessDetection {
-                    harness_id: harness_id.clone(),
-                    version: None,
-                });
+                continue;
             }
+            if apply_audit_policy && harness.enabled == Some(false) {
+                disabled_source = true;
+                continue;
+            }
+            return Some(HarnessDetection {
+                harness_id: harness_id.clone(),
+                version: None,
+            });
         }
 
-        // Preserve existing source matchers for the MiMo process. A copied
-        // Continue system prompt must never override a client header.
-        detections
-            .into_iter()
-            .next()
-            .or_else(|| {
-                mimo_code::MimoCodeDetector
-                    .detect(&request)
-                    .filter(built_in_applies)
-            })
-            .or_else(|| {
-                continue_cli::ContinueCliDetector
-                    .detect(&request)
-                    .filter(built_in_applies)
-            })
+        // A MiMo header rules out Continue even when capture is disabled.
+        // Falling through on a policy rejection would relabel a copied prompt.
+        if let Some(mimo) = mimo_code::MimoCodeDetector.detect(&request) {
+            return (!disabled_source && built_in_applies(&mimo)).then_some(mimo);
+        }
+        continue_cli::ContinueCliDetector
+            .detect(&request)
+            .filter(built_in_applies)
     }
 }
 

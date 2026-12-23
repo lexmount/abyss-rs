@@ -303,3 +303,46 @@ async fn a_custom_process_match_keeps_its_own_policy_and_session_rules() {
         assert!(event.omitted.contains(&ContentCategory::ConversationText));
     }
 }
+
+#[tokio::test]
+async fn a_disabled_custom_source_is_not_reenabled_by_the_mimo_header() {
+    let scenario = Scenario::new(json!({"harness_usage": {"config": {
+        "harnesses": {"private-cli": {"matchers": [{"process_names": ["mimo"]}], "enabled": false}}
+    }}}));
+    let capture = Capture::first(CAPTURE);
+    capture
+        .replay(
+            &scenario,
+            &[],
+            Some(SourceProcess::new(None, Some("mimo".to_owned()), None)),
+        )
+        .await;
+    assert!(scenario.sink.0.lock().is_empty());
+
+    // An unrelated source still uses the default detector.
+    capture.replay(&scenario, &[], None).await;
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|event| event.agent.name == "mimo-code"));
+}
+
+#[tokio::test]
+async fn a_copied_continue_prompt_cannot_bypass_the_mimo_capture_switch() {
+    let capture = Capture::first(include_str!("../fixtures/continue_cli/exchanges.jsonl"));
+    let headers = [("user-agent", USER_AGENT), ("x-session-affinity", SESSION)];
+    let enabled = Scenario::new(json!({}));
+    capture.replay(&enabled, &headers, None).await;
+    let events = std::mem::take(&mut *enabled.sink.0.lock());
+    assert_eq!(events.len(), 2);
+    assert!(
+        events
+            .iter()
+            .all(|event| event.agent.name == "mimo-code" && event.session_id == SESSION)
+    );
+
+    let disabled = Scenario::new(json!({"harness_usage": {"config": {
+        "harnesses": {"mimo-code": {"enabled": false}}
+    }}}));
+    capture.replay(&disabled, &headers, None).await;
+    assert!(disabled.sink.0.lock().is_empty());
+}

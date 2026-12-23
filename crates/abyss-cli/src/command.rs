@@ -479,6 +479,24 @@ impl StatusCommandRunner {
         println!("Broker: {broker_state}");
         println!("Proxy: {proxy}");
         println!("Dashboard: {}", dashboard_url.as_deref().unwrap_or("-"));
+        Self::print_harnesses(&hooks);
+        println!(
+            "Context capture: {}",
+            if hooks.harness_usage.config.content.conversation_text {
+                "on"
+            } else {
+                "off"
+            }
+        );
+        println!(
+            "Version: cli={}, broker={version}",
+            env!("CARGO_PKG_VERSION")
+        );
+        Ok(())
+    }
+
+    /// Include built-ins even when the installed policy predates their defaults.
+    fn print_harnesses(hooks: &HooksConfig) {
         println!("Harnesses:");
         let harnesses = [
             BuiltInHarness::Codex.id(),
@@ -511,21 +529,8 @@ impl StatusCommandRunner {
         )
         .collect::<std::collections::BTreeSet<_>>();
         for harness in harnesses {
-            println!("  {harness}: {}", enabled_label(&hooks, harness));
+            println!("  {harness}: {}", enabled_label(hooks, harness));
         }
-        println!(
-            "Context capture: {}",
-            if hooks.harness_usage.config.content.conversation_text {
-                "on"
-            } else {
-                "off"
-            }
-        );
-        println!(
-            "Version: cli={}, broker={version}",
-            env!("CARGO_PKG_VERSION")
-        );
-        Ok(())
     }
 }
 

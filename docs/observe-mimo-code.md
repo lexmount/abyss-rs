@@ -85,11 +85,14 @@ listed by `abyss status` and the TUI, and controlled with
 entry with explicit matchers keeps its matcher-based behavior, and such a match
 without the leading product does not claim the generic session header. The
 registry checks existing source matchers before the new detector, so a custom
-name already assigned to the process keeps its policy and session rules. The
-MiMo header still outranks Continue CLI's prompt heuristic. The Freebuff BYOK
-product and OpenCode product retain their own detectors and session rules.
-Event, plugin and ingestion contracts
-are unchanged. Packaged consumers pick this up with the next endpoint release.
+name already assigned to the process keeps its policy and session rules.
+If only disabled source rules match, the new detector cannot turn capture back
+on. Resolve the MiMo header before considering Continue CLI's prompt heuristic,
+even when MiMo capture is off. This prevents a copied prompt from bypassing the
+switch. Freebuff, Copilot CLI and OpenCode keep their own session rules.
+
+Event, plugin and ingestion contracts are unchanged. Packaged consumers pick
+this up with the next endpoint release.
 
 ```sh
 NODE_EXTRA_CA_CERTS=/path/to/abyss-root-ca.pem \
