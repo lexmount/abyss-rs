@@ -71,9 +71,9 @@ and in the session file name, and stays the same with `--session`.
 
 In the shape that presents Claude Code, `x-claude-code-prompt-id` becomes
 `turn_id`. omp assigns one to each user prompt, and new ones to automatic
-continuations and prompts from other agents. Codex turn metadata marks compaction
-requests.
-omp's Codex `thread-id` is random, so it is not read as a subagent.
+continuations and prompts from other agents. Codex turn metadata marks
+compaction requests. omp's Codex `thread-id` is random, so it is not read as a
+subagent.
 
 ## Limits
 
@@ -133,8 +133,8 @@ is usually excluded by `NO_PROXY`.
   holds a `/compact` summary request with a fixed reply. The tests check
   attribution, session, tools, replies and usage, then precedence, capture policy
   and custom matchers.
-- The [broker black box](../scripts/blackbox_oh_my_pi.py) sends the same
-  recordings through a real broker and plugin socket
+- The [broker black box](../scripts/blackbox_oh_my_pi.py) sends the
+  two-turn sessions through a real broker and plugin socket
   (`make test-blackbox-broker-upstream`).
 - The pull request records live omp, Codex and DSH runs through the broker,
   delivery plugin and backend.
