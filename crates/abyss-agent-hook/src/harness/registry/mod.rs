@@ -11,6 +11,7 @@ mod copilot_cli;
 mod crush;
 mod cursor;
 mod deepseek_harness;
+mod droid;
 mod freebuff;
 mod goose;
 mod grok_build;
@@ -103,6 +104,7 @@ impl HarnessRegistry {
             &kilocode::KilocodeCliDetector,
             &crush::CrushDetector,
             &copilot_cli::CopilotCliDetector,
+            &droid::DroidDetector,
             &antigravity::AntigravityDetector,
             &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,

@@ -503,6 +503,7 @@ impl StatusCommandRunner {
             BuiltInHarness::Codex.id(),
             BuiltInHarness::ClaudeCode.id(),
             BuiltInHarness::DeepSeekHarness.id(),
+            BuiltInHarness::Droid.id(),
             BuiltInHarness::Freebuff.id(),
             BuiltInHarness::Goose.id(),
             BuiltInHarness::GrokBuild.id(),
@@ -638,6 +639,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "codex" => Ok(BuiltInHarness::Codex.into()),
         "claude-code" | "claude-cli" => Ok(BuiltInHarness::ClaudeCode.into()),
         "deepseek-harness" => Ok(BuiltInHarness::DeepSeekHarness.into()),
+        "droid" => Ok(BuiltInHarness::Droid.into()),
         "freebuff" => Ok(BuiltInHarness::Freebuff.into()),
         "goose" => Ok(BuiltInHarness::Goose.into()),
         "grok-build" => Ok(BuiltInHarness::GrokBuild.into()),
@@ -693,6 +695,7 @@ mod tests {
         let hooks = HooksConfig::default();
         for name in [
             "deepseek-harness",
+            "droid",
             "freebuff",
             "goose",
             "grok-build",

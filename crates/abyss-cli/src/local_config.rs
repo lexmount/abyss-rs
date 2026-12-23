@@ -326,6 +326,7 @@ mod tests {
         );
         for harness in [
             BuiltInHarness::DeepSeekHarness,
+            BuiltInHarness::Droid,
             BuiltInHarness::Freebuff,
             BuiltInHarness::Goose,
             BuiltInHarness::GrokBuild,

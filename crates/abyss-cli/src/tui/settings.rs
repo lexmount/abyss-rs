@@ -59,7 +59,7 @@ impl Setting {
     pub(super) fn rows(hooks: &HooksConfig) -> Box<[(Self, Toggle)]> {
         use BuiltInHarness::{
             ChatGpt, ChatGptWeb, ClaudeCode, ClaudeDesktop, ClineCli, Codex, ContinueCli,
-            CopilotCli, Crush, Cursor, DeepSeekHarness, Freebuff, Goose, GrokBuild, Hermes,
+            CopilotCli, Crush, Cursor, DeepSeekHarness, Droid, Freebuff, Goose, GrokBuild, Hermes,
             KilocodeCli, KimiCode, KiroCli, OpenCode, WorkBuddy,
         };
         let usage = &hooks.harness_usage;
@@ -75,6 +75,7 @@ impl Setting {
             Crush,
             Cursor,
             DeepSeekHarness,
+            Droid,
             Freebuff,
             Goose,
             GrokBuild,

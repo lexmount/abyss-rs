@@ -20,6 +20,8 @@ pub enum BuiltInHarness {
     ClaudeDesktop,
     /// DSH headless, TUI, and Web model traffic.
     DeepSeekHarness,
+    /// Factory Droid CLI model traffic.
+    Droid,
     /// Freebuff CLI model traffic through a user-supplied provider.
     Freebuff,
     /// Goose CLI model traffic.
@@ -65,6 +67,7 @@ impl BuiltInHarness {
             Self::ClaudeCode => "claude-code",
             Self::ClaudeDesktop => "claude-desktop",
             Self::DeepSeekHarness => "deepseek-harness",
+            Self::Droid => "droid",
             Self::Freebuff => "freebuff",
             Self::Goose => "goose",
             Self::GrokBuild => "grok-build",
@@ -109,6 +112,7 @@ impl HarnessId {
                 | "claude-code"
                 | "claude-desktop"
                 | "deepseek-harness"
+                | "droid"
                 | "freebuff"
                 | "goose"
                 | "grok-build"
