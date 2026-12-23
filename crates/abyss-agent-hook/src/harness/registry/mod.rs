@@ -339,6 +339,34 @@ mod tests {
     }
 
     #[test]
+    fn a_disabled_openclaude_is_inspected_under_its_own_identity() {
+        let flow = FlowContext::from_optional_addrs(
+            None,
+            None,
+            OriginalDestination::from(SocketAddr::from(([127, 0, 0, 1], 443))),
+            TransparentProtocol::PlainHttp,
+            None,
+        );
+        let request = Request::post("/v1/messages")
+            .header("user-agent", "claude-cli/99.0.0 (undefined, cli)")
+            .header("x-claude-code-session-id", "session-1")
+            .body(())
+            .unwrap();
+        let config = serde_json::from_value::<HarnessUsageConfig>(serde_json::json!({
+            "harnesses": {"openclaude": {"enabled": false}}
+        }))
+        .unwrap();
+        for (apply_audit_policy, expected) in [(true, None), (false, Some("openclaude"))] {
+            let detected =
+                HarnessRegistry::recognize_request(&flow, &request, &config, apply_audit_policy);
+            assert_eq!(
+                detected.as_ref().map(|item| item.harness_id.as_str()),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn codex_backend_does_not_identify_http_or_websocket_callers() {
         let flow = FlowContext::from_optional_addrs(
             None,

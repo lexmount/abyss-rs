@@ -21,8 +21,8 @@ const USER_AGENT: &str = "claude-cli/99.0.0 (undefined, sdk-cli)";
 const CLAUDE_CODE: &str = "claude-cli/2.1.321 (external, cli)";
 const PATHS: [&str; 3] = ["/v1/messages", "/v1/chat/completions", "/v1/responses"];
 
-fn process(name: &str) -> Option<SourceProcess> {
-    Some(SourceProcess::new(None, Some(name.to_owned()), None))
+fn process(name: &str) -> SourceProcess {
+    SourceProcess::new(None, Some(name.to_owned()), None)
 }
 
 fn take(scenario: &Scenario) -> Vec<AgentEvent> {
@@ -231,6 +231,28 @@ async fn gateway_session_headers_group_openclaude_requests() {
         }
     }
 
+    // OpenCode Zen serves some models on Messages without the native session.
+    let scenario = Scenario::new(json!({}));
+    for headers in [
+        &[("user-agent", USER_AGENT)][..],
+        &[("user-agent", USER_AGENT), ("session-id", "session-a")],
+    ] {
+        scenario.http(headers, "/v1/messages", "reply").await;
+    }
+    let events = take(&scenario);
+    let sessions: Box<[_]> = events
+        .iter()
+        .map(|event| {
+            assert_eq!(event.agent.name, "openclaude");
+            event.session_id.as_str()
+        })
+        .collect();
+    let shared = "anthropic-unattributed-chatgpt-com";
+    assert_eq!(
+        sessions.as_ref(),
+        [shared, shared, "session-a", "session-a"]
+    );
+
     // Other clients do not gain a session from the xAI routing header.
     let scenario = Scenario::new(json!({}));
     scenario
@@ -320,7 +342,9 @@ async fn existing_custom_matchers_keep_their_name_and_policy() {
                 "content": {"conversation_text": false}
             }}
         }}}));
-        capture.replay(&scenario, &[], process("openclaude")).await;
+        capture
+            .replay(&scenario, &[], Some(process("openclaude")))
+            .await;
         let events = take(&scenario);
         assert_eq!(events.len(), if enabled { 2 } else { 0 });
         for event in &events {
@@ -329,7 +353,7 @@ async fn existing_custom_matchers_keep_their_name_and_policy() {
             assert!(event.omitted.contains(&ContentCategory::ConversationText));
         }
         // An unrelated source still uses the built-in detector.
-        capture.replay(&scenario, &[], process("node")).await;
+        capture.replay(&scenario, &[], Some(process("node"))).await;
         let events = take(&scenario);
         assert_eq!(events.len(), 2);
         assert!(events.iter().all(|event| event.agent.name == "openclaude"));
@@ -348,7 +372,7 @@ async fn a_legacy_custom_entry_replaces_detection_and_claims_no_foreign_session(
             &[("x-grok-conv-id", "unrelated")],
             "/v1/chat/completions",
             "matched",
-            process("legacy-client"),
+            Some(process("legacy-client")),
         )
         .await;
     let events = take(&scenario);

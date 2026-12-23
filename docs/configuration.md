@@ -285,7 +285,8 @@ matcher that selects a different custom name also retains its priority.
 
 [OpenClaude](observe-openclaude.md) is enabled by default as `openclaude`. It
 derives from Claude Code and keeps some of its headers; the fixed `99.0.0`
-compatibility version in its User-Agent separates the two. Disabling
+compatibility version in its User-Agent separates the two. Each has its own
+policy: settings for `claude-code` no longer cover OpenClaude, and disabling
 `openclaude` does not turn its requests into `claude-code` events. Existing
 custom matchers for `openclaude` replace built-in detection.
 

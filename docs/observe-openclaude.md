@@ -11,12 +11,13 @@ scope.
 
 OpenClaude 0.32.0 was run against local endpoints on Anthropic Messages, on Chat
 Completions (generic OpenAI, Gemini and Mistral settings) and on Responses. The
-rows marked "source" come from reading the published 0.32.0 bundle.
+entries marked "source" come from reading the published 0.32.0 bundle.
 
 | Route | Identity | Session |
 | --- | --- | --- |
-| Anthropic Messages | `User-Agent: claude-cli/99.0.0 (…)` | `X-Claude-Code-Session-Id`, and `metadata.user_id` in the body |
+| Anthropic Messages, direct | `User-Agent: claude-cli/99.0.0 (…)` | `X-Claude-Code-Session-Id`, and `metadata.user_id` in the body |
 | OpenAI-compatible Chat Completions and Responses | `User-Agent: claude-cli/99.0.0 (…)` | None |
+| Messages models on OpenCode Zen, such as Claude (source) | `User-Agent: claude-cli/99.0.0 (…)` | None |
 | xAI (source) | `User-Agent: claude-cli/99.0.0 (…)` | `x-grok-conv-id` |
 | OpenCode Go (source) | `User-Agent: openclaude/<release>` | `x-opencode-session` |
 | Codex backend (source) | `originator: openclaude` and `claude-cli/99.0.0` | None |
@@ -52,18 +53,25 @@ requests the event has no agent version.
 
 ## Sessions
 
-On Anthropic Messages the shared protocol parser already reads
+On direct Anthropic Messages calls the shared protocol parser already reads
 `X-Claude-Code-Session-Id`. Its value is the session ID the CLI prints and
 accepts in `--resume`, so tool steps, later turns and resumed processes share
 one Abyss session. `x-opencode-session` is also read by the shared chain. Only
 xAI's `x-grok-conv-id` is read by this harness, and only with the CLI's own
 identity, so no other client gains a session from it.
 
-On other OpenAI-compatible routes OpenClaude strips every `x-claude-*` header
-and puts no session ID in the body. Abyss then uses the protocol's existing
-fallback: each distinct request gets its own `flow-…` session. The requests are
-still attributed, parsed and counted, but one CLI session appears as several.
-Abyss does not guess a session from the prompt text.
+On its other OpenAI-compatible routes OpenClaude strips every `x-claude-*`
+header and puts no session ID in the body. Abyss then uses the protocol's
+existing fallback, and does not guess a session from the prompt text:
+
+- Chat Completions and Responses: each distinct request gets its own `flow-…`
+  session, so one CLI session appears as several.
+- Messages, as used for some OpenCode Zen models: requests share the
+  `anthropic-unattributed-<host>` session, so separate CLI sessions on that host
+  appear as one. The Messages parser also accepts a `session_id` found elsewhere
+  in the body, including in tool arguments, before it uses this fallback.
+
+The requests are still attributed, parsed and counted.
 
 A user can supply the missing header, because OpenClaude forwards
 `ANTHROPIC_CUSTOM_HEADERS` on these routes:
@@ -74,16 +82,23 @@ ANTHROPIC_CUSTOM_HEADERS="session-id: $id" \
   abyss run -- openclaude --session-id "$id"
 ```
 
-The shared OpenAI chain reads `session-id`, so all requests of that process are
-grouped under the CLI's ID. Set the same header again with `--resume "$id"`.
+The OpenAI and Messages parsers read `session-id`, so all requests of that
+process are grouped under the CLI's ID. Set the same header again with `--resume "$id"`.
 
 ## Limits
 
 - GitHub Copilot Chat Completions requests replace the User-Agent with a Copilot
-  Chat product and send no `originator`. They are not recognized (source).
-- A local Ollama server on its default endpoint is called through Ollama's native
-  `/api/chat`, which Abyss does not parse (source).
-- A User-Agent set through `ANTHROPIC_CUSTOM_HEADERS` replaces the identity.
+  Chat product and send no `originator`. They are not recognized. The same holds
+  when the CLI retries such a request on `/responses` (source).
+- A local Ollama server on port 11434 is called through Ollama's native
+  `/api/chat`. In a broker test with the CLI's request and a native Ollama reply,
+  no event was recorded. The same server on another port or host uses Chat
+  Completions.
+- Gemini models on OpenCode Zen use a `/models/…` route that Abyss does not parse
+  (source).
+- A User-Agent set through `ANTHROPIC_CUSTOM_HEADERS` replaces the CLI's own. On
+  direct Messages calls the inherited session header remains, and the request is
+  then recorded as `claude-code`.
 - The CLI declares no user turn or subagent, so `turn_id` and `subagent_id` stay
   empty.
 - These headers are client declarations, not proof of identity.
@@ -98,7 +113,11 @@ matchers are checked before the new detector: a custom name assigned to the
 process keeps its policy and session rules, and a disabled source stays
 disabled.
 
-Events recorded before this change keep the `claude-code` name. Event, plugin
+Until now OpenClaude calls followed the `claude-code` policy. After an upgrade
+they follow `openclaude`, which is enabled by default. A deployment that disabled
+`claude-code` or restricted its content must set the same policy for `openclaude`
+if it should cover both clients. Events recorded before this change keep the
+`claude-code` name. Event, plugin
 and ingestion contracts are unchanged. Packaged consumers pick this up with the
 next endpoint release.
 
