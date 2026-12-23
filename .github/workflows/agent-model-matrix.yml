@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
-      providers: ${{ steps.plan.outputs.providers }}
+      batches: ${{ steps.plan.outputs.batches }}
       enabled: ${{ steps.plan.outputs.enabled }}
     steps:
       - uses: actions/checkout@v4
@@ -68,21 +68,45 @@ jobs:
             exit 0
           fi
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
-          # Preserve the flat plan for aggregation and partition only scheduling.
-          providers=$(jq -c '{include: [.include | group_by(.provider)[] |
-            {provider: .[0].provider, secret: .[0].secret, cells: ({include: .} | tojson)}]}' <<< "$matrix")
-          echo "providers=$providers" >> "$GITHUB_OUTPUT"
+          # Only scheduling is batched. Aggregation still uses the flat plan.
+          batches=$(python3 -m scripts.ci.matrix_batches <<< "$matrix")
+          echo "batches=$batches" >> "$GITHUB_OUTPUT"
+      - name: Set up Rust and build cache
+        if: steps.plan.outputs.enabled == 'true'
+        uses: ./.github/actions/setup-rust
+        with:
+          cache-shared-key: agent-e2e
+      - name: Build the endpoint once for this harness
+        if: steps.plan.outputs.enabled == 'true'
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: cargo build --locked --package abyss-broker --package abyss-delivery-plugin
+      - name: Share endpoint binaries within this run
+        if: steps.plan.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: endpoint
+          path: |
+            target/debug/abyss-broker
+            target/debug/abyss-delivery-plugin
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   matrix:
     needs: plan
     if: needs.plan.outputs.enabled == 'true'
-    name: ${{ matrix.provider }}
+    name: ${{ matrix.id }}
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.providers) }}
-    uses: ./.github/workflows/agent-model-provider.yml
+      matrix: ${{ fromJSON(needs.plan.outputs.batches) }}
+    uses: ./.github/workflows/agent-model-batch.yml
     with:
-      cells: ${{ matrix.cells }}
+      harness: ${{ inputs.harness }}
+      batch: ${{ matrix.id }}
+      group: ${{ matrix.group }}
+      cases: ${{ matrix.cases }}
     secrets:
       provider-key: ${{ secrets[matrix.secret] }}
 

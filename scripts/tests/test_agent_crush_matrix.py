@@ -23,7 +23,6 @@ from scripts.agent_matrix_ci.clients import HeadlessClient
 from scripts.agent_matrix_ci.crush import CrushClient, stream_usage
 from scripts.agent_matrix_ci.crush_view import wait_for_title
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -60,7 +59,7 @@ class CrushMatrixTests(unittest.TestCase):
             {case["provider"] for case in live}, {"openai", "deepseek", "kimi", "qwen"}
         )
         workflows = ROOT / ".github/workflows"
-        workflow = (workflows / "agent-model-cell.yml").read_text()
+        workflow = (workflows / "agent-model-batch.yml").read_text()
         self.assertIn("inputs.harness != 'crush'", workflow)
         self.assertIn("if: inputs.harness == 'crush'", workflow)
         self.assertIn("bash scripts/ci/install_crush.sh", workflow)
@@ -209,6 +208,7 @@ class CrushMatrixTests(unittest.TestCase):
                     command,
                     cwd=workspace,
                     input=payload,
+                    check=False,
                     text=True,
                     capture_output=True,
                     timeout=5,

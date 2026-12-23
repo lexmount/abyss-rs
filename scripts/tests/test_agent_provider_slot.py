@@ -6,11 +6,12 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.agent_matrix_ci.catalog import HARNESS_PROTOCOLS, MatrixCatalog
-from scripts.ci import provider_slot
+from scripts.ci import matrix_batches, provider_slot
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -54,7 +55,6 @@ class ProviderSlotTests(unittest.TestCase):
         self.assertIn("queue: max", selector)
         self.assertIn("cancel-in-progress: false", selector)
         for workflow, job, key, provider in (
-            ("agent-model-cell", "run", "slot", "${{ inputs.provider }}"),
             ("codex-blackbox", "sdk-inspection", "sdk-inspection-slot", "openai"),
             ("codex-blackbox", "codex-upload", "codex-upload-slot", "openai"),
             ("codex-agent-e2e", "agent-e2e", "agent-e2e-slot", "openai"),
@@ -79,31 +79,39 @@ class ProviderSlotTests(unittest.TestCase):
 
 
 class ProviderPlanTests(unittest.TestCase):
-    def test_workflow_partitions_every_enabled_case_exactly_once(self):
+    def plan(self, harness, **filters):
         workflow = (WORKFLOWS / "agent-model-matrix.yml").read_text()
         script = textwrap.dedent(
-            workflow.split("id: plan\n")[1].split("run: |\n")[1].split("\n  matrix:")[0]
+            workflow.split("id: plan\n")[1]
+            .split("run: |\n")[1]
+            .split("\n      - name:")[0]
         )
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "output"
+            env = dict(
+                os.environ,
+                HARNESS=harness,
+                FORK="false",
+                SKIP="false",
+                MODEL="",
+                PROTOCOL="",
+                PROVIDER="",
+                ABYSS_E2E_MODELS="",
+                ABYSS_E2E_ENDPOINTS="",
+                GITHUB_OUTPUT=str(output),
+                GITHUB_STEP_SUMMARY=str(Path(root) / "summary"),
+                GITHUB_ACTOR="test",
+                GITHUB_SHA="test",
+            )
+            env.update(filters)
+            subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
+            return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_workflow_partitions_every_enabled_case_exactly_once(self):
+        workload = Counter()
         for harness in HARNESS_PROTOCOLS:
-            with self.subTest(harness=harness), tempfile.TemporaryDirectory() as root:
-                output = Path(root) / "output"
-                env = dict(
-                    os.environ,
-                    HARNESS=harness,
-                    FORK="false",
-                    SKIP="false",
-                    MODEL="",
-                    PROTOCOL="",
-                    PROVIDER="",
-                    ABYSS_E2E_MODELS="",
-                    ABYSS_E2E_ENDPOINTS="",
-                    GITHUB_OUTPUT=str(output),
-                    GITHUB_STEP_SUMMARY=str(Path(root) / "summary"),
-                )
-                subprocess.run(["bash", "-c", script], cwd=ROOT, env=env, check=True)
-                records = dict(
-                    line.split("=", 1) for line in output.read_text().splitlines()
-                )
+            with self.subTest(harness=harness):
+                records = self.plan(harness)
                 planned = json.loads(records["matrix"])["include"]
                 self.assertCountEqual(
                     planned,
@@ -114,10 +122,89 @@ class ProviderPlanTests(unittest.TestCase):
                         and case.provider != "glm"
                     ],
                 )
+                by_id = {cell["id"]: cell for cell in planned}
                 scheduled = []
-                for group in json.loads(records["providers"])["include"]:
-                    for cell in json.loads(group["cells"])["include"]:
-                        self.assertEqual(cell["provider"], group["provider"])
-                        self.assertEqual(cell["secret"], group["secret"])
+                batches = json.loads(records["batches"])["include"]
+                self.assertEqual(len({batch["id"] for batch in batches}), len(batches))
+                for batch in batches:
+                    for case_id in batch["cases"].split():
+                        cell = by_id[case_id]
+                        self.assertIn(
+                            batch["group"],
+                            provider_slot.provider_groups(cell["provider"]),
+                        )
+                        self.assertEqual(cell["secret"], batch["secret"])
+                        workload[batch["group"]] += 1
                         scheduled.append(cell)
                 self.assertCountEqual(scheduled, planned)
+        self.assertEqual(sum(workload.values()), 55)
+        self.assertEqual(sorted(workload.values())[-3:], [6, 8, 8])
+
+    def test_batches_share_native_provider_locks(self):
+        caller = (WORKFLOWS / "agent-model-matrix.yml").read_text()
+        self.assertIn("group: ${{ matrix.group }}", caller)
+        workflow = (WORKFLOWS / "agent-model-batch.yml").read_text()
+        self.assertIn("group: ${{ inputs.group }}", workflow)
+        self.assertIn("queue: max", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
+
+    def test_skips_and_dispatch_filters(self):
+        for options in (
+            {"FORK": "true"},
+            {"SKIP": "true"},
+            {"PROVIDER": "glm"},
+            {"PROVIDER": "anthropic"},
+        ):
+            records = self.plan("hermes", **options)
+            self.assertEqual(records["enabled"], "false")
+            self.assertNotIn("batches", records)
+        selected = self.plan(
+            "hermes", PROVIDER="deepseek", MODEL="deepseek-flash", PROTOCOL="chat"
+        )
+        (case,) = json.loads(selected["matrix"])["include"]
+        (batch,) = json.loads(selected["batches"])["include"]
+        self.assertEqual(batch["cases"], case["id"])
+
+    def test_large_model_overrides_rotate_bounded_batches(self):
+        overrides = {"deepseek": {"responses": [f"model-{i}" for i in range(19)]}}
+        cases = MatrixCatalog(json.dumps(overrides)).cases(
+            harness="codex", provider="deepseek"
+        )
+        batches = matrix_batches.batches([case.as_dict() for case in cases])
+        self.assertEqual([len(b["cases"].split()) for b in batches], [6, 6, 6, 1])
+        self.assertEqual(
+            [b["group"] for b in batches], [BASE + "-2", BASE + "-3", BASE, BASE + "-2"]
+        )
+        self.assertEqual(
+            [c for b in batches for c in b["cases"].split()], [c.id for c in cases]
+        )
+
+    def test_batch_runs_every_case_and_preserves_failures(self):
+        workflow = (WORKFLOWS / "agent-model-batch.yml").read_text()
+        script = textwrap.dedent(
+            workflow.split("MATRIX_CASES:")[1]
+            .split("run: |\n")[1]
+            .split("\n      - name:")[0]
+        )
+        cases = MatrixCatalog().cases(harness="codex", provider="deepseek")
+        with tempfile.TemporaryDirectory() as root:
+            env = {
+                "PATH": os.environ["PATH"],
+                "RUNNER_TEMP": root,
+                "MATRIX_CASES": " ".join(c.id for c in cases),
+            }
+            # The real CLI must emit both failure reports without a credential.
+            result = subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", script],
+                cwd=ROOT,
+                env=env,
+                check=False,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            for case in cases:
+                path = Path(root) / "cells" / case.id / "artifacts/result.json"
+                report = json.loads(path.read_text())
+                self.assertEqual(report["case"], case.as_dict())
+                self.assertEqual(report["status"], "error")
+                self.assertIn(case.secret, report["error"])

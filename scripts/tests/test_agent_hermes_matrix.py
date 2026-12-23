@@ -185,7 +185,7 @@ class HermesClientTests(unittest.TestCase):
             "GITHUB_PATH",
         ):
             self.assertIn(expected, script)
-        workflow = (ROOT / ".github/workflows/agent-model-cell.yml").read_text()
+        workflow = (ROOT / ".github/workflows/agent-model-batch.yml").read_text()
         self.assertIn("if: inputs.harness != 'hermes'", workflow)
         self.assertIn("if: inputs.harness == 'hermes'", workflow)
         self.assertIn("bash scripts/ci/install_hermes.sh", workflow)
