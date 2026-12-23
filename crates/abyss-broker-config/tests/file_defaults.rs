@@ -76,6 +76,16 @@ fn grok_build_defaults_select_inference_hosts_and_leave_login_alone() {
 }
 
 #[test]
+fn freebuff_is_observed_by_default_without_a_custom_matcher() {
+    let seeded: RuntimePolicyFile =
+        toml::from_str(abyss_broker_config::runtime::CLI_DEFAULTS).unwrap();
+    seeded.validate().unwrap();
+    let config = &seeded.hooks.harness_usage.config;
+    assert!(config.enabled_for_harness("freebuff"));
+    assert!(config.harnesses["freebuff"].matchers.is_empty());
+}
+
+#[test]
 fn copilot_cli_defaults_select_copilot_api_hosts_and_leave_github_sign_in_alone() {
     let seeded: RuntimePolicyFile =
         toml::from_str(abyss_broker_config::runtime::CLI_DEFAULTS).unwrap();

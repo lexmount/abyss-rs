@@ -11,6 +11,7 @@ mod copilot_cli;
 mod crush;
 mod cursor;
 mod deepseek_harness;
+mod freebuff;
 mod grok_build;
 mod hermes;
 mod kimi_code;
@@ -93,6 +94,7 @@ impl HarnessRegistry {
             &deepseek_harness::DeepSeekHarnessDetector,
             &hermes::HermesDetector,
             &grok_build::GrokBuildDetector,
+            &freebuff::FreebuffDetector,
             &cursor::CursorDetector,
             &workbuddy::WorkBuddyDetector,
             &opencode::OpenCodeDetector,

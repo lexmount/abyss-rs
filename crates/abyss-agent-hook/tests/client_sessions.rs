@@ -43,6 +43,8 @@ mod continue_cli;
 mod copilot_cli;
 #[path = "client_sessions/crush.rs"]
 mod crush;
+#[path = "client_sessions/freebuff.rs"]
+mod freebuff;
 #[path = "client_sessions/grok_build.rs"]
 mod grok_build;
 #[path = "client_sessions/hermes.rs"]
