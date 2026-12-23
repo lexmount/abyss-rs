@@ -404,6 +404,58 @@ def check_freebuff(broker, plugin):
     assert len(set(sessions)) == 3, sessions
 
 
+def check_muse(broker, plugin):
+    """Check that Muse Code's agent tree reaches plugins as one session."""
+
+    def send(headers):
+        body = json.dumps({"model": "requested", "input": "hello"})
+        client = http.client.HTTPConnection(*broker.address, timeout=5)
+        try:
+            client.request(
+                "POST",
+                "http://plain.invalid:80/v1/responses",
+                body,
+                {
+                    "User-Agent": "muse-build/1.4.14 (non-interactive; linux-x86_64)",
+                    **headers,
+                },
+            )
+            response = client.getresponse()
+            assert response.status == 200
+            response.read()
+        finally:
+            client.close()
+
+    main = {
+        "x-tbh-session-id": "muse-root",
+        "x-tbh-thread-id": "muse-root",
+        "x-tbh-root-session-id": "muse-root",
+    }
+    child = {
+        "x-tbh-session-id": "muse-child",
+        "x-tbh-thread-id": "muse-child",
+        "x-tbh-root-session-id": "muse-root",
+        "x-tbh-parent-thread-id": "muse-root",
+    }
+    summary = {
+        "x-tbh-session-id": "muse-summary",
+        "x-tbh-invocation-kind": "side_call:summarizer",
+    }
+    for headers, session, subagent, purpose in [
+        (main, "muse-root", None, None),
+        (child, "muse-root", "muse-child", None),
+        (summary, "muse-summary", None, "compaction"),
+    ]:
+        events = plugin.observe(lambda: send(headers), 2)
+        assert [event["side"] for event in events] == ["request", "response"]
+        for event in events:
+            assert event["agent"] == {"name": "muse-code", "version": "1.4.14"}
+            assert event["session_id"] == session
+            assert event.get("subagent_id") == subagent
+            assert event.get("parent_subagent_id") is None
+            assert event.get("purpose") == purpose
+
+
 def checks(broker, origin, endpoint):
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
@@ -434,6 +486,7 @@ def checks(broker, origin, endpoint):
             check_droid_responses_session(broker, plugin)
             check_continue(broker, plugin)
             check_freebuff(broker, plugin)
+            check_muse(broker, plugin)
             current = []
             for path, content in cases:
                 content = dict(content, model=" requested ")
@@ -500,7 +553,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI, Droid, DSH, Freebuff, Goose, Kilo Code and OpenCode attribution, Droid Responses sessions, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, Droid, DSH, Freebuff, Goose, Kilo Code, Muse Code and OpenCode attribution, Droid Responses sessions, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

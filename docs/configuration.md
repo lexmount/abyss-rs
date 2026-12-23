@@ -283,6 +283,12 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[Muse Code](observe-muse-code.md) (`muse`) is enabled by default as `muse-code`.
+Its User-Agent identifies the client, and its root session header keeps subagents
+and background reminder agents in the conversation that started them. Existing
+custom matchers for `muse-code` replace built-in detection. A source matcher that
+selects a different custom name also retains its priority.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing

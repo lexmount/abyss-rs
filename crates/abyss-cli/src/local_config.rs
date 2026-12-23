@@ -343,6 +343,7 @@ mod tests {
             BuiltInHarness::AntigravityDesktop,
             BuiltInHarness::ContinueCli,
             BuiltInHarness::MimoCode,
+            BuiltInHarness::MuseCode,
         ] {
             let entry = &policy.hooks.harness_usage.config.harnesses[harness.id()];
             assert_eq!(entry.enabled, Some(true));
@@ -384,6 +385,7 @@ mod tests {
                 "workspace.eu-central-1.maas.aliyuncs.com",
                 "workspace.ap-northeast-1.maas.aliyuncs.com",
                 "workspace.cn-hongkong.maas.aliyuncs.com",
+                "api.meta.ai",
             ] {
                 assert_eq!(
                     policy.decide(Some(host)).action(),
@@ -425,6 +427,11 @@ mod tests {
                 "cline.bot",
                 "app.cline.bot",
                 "api.cline.bot.example",
+                // Muse Code's browser sign-in uses a host apart from the model API.
+                "auth.meta.com",
+                "dev.meta.ai",
+                "meta.ai",
+                "api.meta.ai.example",
                 "example.com",
             ] {
                 assert_eq!(

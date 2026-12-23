@@ -96,6 +96,7 @@ fn cli_harnesses_have_stable_ids_and_use_builtin_detectors_by_default() {
         (BuiltInHarness::Droid, "droid"),
         (BuiltInHarness::KilocodeCli, "kilocode-cli"),
         (BuiltInHarness::MimoCode, "mimo-code"),
+        (BuiltInHarness::MuseCode, "muse-code"),
     ] {
         assert_eq!(harness.id(), id);
         assert!(config.enabled_for_harness(id), "{id}");
