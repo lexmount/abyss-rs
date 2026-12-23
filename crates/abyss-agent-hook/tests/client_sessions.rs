@@ -39,6 +39,8 @@ mod claude;
 mod cline_cli;
 #[path = "client_sessions/continue_cli.rs"]
 mod continue_cli;
+#[path = "client_sessions/copilot_cli.rs"]
+mod copilot_cli;
 #[path = "client_sessions/crush.rs"]
 mod crush;
 #[path = "client_sessions/freebuff.rs"]

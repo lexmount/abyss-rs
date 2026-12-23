@@ -168,6 +168,7 @@ async fn other_clients_do_not_gain_a_session_from_the_affinity_header() {
     for (user_agent, name) in [
         ("opencode/latest/1.19.4/cli", "opencode"),
         ("Charm-Crush/v1.1.0", "crush"),
+        ("copilot-agent-runtime/1.0.129", "copilot-cli"),
         ("ai-sdk/openai-compatible/1.2.3/freebuff-byok", "freebuff"),
         ("kimi-code-cli/2.10.2", "kimi-code"),
         ("deepseek-harness/0.2.0", "deepseek-harness"),

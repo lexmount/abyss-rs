@@ -7,6 +7,7 @@ mod claude_desktop;
 mod cline_cli;
 mod codex;
 mod continue_cli;
+mod copilot_cli;
 mod crush;
 mod cursor;
 mod deepseek_harness;
@@ -99,6 +100,7 @@ impl HarnessRegistry {
             &workbuddy::WorkBuddyDetector,
             &opencode::OpenCodeDetector,
             &crush::CrushDetector,
+            &copilot_cli::CopilotCliDetector,
             &antigravity::AntigravityDetector,
             &kimi_code::KimiCodeDetector,
             &kiro_cli::KiroCliDetector,

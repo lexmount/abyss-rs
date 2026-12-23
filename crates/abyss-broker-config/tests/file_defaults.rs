@@ -1,6 +1,7 @@
 //! Check the distinct defaults for a standalone broker and the CLI editing the same file.
 
 use abyss_broker_config::{runtime::RuntimePolicyFile, startup::BrokerConfig};
+use abyss_mitm::TlsDecryptionAction;
 use std::path::Path;
 
 #[test]
@@ -66,7 +67,7 @@ fn grok_build_defaults_select_inference_hosts_and_leave_login_alone() {
             .find(|rule| rule.id == "decrypt-grok-build")
             .unwrap();
         assert!(rule.enabled);
-        assert_eq!(rule.action, abyss_mitm::TlsDecryptionAction::Intercept);
+        assert_eq!(rule.action, TlsDecryptionAction::Intercept);
         assert_eq!(
             rule.destination_hosts,
             ["cli-chat-proxy.grok.com", "api.x.ai"]
@@ -82,4 +83,61 @@ fn freebuff_is_observed_by_default_without_a_custom_matcher() {
     let config = &seeded.hooks.harness_usage.config;
     assert!(config.enabled_for_harness("freebuff"));
     assert!(config.harnesses["freebuff"].matchers.is_empty());
+}
+
+#[test]
+fn copilot_cli_defaults_select_copilot_api_hosts_and_leave_github_sign_in_alone() {
+    let seeded: RuntimePolicyFile =
+        toml::from_str(abyss_broker_config::runtime::CLI_DEFAULTS).unwrap();
+    let mut omitted: RuntimePolicyFile = toml::from_str("schema_version = 1").unwrap();
+    omitted.apply_cli_defaults();
+    for policy in [seeded, omitted] {
+        policy.validate().unwrap();
+        assert!(
+            policy
+                .hooks
+                .harness_usage
+                .config
+                .enabled_for_harness("copilot-cli")
+        );
+        let mut tls = policy.mitm.unwrap().tls_decryption;
+        let hosts = [
+            "api.githubcopilot.com",
+            "api.individual.githubcopilot.com",
+            "api.business.githubcopilot.com",
+            "api.enterprise.githubcopilot.com",
+        ];
+        for host in hosts {
+            assert_eq!(
+                tls.decide(Some(host)).action(),
+                TlsDecryptionAction::Intercept,
+                "{host}"
+            );
+        }
+        for host in [
+            "github.com",
+            "api.github.com",
+            "api.githubcopilot.com.example",
+        ] {
+            assert_eq!(
+                tls.decide(Some(host)).action(),
+                TlsDecryptionAction::Passthrough,
+                "{host}"
+            );
+        }
+        let rule = tls
+            .rules
+            .iter_mut()
+            .find(|rule| rule.id == "decrypt-github-copilot")
+            .unwrap();
+        assert_eq!(rule.destination_hosts, hosts);
+        rule.enabled = false;
+        for host in hosts {
+            assert_eq!(
+                tls.decide(Some(host)).action(),
+                TlsDecryptionAction::Passthrough,
+                "{host}"
+            );
+        }
+    }
 }

@@ -248,6 +248,12 @@ session handling](opencode.md), including the limits of user-turn attribution.
 User-Agent identifies the client, and `x-session-id` groups its requests.
 Existing custom matchers for `crush` take precedence over built-in detection.
 
+[GitHub Copilot CLI](observe-github-copilot-cli.md) is enabled by default as
+`copilot-cli`. Its `copilot-agent-runtime/` User-Agent identifies the client on
+the Copilot API and on BYOK providers, and `X-Client-Session-Id` groups its
+requests. Existing custom matchers for `copilot-cli` take precedence over
+built-in detection.
+
 [Continue CLI](observe-continue-cli.md) (`cn`) is enabled by default as
 `continue-cli`. The opening sentence of its system prompt identifies the client.
 Session IDs follow the selected provider protocol's standard rules, including

@@ -263,8 +263,11 @@ def verify(distribution, root):
             term.wait("Observed agents")
             term.key("3")
             term.wait("Mixed")
+            term.wait("continue-cli")
+            term.wait("copilot-cli")
             term.wait("kimi-code")
             term.wait("kiro-cli")
+            term.wait("mimo-code")
             startup = json.loads((root / "runtime/startup-info.json").read_text())
             url = f"http://{startup['api_addr']}/v1/hooks/config"
             auth = "Bearer " + (root / "runtime/broker.token").read_text().strip()

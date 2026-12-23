@@ -40,6 +40,8 @@ pub enum BuiltInHarness {
     Crush,
     /// Cline terminal client.
     ClineCli,
+    /// GitHub Copilot CLI model traffic.
+    CopilotCli,
     /// Google Antigravity CLI traffic.
     AntigravityCli,
     /// Google Antigravity desktop app traffic.
@@ -71,6 +73,7 @@ impl BuiltInHarness {
             Self::ClineCli => "cline-cli",
             Self::OpenCode => "opencode",
             Self::Crush => "crush",
+            Self::CopilotCli => "copilot-cli",
             Self::AntigravityCli => "antigravity-cli",
             Self::AntigravityDesktop => "antigravity-desktop",
             Self::ContinueCli => "continue-cli",
@@ -113,6 +116,7 @@ impl HarnessId {
                 | "cline-cli"
                 | "opencode"
                 | "crush"
+                | "copilot-cli"
                 | "antigravity"
                 | "continue-cli"
                 | "mimo-code"
