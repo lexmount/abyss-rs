@@ -33,19 +33,19 @@ Before this change, Abyss therefore reported these calls as `claude-code` or
 - A system prompt that opens with one of omp's built-in prompts. The two Claude
   Code blocks may come first. A Claude Code prompt that quotes or appends omp's
   text does not match. The list covers the agent prompt, which subagents share,
-  and the auxiliary calls a session makes on its own: titles and title cards,
-  subagent, background-agent and plan names, conversation summaries, step
-  captions, job captions and widgets, and the `omp commit` agent.
+  the advisor, the `omp commit` agent, and calls a session makes on its own:
+  titles and title cards, subagent, background-agent and plan names, conversation
+  summaries, step captions, job captions and widgets, and project memory.
 
 Pi sends neither marker, so its traffic is not attributed to `oh-my-pi`. The
 version is unset when only the prompt matches, because the User-Agent then names
 the presented client's version.
 
 When omp matches, the registry drops the `claude-code` and `codex` matches that
-its compatibility headers produce. This happens before policy filtering:
-for every call recognized as omp, disabling `oh-my-pi` does not relabel it, and
-disabling `claude-code` or `codex` does not hide it. Other header identities and configured source
-matchers still come first.
+its compatibility headers produce. This happens before policy filtering: for
+every call recognized as omp, disabling `oh-my-pi` does not relabel it, and
+disabling `claude-code` or `codex` does not hide it. Other header identities and
+configured source matchers still come first.
 
 Response inspection chooses its client before the exchange completes. Requests
 that look like Claude Code now wait for their decoded body there, as Kiro CLI
@@ -78,7 +78,8 @@ omp's Codex `thread-id` is random, so it is not read as a subagent.
 ## Limits
 
 - omp stores each subagent as a session of its own and sends that session's ID
-  without naming the parent. Abyss shows it as a separate session.
+  without naming the parent. Abyss shows it as a separate session. The optional
+  advisor also uses its own session ID.
 - A title request uses a new ID of its own and appears as a separate `oh-my-pi`
   session. `--no-title` avoids it.
 - On Messages, and in some other requests, omp puts a `<system-reminder>` with
@@ -87,10 +88,12 @@ omp's Codex `thread-id` is random, so it is not read as a subagent.
 - When omp presents another client and its prompt is replaced
   (`--system-prompt`, `SYSTEM.md`) or the captured body is incomplete, nothing
   identifies omp. Messages requests are then reported as `claude-code`, and
-  GitHub Copilot requests are not observed. The same applies to omp's built-in
-  prompts that are too generic to match: web search, image description, memory
-  extraction, speech rewriting, agent creation and the non-agentic commit
-  messages.
+  GitHub Copilot requests are not observed.
+- The same applies to built-in calls whose prompt is too generic to match or that
+  send no system prompt. Examples are web search, image description, general
+  memory extraction, speech rewriting, agent creation, non-agentic commit
+  messages, edit repair and prompted judgments. A new omp release can add others
+  or reword a recognized prompt.
 - Only the Codex backend marks compaction. On other providers a conversation
   summary is an ordinary call of its session.
 - omp also presents first-party clients for Kiro, Antigravity, Cursor, Devin,
@@ -125,7 +128,9 @@ is usually excluded by `NO_PROXY`.
   replay recorded sessions
   ([fixture](../crates/abyss-agent-hook/tests/fixtures/oh_my_pi/exchanges.jsonl))
   for Chat Completions, Responses and both Messages shapes. Each session has two
-  turns with a `read` call and was resumed in a new process. The tests check
+  turns with a `read` call and was resumed in a new process. A separate
+  [recording](../crates/abyss-agent-hook/tests/fixtures/oh_my_pi/compaction.jsonl)
+  holds a `/compact` summary request with a fixed reply. The tests check
   attribution, session, tools, replies and usage, then precedence, capture policy
   and custom matchers.
 - The [broker black box](../scripts/blackbox_oh_my_pi.py) sends the same

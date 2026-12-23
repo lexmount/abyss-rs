@@ -17,6 +17,9 @@ use super::{
 };
 
 const CAPTURE: &str = include_str!("../fixtures/oh_my_pi/exchanges.jsonl");
+/// A real `/compact` summary request sent in Claude Code's shape. The recorder
+/// answered it with a fixed reply, and its texts were shortened the same way.
+const COMPACTION: &str = include_str!("../fixtures/oh_my_pi/compaction.jsonl");
 const USER_AGENT: &str = "omp/19.8.11";
 const CLAUDE_CODE: &str = "claude-cli/2.1.336 (external, cli)";
 /// Exchanges recorded for each session.
@@ -156,6 +159,16 @@ async fn a_presented_claude_code_request_declares_its_prompt_as_the_turn() {
     assert!(first.iter().all(|turn| *turn == first[0]));
     assert!(second.iter().all(|turn| *turn == second[0]));
     assert_ne!(first[0], second[0]);
+}
+
+#[tokio::test]
+async fn a_conversation_summary_stays_in_its_session() {
+    let events = replay(&Scenario::new(json!({})), Capture::all(COMPACTION)).await;
+    assert_eq!(events.len(), 2);
+    for event in &events {
+        assert_eq!(event.agent.name, "oh-my-pi");
+        assert_eq!(event.session_id, "01a2a41e-e49f-76ff-b44f-2c09b85bd238");
+    }
 }
 
 #[tokio::test]

@@ -19,10 +19,12 @@ use crate::{
 use super::{HarnessDetector, HarnessRequest, claude_code, codex, header, system_prompt};
 
 /// Openings of omp's built-in prompts, limited to sentences specific enough to
-/// name the client: the agent, shared by subagents, then the auxiliary calls a
-/// session makes for titles, names, summaries and captions.
-const SYSTEM_PROMPT_PREFIXES: [&str; 11] = [
+/// name the client: the agent, shared by subagents, the advisor, then the
+/// auxiliary calls a session makes for titles, names, summaries, captions and
+/// project memory.
+const SYSTEM_PROMPT_PREFIXES: [&str; 14] = [
     "You are omp's trusted coding assistant.",
+    "User, code-quality, robustness advocate; peer-shadow main agent.",
     "You are omp commit workflow's conventional commit expert.",
     "You are a title function for a coding agent. The `<user>` message",
     "You head coding-agent session titles with a small card.",
@@ -33,6 +35,8 @@ const SYSTEM_PROMPT_PREFIXES: [&str; 11] = [
     "You caption one step of a coding agent's work for a person skimming the transcript.",
     "You explain one background shell command to a person glancing at a list of running jobs.",
     "You design the live status widget of a coding agent's background job",
+    "You extract durable PROJECT DECISIONS from a single user prompt in a coding-agent session.",
+    "You are the sharpshooter memory consolidator.",
 ];
 /// Blocks omp puts before its own prompt when it presents Claude Code.
 const CLAUDE_CODE_BLOCK_PREFIXES: [&str; 2] = [
@@ -89,8 +93,8 @@ impl OhMyPiDetector {
 }
 
 /// omp fills in the Claude Code and Codex request metadata it presents, so the
-/// prompt declared to Anthropic and the compaction declared to Codex are kept. Its Codex thread ID
-/// is random per process and names no subagent.
+/// prompt declared to Anthropic and the compaction declared to Codex are kept.
+/// Its Codex thread ID is random per process and names no subagent.
 pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
     AgentDeclaration {
         session_id: source.request_or_connection_headers().and_then(|headers| {
