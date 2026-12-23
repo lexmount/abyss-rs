@@ -40,8 +40,8 @@ identifier from metadata. This also covers gateways that send both fields or
 omit the expected one. The protocol parser retains its ordinary fallback
 when validation fails.
 
-The Messages session chain consults it directly after Claude Code's metadata.
-Two neighbors determine that position:
+The Messages parser checks the Kimi key after trying Claude Code's JSON
+metadata. The ordering protects two existing behaviors.
 
 - Client-specific session headers come first, so existing harnesses keep their
   results.
@@ -50,7 +50,7 @@ Two neighbors determine that position:
   call with a `session_id` argument move the rest of a Kimi conversation to
   another session.
 
-Harness identification, protocol parsing, token accounting, the event schema
+Harness identification, message content, token accounting, the event schema
 and the default policy do not change. Events stored before the upgrade keep
 their old session ID.
 
@@ -60,8 +60,8 @@ their old session ID.
   User-Agent product. Such a client no longer declares itself as Kimi Code and
   is not recognized.
 - The recorded sessions use the default protocol of the `kimi`, `openai`,
-  `openai_responses` and `anthropic` provider types. For the `kimi` type on
-  Messages and Responses, only the request fields above were checked.
+  `openai_responses` and `anthropic` provider types. Live runs additionally
+  cover both protocol overrides on the `kimi` provider.
 - `bedrock`, `google-genai` and `vertexai` provider entries were not recorded.
 - The subscription endpoint `api.kimi.com` needs its own TLS rule, as described
   in the [setup guide](observe-kimi-code.md).
@@ -82,5 +82,11 @@ cargo test --locked -p abyss-agent-hook kimi
 cargo test --locked -p abyss-broker --test broker_cli_blackbox kimi
 ```
 
-[PR #160](https://github.com/lexmount/abyss-rs/pull/160) records the live runs of Kimi Code, Codex and DSH through the
-broker, delivery plugin and backend.
+[PR #160](https://github.com/lexmount/abyss-rs/pull/160) records the live runs
+through the broker, delivery plugin and SQLite backend. Two new conversations
+read different files on one Messages endpoint. Resuming the first one to read
+a third file grew its event count from four to eight. All four events of the
+other conversation retained their IDs. The same cross-process check now
+covers both Messages and Responses overrides on the `kimi` provider with a
+local model. The earlier override checks inspected only request fields.
+Codex and DSH provide separate controls on the same model.

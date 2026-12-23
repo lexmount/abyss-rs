@@ -10,7 +10,7 @@ use std::{
 use serde_json::json;
 
 use super::{
-    BrokerProcess, HTTP_TIMEOUT, REST_TIMEOUT, loopback_ephemeral_addr, read_plugin_frame,
+    BrokerProcess, HTTP_TIMEOUT, REST_TIMEOUT, entry, loopback_ephemeral_addr, read_plugin_frame,
     reserve_api_loopback_addr, write_plugin_frame,
 };
 
@@ -137,21 +137,12 @@ fn captured_kimi_code_sessions_reach_plugin_as_the_cli_recorded_them() {
             usage["cache_read"]
         );
         assert_eq!(response["token_usage"]["output_tokens"], usage["output"]);
-        let find = |event: &serde_json::Value, role: &str| {
-            event["conversation"]["entries"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|entry| entry["role"] == role)
-                .cloned()
-                .unwrap()
-        };
-        let call = find(&response, "tool_call");
+        let call = entry(&response, "tool_call");
         assert_eq!(call["call_id"], step["calls"][0]["id"], "tool call ID");
         assert_eq!(call["name"], step["calls"][0]["name"], "tool name");
         // The first turn's result is part of the resumed request's history.
         assert_eq!(
-            find(&request, "tool_result")["text"],
+            entry(&request, "tool_result")["text"],
             fixture["record"]["steps"][0]["calls"][0]["result"],
             "tool result"
         );
@@ -260,16 +251,6 @@ impl StreamScenario<'_> {
             );
         }
         self.verify_events(&request, &response);
-        let call = response["conversation"]["entries"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["role"] == "tool_call")
-            .expect("the tool call must survive delivery");
-        assert_eq!(
-            call["call_id"], self.call_id,
-            "empty argument-only metadata must not erase the tool call ID"
-        );
     }
 
     fn verify_events(&self, request: &serde_json::Value, response: &serde_json::Value) {
@@ -306,12 +287,11 @@ impl StreamScenario<'_> {
             entries[0]["text"], self.thinking,
             "thinking fragments must be assembled once"
         );
-        let call = entries
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["role"] == "tool_call")
-            .expect("the tool call must survive delivery");
+        let call = entry(response, "tool_call");
+        assert_eq!(
+            call["call_id"], self.call_id,
+            "empty argument-only metadata must not erase the tool call ID"
+        );
         assert_eq!(
             call["name"], self.tool_name,
             "tool name must survive delivery"

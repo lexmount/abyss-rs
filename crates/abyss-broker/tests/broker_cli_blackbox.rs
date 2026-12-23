@@ -757,6 +757,17 @@ fn broker_plugin_named_pipe_accepts_a_v1_session_and_closes_it_on_shutdown() {
 }
 
 #[cfg(unix)]
+/// The first conversation entry of `event` in `role`.
+fn entry<'a>(event: &'a Value, role: &str) -> &'a Value {
+    event["conversation"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["role"] == role)
+        .unwrap_or_else(|| panic!("the event must carry a {role} entry"))
+}
+
+#[cfg(unix)]
 fn read_plugin_event(stream: &mut std::os::unix::net::UnixStream) -> Value {
     let mut frame = read_plugin_frame(stream);
     assert_eq!(

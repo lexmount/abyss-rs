@@ -63,4 +63,4 @@ cargo test --locked -p abyss-broker --test broker_cli_blackbox kimi
 ```
 
 The PR records the live CLI, DSH and Codex results from a local broker,
-delivery plugin, SQLite backend and dashboard.
+delivery plugin and SQLite backend.

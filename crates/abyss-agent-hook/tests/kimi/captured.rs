@@ -70,7 +70,7 @@ impl Captured {
         .map(|fixture| serde_json::from_str(fixture).unwrap())
     }
 
-    async fn replay(&self) -> Vec<AgentEvent> {
+    async fn replay(&self) -> Box<[AgentEvent]> {
         let scenario = KimiScenario::new(HooksConfig::default());
         for exchange in &self.exchanges {
             let client = exchange
@@ -89,7 +89,7 @@ impl Captured {
                 )
                 .await;
         }
-        std::mem::take(&mut *scenario.sink.events.lock())
+        std::mem::take(&mut *scenario.sink.events.lock()).into_boxed_slice()
     }
 }
 

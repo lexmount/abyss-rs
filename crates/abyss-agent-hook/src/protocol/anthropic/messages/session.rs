@@ -43,7 +43,7 @@ fn provider_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
 fn metadata_session_id(headers: &HeaderMap, payload: &Value) -> Option<String> {
     let user_id = payload.pointer("/metadata/user_id")?.as_str()?;
     // Claude Code encodes a JSON object here. Kimi Code sends a bare session key.
-    serde_json::from_str::<Value>(user_id)
+    serde_json::from_str::<Value>(user_id.trim())
         .ok()
         .and_then(|metadata| string_field(&metadata, "session_id").map(str::to_owned))
         .or_else(|| crate::kimi_code::session_id(headers, user_id).map(str::to_owned))
