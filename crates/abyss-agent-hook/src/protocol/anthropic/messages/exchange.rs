@@ -5,7 +5,9 @@ use http::Method;
 use serde_json::Value;
 
 use super::{
-    model::ParsedAnthropicMessagesExchange, parser::MessagesParser, session::anthropic_session_id,
+    model::ParsedAnthropicMessagesExchange,
+    parser::MessagesParser,
+    session::{MessagesSessionFallback, anthropic_session_id},
 };
 use crate::protocol::{
     model::{request::RequestContent, response::ResponseContent},
@@ -20,10 +22,10 @@ use crate::protocol::{
 #[must_use]
 pub fn parse_anthropic_messages_exchange(
     exchange: &HttpExchange,
-    session_hint: Option<&str>,
+    fallback: Option<MessagesSessionFallback<'_>>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
     parse_http_exchange::<MessagesParser, _, _>(exchange, |exchange, request, response| {
-        assemble_exchange(exchange, request, response, session_hint)
+        assemble_exchange(exchange, request, response, fallback)
     })
 }
 
@@ -31,7 +33,7 @@ fn assemble_exchange(
     exchange: &HttpExchange,
     request: RequestContent,
     response: ResponseContent,
-    session_hint: Option<&str>,
+    fallback: Option<MessagesSessionFallback<'_>>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
     let Some(host) = request_host(exchange.request.headers(), exchange.request.uri())
         .or_else(|| flow_server_name(&exchange.flow))
@@ -78,7 +80,8 @@ fn assemble_exchange(
             headers,
             request_json.unwrap_or(&Value::Null),
             &host,
-            session_hint,
+            &request_hash,
+            fallback,
         ),
         request_hash,
         request_conversation,

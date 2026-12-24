@@ -5,6 +5,7 @@ The fixture holds one resumed session per wire format. The desktop host sends th
 same headers with another title, so a request with that title is replayed too.
 """
 
+import hashlib
 import http.client
 import json
 import tempfile
@@ -145,12 +146,12 @@ def tool_results(exchange):
                     yield block["tool_use_id"]
 
 
-def check(exchange, request, response):
+def check(exchange, request, response, session_id):
     calls, text, usage = REPLIES[exchange["path"]](exchange)
     for side, event in (("request", request), ("response", response)):
         assert event["side"] == side
         assert event["agent"] == AGENT, event["agent"]
-        assert event["session_id"] == exchange["headers"]["x-session-id"]
+        assert event["session_id"] == session_id
         assert event["turn_id"] == exchange["headers"]["x-query-id"]
     entries = response["conversation"]["entries"]
     assert [
@@ -180,7 +181,8 @@ def main():
         "headers": exchanges[0]["headers"] | {"x-title": "Z Code@electron"}
     }
     other = exchanges[0] | {
-        "headers": exchanges[0]["headers"] | {"user-agent": "opencode/latest/1.19.4/cli"}
+        "headers": exchanges[0]["headers"]
+        | {"user-agent": "opencode/latest/1.19.4/cli"}
     }
     with ExitStack() as stack:
         origin = stack.enter_context(closing(LocalServer(RecordedProvider)))
@@ -196,15 +198,27 @@ def main():
         endpoint = json.loads((root / "startup.json").read_text())["plugin_endpoint"]
         plugin = stack.enter_context(closing(Plugin(endpoint, False)))
 
-        def observe(exchange):
+        def observe(exchange, session_id):
             origin.exchange = exchange
-            check(exchange, *plugin.observe(partial(send, broker, exchange), 2))
+            events = plugin.observe(partial(send, broker, exchange), 2)
+            check(exchange, *events, session_id)
 
         # An event of the unobserved call would arrive before the recorded ones.
         origin.exchange = desktop
         send(broker, desktop)
         for exchange in exchanges:
-            observe(exchange)
+            observe(exchange, exchange["headers"]["x-session-id"])
+
+        # Keep the same recorded response while varying only request identity.
+        messages = next(e for e in exchanges if e["path"] == "/v1/messages")
+        headers = messages["headers"].copy()
+        session = headers.pop("x-session-id")
+        observe(messages | {"headers": headers}, session)
+        body = messages["request"].copy()
+        del body["metadata"]
+        anonymous = messages | {"headers": headers, "request": body}
+        wire = "\0".join(("POST", "plain.invalid", messages["path"], json.dumps(body)))
+        observe(anonymous, "flow-" + hashlib.sha256(wire.encode()).hexdigest()[:16])
 
         # A disabled harness is silent. The other client's events would follow
         # any event of the disabled call.
@@ -220,4 +234,6 @@ def main():
 
 if __name__ == "__main__":
     main()
-    print("PASS: ZCode CLI sessions, turns, tools, replies, usage and capture switch")
+    print(
+        "PASS: ZCode CLI sessions, request-only fallback, turns, tools, replies, usage and capture switch"
+    )

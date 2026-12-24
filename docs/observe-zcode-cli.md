@@ -48,6 +48,10 @@ own `declare` function and only when the CLI's identity is present, so no other
 client gains a session or a turn from them. `--resume` and `--continue` keep the
 session ID in a new process.
 
+Abyss derives session and turn IDs solely from the network request. It never
+opens ZCode files or the CLI database. The following comparison explains how
+the CLI sets the headers and is separate from event collection.
+
 Use the full `sess_…` from JSON for `--resume`. The JSON `turnId` is a
 local `turn_…` key. It joins the CLI's usage tables but never supplies
 the wire query ID. In the CLI 0.18.4 session database, start at
@@ -65,10 +69,12 @@ same query. A resumed prompt has a new query in the original session.
 The [normalizer](../crates/abyss-agent-hook/src/event/normalizer/mod.rs)
 uses the declared session ahead of protocol metadata. An absent or blank
 `x-session-id` leaves the protocol's session intact. For example, Messages
-can recover the session from JSON in `metadata.user_id`. With no other
-identifier, Chat Completions and Responses use `flow-<request hash prefix>`
-and Messages uses `anthropic-unattributed-<normalized host>`. Neither
-fallback guarantees a unique or stable conversation. The turn is independent:
+can recover the session from JSON in the request's `metadata.user_id`.
+When the request has no usable ID, all three protocols use `flow-` followed
+by the first 16 hex digits of the existing request hash. This prevents
+unrelated requests to the same Messages host from sharing a session solely
+because of the host. Identical requests can still share a fallback ID.
+Other harnesses keep their existing Messages fallback. The turn is independent:
 only `main` with a nonblank `x-query-id` supplies one, even if the session
 header is absent. A missing session type, missing query or child query leaves
 the turn unset. Neither response IDs nor tool call IDs fill that gap.

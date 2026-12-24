@@ -4,17 +4,36 @@ use http::HeaderMap;
 use serde_json::Value;
 
 use crate::protocol::shared::{
+    digest::flow_session_id,
     http::{client_session_id, header},
     json::{collect_string_field, string_field},
 };
+
+/// Client-specific alternatives to the default unattributed host bucket.
+#[derive(Clone, Copy)]
+pub enum MessagesSessionFallback<'a> {
+    /// A client hint takes precedence over IDs nested in tool arguments.
+    Hint(&'a str),
+    /// Use the request digest when the request carries no session identity.
+    Flow,
+}
 
 pub(super) fn anthropic_session_id(
     headers: &HeaderMap,
     payload: &Value,
     host: &str,
-    session_hint: Option<&str>,
+    request_hash: &str,
+    fallback: Option<MessagesSessionFallback<'_>>,
 ) -> String {
-    provider_session_id(headers, payload, session_hint).unwrap_or_else(|| {
+    let hint = match fallback {
+        Some(MessagesSessionFallback::Flow) => {
+            return provider_session_id(headers, payload, None)
+                .unwrap_or_else(|| flow_session_id(request_hash));
+        }
+        Some(MessagesSessionFallback::Hint(id)) => Some(id),
+        None => None,
+    };
+    provider_session_id(headers, payload, hint).unwrap_or_else(|| {
         format!(
             "anthropic-unattributed-{}",
             sanitize_session_component(host)

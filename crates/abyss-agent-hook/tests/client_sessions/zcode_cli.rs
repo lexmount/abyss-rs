@@ -232,12 +232,11 @@ async fn missing_session_and_query_headers_fall_back_independently() {
         scenario.http(&headers, path, "reply").await;
         let events = take(&scenario);
         assert_eq!(events.len(), 2);
+        assert_eq!(events[0].session_id, events[1].session_id);
         for event in &events {
-            if path == "/v1/messages" {
-                assert_eq!(event.session_id, "anthropic-unattributed-chatgpt-com");
-            } else {
-                assert!(event.session_id.starts_with("flow-"));
-            }
+            let digest = event.session_id.strip_prefix("flow-").unwrap();
+            assert_eq!(digest.len(), 16);
+            assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
             assert_eq!(event.turn_id.as_deref(), Some("query-a"));
         }
 
@@ -423,6 +422,14 @@ async fn a_legacy_custom_entry_replaces_detection_and_claims_no_generic_session(
     let capture = Capture::first(CAPTURE);
     capture.replay(&scenario, &[], None).await;
     assert!(take(&scenario).is_empty());
+    scenario
+        .http_from_source(&[], "/v1/messages", "reply", Some(process("legacy-zcode")))
+        .await;
+    let events = take(&scenario);
+    assert_eq!(events.len(), 2);
+    for event in &events {
+        assert_eq!(event.session_id, "anthropic-unattributed-chatgpt-com");
+    }
     // The matched process sends the same session headers without the CLI's product.
     capture
         .replay(

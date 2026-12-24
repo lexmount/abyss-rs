@@ -6,7 +6,7 @@ use super::{exchange::ParsedOpenAiExchange, metadata::session_id};
 use crate::protocol::{
     model::{request::RequestContent, response::ResponseContent},
     shared::{
-        digest::sha256_hex,
+        digest::{flow_session_id, sha256_hex},
         http::{is_kiro_runtime_host, request_host},
         json::string_field,
     },
@@ -83,7 +83,7 @@ impl OpenAiHttpExchange {
                 })
                 // Explicit protocol session sources outrank the harness hint.
                 .or_else(|| session_hint.map(str::to_owned))
-                .unwrap_or_else(|| format!("flow-{}", &request_hash[..16])),
+                .unwrap_or_else(|| flow_session_id(&request_hash)),
             request_hash,
             request_conversation,
             response_conversation,

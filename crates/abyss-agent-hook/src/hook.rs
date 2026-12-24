@@ -20,7 +20,8 @@ use crate::{
         AnthropicProtocol, AwsProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol,
         OpenAiProtocol, ProtocolDetector,
         anthropic::{
-            ClaudeWebContext, parse_anthropic_messages_exchange, parse_claude_web_exchange,
+            ClaudeWebContext, MessagesSessionFallback, parse_anthropic_messages_exchange,
+            parse_claude_web_exchange,
         },
         aws::parse_exchange as parse_aws_exchange,
         gemini::parse_code_assist_exchange,
@@ -250,7 +251,16 @@ impl AgentResponseParser {
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
-                parse_anthropic_messages_exchange(exchange, session_hint)
+                // Only the built-in ZCode detector supplies a version. A legacy
+                // process matcher with the same name keeps protocol defaults.
+                let fallback = if scope.harness() == crate::BuiltInHarness::ZcodeCli.id()
+                    && scope.detection.version.is_some()
+                {
+                    Some(MessagesSessionFallback::Flow)
+                } else {
+                    session_hint.map(MessagesSessionFallback::Hint)
+                };
+                parse_anthropic_messages_exchange(exchange, fallback)
                     .map(|parsed| self.normalize_http(exchange, scope, &provider, &parsed, None))
             }
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeWeb(
