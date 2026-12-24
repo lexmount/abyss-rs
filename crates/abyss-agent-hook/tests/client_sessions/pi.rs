@@ -30,7 +30,7 @@ const SESSION_LENGTH: usize = 4;
 /// What Pi recorded for one session: its ID, unless the shape does not send it,
 /// and (uncached input, cached input, output) tokens of each step.
 struct Recorded {
-    session: &'static str,
+    session: Option<&'static str>,
     version: Option<&'static str>,
     usage: [(u64, u64, u64); SESSION_LENGTH],
 }
@@ -38,22 +38,22 @@ struct Recorded {
 /// In fixture order; the last session presents Claude Code.
 const RECORDED: [Recorded; 4] = [
     Recorded {
-        session: "e42e795c-1509-4001-939d-cef634befa46",
+        session: Some("e42e795c-1509-4001-939d-cef634befa46"),
         version: Some("1.11.0"),
         usage: [(4, 694, 20), (49, 694, 14), (43, 739, 20), (46, 778, 11)],
     },
     Recorded {
-        session: "0cbde5c9-bfa9-4b8f-836d-328a6bcc8255",
+        session: Some("0cbde5c9-bfa9-4b8f-836d-328a6bcc8255"),
         version: Some("1.11.0"),
         usage: [(317, 381, 20), (49, 694, 14), (43, 739, 20), (46, 778, 11)],
     },
     Recorded {
-        session: "ec659a95-d42e-4af8-b8ca-2d5f6faa29d6",
+        session: Some("ec659a95-d42e-4af8-b8ca-2d5f6faa29d6"),
         version: Some("1.11.0"),
         usage: [(318, 381, 20), (49, 695, 14), (43, 740, 20), (46, 779, 11)],
     },
     Recorded {
-        session: "anthropic-unattributed-127-0-1-1",
+        session: None,
         version: None,
         usage: [(708, 5, 20), (49, 709, 14), (43, 754, 20), (46, 793, 11)],
     },
@@ -83,7 +83,11 @@ async fn resumed_sessions_keep_their_identity_tools_replies_and_usage() {
         for event in &events {
             assert_eq!(event.agent.name, "pi");
             assert_eq!(event.agent.version.as_deref(), expected.version);
-            assert_eq!(event.session_id, expected.session);
+            if let Some(session) = expected.session {
+                assert_eq!(event.session_id, session);
+            } else {
+                assert!(event.session_id.starts_with("flow-"));
+            }
             assert!(event.subagent_id.is_none() && event.turn_id.is_none());
         }
 
@@ -108,6 +112,7 @@ async fn resumed_sessions_keep_their_identity_tools_replies_and_usage() {
         }
 
         for ([request, response], usage) in exchanges.iter().zip(expected.usage) {
+            assert_eq!(request.session_id, response.session_id);
             assert_eq!(request.side, AgentEventSide::Request);
             assert_eq!(response.side, AgentEventSide::Response);
             assert_eq!(
@@ -137,6 +142,11 @@ async fn thread_continuations_stay_with_the_client_that_opened_the_thread() {
     let (exchanges, _) = events.as_chunks::<2>();
     assert_eq!(exchanges.len(), SESSION_LENGTH);
     assert!(events.iter().all(|event| event.agent.name == "pi"));
+    assert!(
+        events
+            .iter()
+            .all(|event| event.session_id.starts_with("flow-"))
+    );
     // Each continuation names the reply before it.
     assert!(exchanges[0][0].previous_response_id.is_none());
     for pair in exchanges.windows(2) {
@@ -154,6 +164,9 @@ async fn each_provider_session_header_names_the_conversation() {
             ("x-client-request-id", "request"),
         ][..],
         &[("session_id", "s1"), ("x-session-affinity", "affinity")],
+        &[("thread-id", "s1"), ("x-session-id", "routing")],
+        &[("x-conversation-id", "s1"), ("x-session-id", "routing")],
+        &[("x-opencode-session-id", "s1"), ("x-session-id", "routing")],
         &[("x-session-id", "s1"), ("x-session-affinity", "affinity")],
         &[
             ("x-session-affinity", "s1"),
@@ -183,21 +196,38 @@ async fn each_provider_session_header_names_the_conversation() {
     }
 }
 
-/// Azure `OpenAI` and Mistral receive the session as the cache key.
+/// The scaffold sets a body cache key and the server supplies its own metadata.
 #[tokio::test]
-async fn the_cache_key_names_the_session_only_without_a_header() {
-    for (headers, expected) in [
-        (&[("user-agent", USER_AGENT)][..], "not-a-session"),
-        (&[("user-agent", USER_AGENT), ("session-id", "s1")], "s1"),
-    ] {
+async fn only_request_headers_can_name_a_pi_session() {
+    for extra in [&[][..], &[("x-session-affinity", "s1")]] {
+        let scenario = Scenario::new(json!({}));
+        let headers = [&[("user-agent", USER_AGENT)][..], extra].concat();
         for path in ["/v1/chat/completions", "/v1/responses"] {
-            let scenario = Scenario::new(json!({}));
-            scenario.http(headers, path, "reply").await;
-            let events = scenario.sink.0.lock();
-            assert_eq!(events.len(), 2);
-            assert!(events.iter().all(|event| event.session_id == expected));
-            drop(events);
+            scenario.http(&headers, path, "reply").await;
         }
+        let create = json!({"type": "response.create", "model": "test-model", "input": "hello",
+            "session_id": "body", "thread_id": "thread", "conversation_id": "conversation",
+            "response_id": "response", "prompt_cache_key": "cache"});
+        scenario
+            .websocket(&headers, &[create.clone(), create])
+            .await;
+        let events = scenario.sink.0.lock();
+        assert_eq!(events.len(), 8);
+        for [request, response] in events.as_chunks::<2>().0 {
+            assert_eq!(request.agent.name, "pi");
+            assert_eq!(request.session_id, response.session_id);
+            if extra.is_empty() {
+                assert!(
+                    request.session_id.starts_with("flow-"),
+                    "{}",
+                    request.session_id
+                );
+            } else {
+                assert_eq!(request.session_id, "s1");
+            }
+        }
+        assert_eq!(events[4].session_id, events[6].session_id);
+        drop(events);
     }
 }
 
@@ -205,10 +235,7 @@ async fn the_cache_key_names_the_session_only_without_a_header() {
 async fn calls_without_a_session_are_attributed_but_not_grouped() {
     // Blank values stand in for the headers most providers do not get.
     let blank = ["session_id", "x-client-request-id", "x-session-affinity"].map(|name| (name, ""));
-    for (first, prefix, sessions) in [
-        (0, "flow-", SESSION_LENGTH),
-        (2 * SESSION_LENGTH, "anthropic-unattributed-", 1),
-    ] {
+    for first in [0, 2 * SESSION_LENGTH, 3 * SESSION_LENGTH] {
         let scenario = Scenario::new(json!({}));
         for capture in Capture::all(CAPTURE).skip(first).take(SESSION_LENGTH) {
             capture.replay(&scenario, &blank, None).await;
@@ -220,8 +247,12 @@ async fn calls_without_a_session_are_attributed_but_not_grouped() {
             .iter()
             .map(|event| event.session_id.as_str())
             .collect();
-        assert_eq!(ids.len(), sessions);
-        assert!(ids.iter().all(|id| id.starts_with(prefix)), "{ids:?}");
+        assert_eq!(ids.len(), SESSION_LENGTH);
+        assert!(
+            ids.iter()
+                .all(|id| id.starts_with("flow-") && id.len() == 21),
+            "{ids:?}"
+        );
     }
 }
 

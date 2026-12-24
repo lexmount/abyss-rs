@@ -11,11 +11,14 @@ use super::{
 };
 use crate::protocol::{
     model::{conversation::ConversationProjection, response::ResponseInput},
-    openai::shared::{exchange::ParsedOpenAiExchange, metadata::response_id},
+    openai::shared::{
+        exchange::ParsedOpenAiExchange,
+        metadata::{response_id, session_id},
+    },
     parser::{ProtocolParser, prepared_request},
     shared::{
         digest::sha256_hex,
-        http::{client_session_id, flow_server_name, header, request_host},
+        http::{SessionHint, client_session_id, flow_server_name, header, request_host},
         json::{collect_string_field, string_field},
     },
 };
@@ -80,7 +83,10 @@ fn is_call_event(direction: WebSocketDirection, document: &Value) -> bool {
 /// Server frames keep their decoded document because the turn's response is
 /// assembled from the complete stream when the terminal event arrives.
 #[must_use]
-pub fn parse_openai_websocket_message(message: &WebSocketMessage) -> OpenAiWebSocketFrame {
+pub fn parse_openai_websocket_message(
+    message: &WebSocketMessage,
+    session_hint: Option<SessionHint<'_>>,
+) -> OpenAiWebSocketFrame {
     let Some(payload) = websocket_json_payload(message) else {
         return OpenAiWebSocketFrame::Undecodable(message.direction);
     };
@@ -136,7 +142,7 @@ pub fn parse_openai_websocket_message(message: &WebSocketMessage) -> OpenAiWebSo
             string_field(&payload, "type") != Some("response.create")
                 || request_payload.get("generate").and_then(Value::as_bool) != Some(false)
         }),
-        session_id: websocket_session_id(message, &payload),
+        session_id: websocket_session_id(message, &payload, session_hint),
         request_hash,
         request_conversation: request
             .as_ref()
@@ -196,22 +202,30 @@ fn websocket_json_payload(message: &WebSocketMessage) -> Option<Cow<'_, Value>> 
     }
 }
 
-fn websocket_session_id(message: &WebSocketMessage, payload: &Value) -> String {
-    header(message.upgrade_request.headers(), "session-id")
-        .or_else(|| header(message.upgrade_request.headers(), "session_id"))
-        .or_else(|| header(message.upgrade_request.headers(), "thread-id"))
-        .or_else(|| header(message.upgrade_request.headers(), "x-hermes-session-id"))
-        .or_else(|| client_session_id(message.upgrade_request.headers()))
-        .map(str::to_owned)
-        .or_else(|| collect_string_field(payload, "session_id"))
-        .or_else(|| collect_string_field(payload, "thread_id"))
-        .or_else(|| collect_string_field(payload, "conversation_id"))
-        .or_else(|| collect_string_field(payload, "response_id"))
-        .or_else(|| response_id(std::slice::from_ref(payload)))
-        .or_else(|| {
-            header(message.upgrade_request.headers(), "x-conversation-id").map(str::to_owned)
-        })
-        .unwrap_or_else(|| format!("flow-{}", message.flow.flow_id))
+fn websocket_session_id(
+    message: &WebSocketMessage,
+    payload: &Value,
+    session_hint: Option<SessionHint<'_>>,
+) -> String {
+    let headers = message.upgrade_request.headers();
+    let session = match session_hint {
+        Some(SessionHint::HeadersOnly(hint)) => {
+            session_id(headers).or_else(|| hint.map(str::to_owned))
+        }
+        _ => header(headers, "session-id")
+            .or_else(|| header(headers, "session_id"))
+            .or_else(|| header(headers, "thread-id"))
+            .or_else(|| header(headers, "x-hermes-session-id"))
+            .or_else(|| client_session_id(headers))
+            .map(str::to_owned)
+            .or_else(|| collect_string_field(payload, "session_id"))
+            .or_else(|| collect_string_field(payload, "thread_id"))
+            .or_else(|| collect_string_field(payload, "conversation_id"))
+            .or_else(|| collect_string_field(payload, "response_id"))
+            .or_else(|| response_id(std::slice::from_ref(payload)))
+            .or_else(|| header(headers, "x-conversation-id").map(str::to_owned)),
+    };
+    session.unwrap_or_else(|| format!("flow-{}", message.flow.flow_id))
 }
 
 #[cfg(test)]

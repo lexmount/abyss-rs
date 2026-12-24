@@ -425,10 +425,13 @@ fn websocket_messages_retain_their_own_request_result_through_terminal_assembly(
         checked.captured_body = Some(captured);
         assert!(
             streaming
-                .push(&flow.flow_id, parse_openai_websocket_message(&ordinary))
+                .push(
+                    &flow.flow_id,
+                    parse_openai_websocket_message(&ordinary, None)
+                )
                 .is_none()
         );
-        let parsed = parse_openai_websocket_message(&checked);
+        let parsed = parse_openai_websocket_message(&checked, None);
         let OpenAiWebSocketFrame::Request(request) = &parsed else {
             panic!("client request")
         };
@@ -446,10 +449,10 @@ fn websocket_messages_retain_their_own_request_result_through_terminal_assembly(
             None,
         );
         let plain = streaming
-            .push(&flow.flow_id, parse_openai_websocket_message(&server))
+            .push(&flow.flow_id, parse_openai_websocket_message(&server, None))
             .unwrap();
         let checked = inspected
-            .push(&flow.flow_id, parse_openai_websocket_message(&server))
+            .push(&flow.flow_id, parse_openai_websocket_message(&server, None))
             .unwrap();
         assert_eq!(format!("{plain:?}"), format!("{checked:?}"));
     }

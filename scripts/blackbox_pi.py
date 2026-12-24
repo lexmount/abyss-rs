@@ -48,7 +48,8 @@ def check(index, exchange, request, response):
         session = headers.get("session-id") or headers["x-session-affinity"]
     else:
         # With a Claude sign-in Pi presents Claude Code and names no session.
-        session = "anthropic-unattributed-plain-invalid"
+        session = request["session_id"]
+        assert session.startswith("flow-")
     for side, event in (("request", request), ("response", response)):
         assert event["side"] == side
         assert event.get("turn_id") is None
@@ -80,6 +81,7 @@ def check_tool_session_ids(observe, chat, messages):
         del chat["headers"][name]
     function = chat["request"]["messages"][-2]["tool_calls"][0]["function"]
     function["arguments"] = json.dumps({"session_id": "tool"})
+    chat["request"]["prompt_cache_key"] = "cache"
     chat["request"]["metadata"] = {"session_id": "body"}
     request, response = observe(chat)
     assert request["session_id"].startswith("flow-")
@@ -89,16 +91,27 @@ def check_tool_session_ids(observe, chat, messages):
     tool = messages["request"]["messages"][-2]["content"][0]
     tool["input"]["session_id"] = "tool"
     affinity = messages["headers"].pop("x-session-affinity")
+    request, response = observe(messages)
+    assert request["session_id"].startswith("flow-")
+    assert request["session_id"] == response["session_id"]
+
+    messages["request"]["metadata"] = {
+        "user_id": json.dumps({"session_id": "metadata"})
+    }
     for extra, expected in [
-        ({}, "tool"),
-        ({"session_id": "alias"}, "tool"),
+        ({}, None),
+        ({"session_id": "alias"}, "alias"),
         ({"x-session-affinity": affinity}, affinity),
         ({"x-session-affinity": affinity, "session-id": "explicit"}, "explicit"),
     ]:
         headers = {**messages["headers"], **extra}
-        for event in observe({**messages, "headers": headers}):
-            assert event["session_id"] == expected, event["session_id"]
-            assert event.get("turn_id") is None
+        request, response = observe({**messages, "headers": headers})
+        assert request["session_id"] == response["session_id"]
+        if expected is None:
+            assert request["session_id"].startswith("flow-")
+        else:
+            assert request["session_id"] == expected, request["session_id"]
+        assert request.get("turn_id") is None and response.get("turn_id") is None
 
 
 def main():

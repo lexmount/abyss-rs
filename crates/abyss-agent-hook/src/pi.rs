@@ -6,12 +6,8 @@
 //! several providers get none.
 
 use http::HeaderMap;
-use serde_json::Value;
 
-use crate::{
-    http_metadata::{header, leading_product_version},
-    protocol::shared::json::string_field,
-};
+use crate::http_metadata::{header, leading_product_version};
 
 /// Headers that carry Pi's session next to those every client shares. `OpenRouter`
 /// receives the first, other Messages endpoints the second, and Responses
@@ -31,24 +27,21 @@ pub fn version(headers: &HeaderMap) -> Option<&str> {
         .filter(|version| version.starts_with(|c: char| c.is_ascii_digit()))
 }
 
-/// Pi's session where only Pi gives the field that meaning. Azure `OpenAI` and
-/// Mistral get it as the cache key, without any of these headers.
-pub fn session_id<'a>(headers: &'a HeaderMap, payload: Option<&'a Value>) -> Option<&'a str> {
+/// Routing headers that only Pi defines as session IDs.
+pub fn session_id(headers: &HeaderMap) -> Option<&str> {
     if !is_cli(headers) {
         return None;
     }
     SESSION_HEADERS
         .into_iter()
         .find_map(|name| header(headers, name))
-        .or_else(|| string_field(payload?, "prompt_cache_key"))
 }
 
 #[cfg(test)]
 mod tests {
     use http::HeaderMap;
-    use serde_json::json;
 
-    use super::{is_cli, session_id, version};
+    use super::{SESSION_HEADERS, is_cli, session_id, version};
 
     fn headers(pairs: &[(&'static str, &str)]) -> HeaderMap {
         pairs
@@ -85,25 +78,13 @@ mod tests {
 
     #[test]
     fn routing_fields_are_sessions_only_when_pi_sends_them() {
-        let payload = json!({"prompt_cache_key": "body"});
-        for (name, expected) in [
-            ("x-session-id", "s1"),
-            ("x-session-affinity", "s1"),
-            ("x-client-request-id", "s1"),
-            ("x-request-id", "body"),
-        ] {
-            for (agent, session) in [("pi/1.11.0", Some(expected)), ("another/1.0", None)] {
+        for name in SESSION_HEADERS {
+            for (agent, session) in [("pi/1.11.0", Some("s1")), ("another/1.0", None)] {
                 let headers = headers(&[("user-agent", agent), (name, "s1")]);
-                assert_eq!(
-                    session_id(&headers, Some(&payload)),
-                    session,
-                    "{agent} {name}"
-                );
+                assert_eq!(session_id(&headers), session, "{agent} {name}");
             }
         }
-        assert_eq!(
-            session_id(&headers(&[("user-agent", "pi/1.11.0")]), None),
-            None
-        );
+        let headers = headers(&[("user-agent", "pi/1.11.0"), ("x-request-id", "request")]);
+        assert_eq!(session_id(&headers), None);
     }
 }

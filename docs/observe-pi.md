@@ -3,7 +3,7 @@
 [Pi](https://pi.dev) (`pi`) is a terminal coding agent that talks to the provider
 selected in its own configuration. The built-in `pi` harness recognizes its model
 requests, parses them with the provider's existing protocol, and groups them by
-Pi's own session wherever Pi sends one. IDE integrations, desktop applications
+Pi's own session when Pi sends a session header. IDE integrations, desktop applications
 and cloud agents are out of scope.
 [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`) is a separate product and
 does not match this harness.
@@ -43,7 +43,7 @@ name. Where it is sent depends on the provider's cache routing:
 | OpenCode Zen and Go | `x-opencode-session` |
 | Chat Completions with session affinity | `session_id` |
 | Messages with session affinity | `x-session-affinity` |
-| Mistral, Azure OpenAI | `prompt_cache_key` in the body |
+| Mistral, Azure OpenAI | No session header. Abyss ignores the body's `prompt_cache_key`. |
 | Anthropic, DeepSeek and most other Chat Completions or Messages providers | none |
 
 Azure's field was read in the source; the others were captured.
@@ -87,27 +87,24 @@ Compare the UUID in the first JSON session record with the session file's
 header and name. Resume that ID with `--session` in a fresh process. Only a
 matching value on the wire establishes that Abyss received the native UUID.
 
-Like Goose and Droid, Pi supplies a hint to the existing HTTP parsers after
-harness selection. Only Pi's own User-Agent allows the first nonempty
-`x-session-id`, `x-session-affinity`, `x-client-request-id`, or top-level
-`prompt_cache_key`, in that order. Presented clients keep the shared protocol
-rules. In particular:
+Once the registry selects Pi, only request headers can name its session.
+This also applies when Pi presents another client.
 
-- Chat Completions and Responses over HTTP check `session-id`, `session_id`,
-  `thread-id` and other explicit session headers (including
-  `x-opencode-session-id` and `x-opencode-session`) before the Pi hint.
-  Without either, the fallback is `flow-` plus the first 16 hex digits of
-  the request hash (method, host, path and body). Identical requests can
-  coincide. These parsers do not recursively search tool arguments for IDs.
-  Responses over WebSocket keeps its own upgrade and frame rules.
-- Messages first checks client headers including the OpenCode aliases and
-  session metadata in `metadata.user_id`. With a Pi hint, generic session
-  headers (`session-id`, `session_id`, `thread-id`) and `x-conversation-id`
-  still win over the hint. Without a hint the existing recursive `session_id`
-  lookup precedes generic session headers, followed by recursive `thread_id`
-  and `conversation_id` and the conversation header. A string field inside a
-  tool input can therefore become the stored session. With no source, calls
-  share `anthropic-unattributed-<normalized-host>`.
+- Chat Completions and Responses check the protocol's request headers,
+  including `session-id`, `session_id`, `thread-id` and the OpenCode aliases
+  `x-opencode-session-id` and `x-opencode-session`. Responses over WebSocket
+  reads the upgrade request headers.
+- Messages checks client headers including the OpenCode aliases first,
+  then `session-id`, `session_id`, `thread-id` and `x-conversation-id`.
+- If none match and Pi sends its own User-Agent, Abyss checks
+  `x-session-id`, `x-session-affinity` and `x-client-request-id` in order.
+
+Empty values are skipped. Body fields such as `prompt_cache_key`,
+`metadata.user_id`, tool arguments, WebSocket frame IDs and response IDs
+never supply Pi's session. With no header, HTTP uses `flow-` plus the first
+16 hex digits of the existing request hash (method, host, path and body).
+Identical requests can coincide. WebSocket uses `flow-<connection flow ID>`.
+Messages keeps the previous response link independently of grouping.
 
 Neither fallback establishes a Pi session. Pi supplies no native turn
 declaration, so `turn_id` stays absent. To verify the two turns, match each new
@@ -132,8 +129,8 @@ history or use entry, response or tool IDs as turn IDs.
   Copilot.
 - Compaction summaries never carry the conversation's session ID, so they appear
   outside it. Pi gives each one a fresh routing ID. The Codex backend over
-  WebSocket, OpenCode, and Azure receive that ID, and Abyss records a separate
-  session under it. Other providers receive none.
+  WebSocket and OpenCode receive that ID in headers. Azure sends only a
+  cache key and therefore uses the HTTP flow fallback.
 - When Pi presents another client and its prompt is replaced
   (`--system-prompt`, `SYSTEM.md`) or the captured body is incomplete, nothing
   identifies Pi. Claude sign-in requests are then reported as `claude-code`, and
@@ -174,8 +171,8 @@ with a single Pi session file. The dashboard links show the two replies.
 
 | Provider configuration | Pi UUID | Abyss sessions | First reply | Resumed reply |
 | --- | --- | --- | --- | --- |
-| Default | `4bc60974-0c12-4da0-9fc0-77401b96176e` | Four request hashes | [LANTERN-0F19B8](assets/pi-default-1.png) | [MAPLE-E11850](assets/pi-default-2.png) |
-| `sendSessionAffinityHeaders: true` | `bcac78b7-01d7-47cb-8845-afe718a39ccd` | One Pi UUID | [LANTERN-2D6989](assets/pi-affinity-1.png) | [MAPLE-82AB35](assets/pi-affinity-2.png) |
+| Default | `72fe70a8-f79a-4beb-b9bb-e682e4a257ae` | Four request hashes | [LANTERN-515FBF](assets/pi-default-1.png) | [MAPLE-76B5ED](assets/pi-default-2.png) |
+| `sendSessionAffinityHeaders: true` | `43fab636-c06d-4aca-9935-0f7c9c48320a` | One Pi UUID | [LANTERN-FDA440](assets/pi-affinity-1.png) | [MAPLE-1E114D](assets/pi-affinity-2.png) |
 
 All four opt-in requests sent the same UUID in `session_id`,
 `x-client-request-id` and `x-session-affinity`. None of those headers was
