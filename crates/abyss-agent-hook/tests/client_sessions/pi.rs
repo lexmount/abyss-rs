@@ -7,6 +7,8 @@
 //! and long prompts and tool descriptions were shortened after their first 200
 //! characters.
 
+use std::collections::BTreeSet;
+
 use abyss_mitm::SourceProcess;
 use abyss_plugin_protocol::event::{AgentEvent, AgentEventSide, EntryRole};
 use serde_json::json;
@@ -151,38 +153,45 @@ async fn each_provider_session_header_names_the_conversation() {
     }
 }
 
-/// Azure `OpenAI` receives the session only as the cache key.
+/// Azure `OpenAI` and Mistral receive the session as the cache key.
 #[tokio::test]
 async fn the_cache_key_names_the_session_only_without_a_header() {
     for (headers, expected) in [
         (&[("user-agent", USER_AGENT)][..], "not-a-session"),
         (&[("user-agent", USER_AGENT), ("session-id", "s1")], "s1"),
     ] {
-        let scenario = Scenario::new(json!({}));
-        scenario.http(headers, "/v1/responses", "reply").await;
-        let events = scenario.sink.0.lock();
-        assert_eq!(events.len(), 2);
-        assert!(events.iter().all(|event| event.session_id == expected));
-        drop(events);
+        for path in ["/v1/chat/completions", "/v1/responses"] {
+            let scenario = Scenario::new(json!({}));
+            scenario.http(headers, path, "reply").await;
+            let events = scenario.sink.0.lock();
+            assert_eq!(events.len(), 2);
+            assert!(events.iter().all(|event| event.session_id == expected));
+            drop(events);
+        }
     }
 }
 
 #[tokio::test]
 async fn calls_without_a_session_are_attributed_but_not_grouped() {
-    let scenario = Scenario::new(json!({}));
-    for (path, prefix) in [
-        ("/v1/chat/completions", "flow-"),
-        ("/v1/messages", "anthropic-unattributed-"),
+    // Blank values stand in for the headers most providers do not get.
+    let blank = ["session_id", "x-client-request-id", "x-session-affinity"].map(|name| (name, ""));
+    for (first, prefix, sessions) in [
+        (0, "flow-", SESSION_LENGTH),
+        (2 * SESSION_LENGTH, "anthropic-unattributed-", 1),
     ] {
-        scenario
-            .http(&[("user-agent", USER_AGENT)], path, "reply")
-            .await;
-        let events = std::mem::take(&mut *scenario.sink.0.lock());
-        assert_eq!(events.len(), 2);
-        for event in &events {
-            assert_eq!(event.agent.name, "pi");
-            assert!(event.session_id.starts_with(prefix), "{}", event.session_id);
+        let scenario = Scenario::new(json!({}));
+        for capture in Capture::all(CAPTURE).skip(first).take(SESSION_LENGTH) {
+            capture.replay(&scenario, &blank, None).await;
         }
+        let events = std::mem::take(&mut *scenario.sink.0.lock());
+        assert_eq!(events.len(), 2 * SESSION_LENGTH);
+        assert!(events.iter().all(|event| event.agent.name == "pi"));
+        let ids: BTreeSet<_> = events
+            .iter()
+            .map(|event| event.session_id.as_str())
+            .collect();
+        assert_eq!(ids.len(), sessions);
+        assert!(ids.iter().all(|id| id.starts_with(prefix)), "{ids:?}");
     }
 }
 

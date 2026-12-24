@@ -6,7 +6,9 @@ use abyss_mitm::{
 use http::Request;
 use serde_json::{Value, json};
 
-use super::{CLAUDE_CODE_BLOCK, PiDetector, SYSTEM_PROMPT_PREFIXES};
+use super::{
+    CLAUDE_CODE_BLOCK, HarnessDetector as _, HarnessRequest, PiDetector, SYSTEM_PROMPT_PREFIXES,
+};
 use crate::{
     AgentResponseParser, DeviceIdentity, HarnessUsageHookConfig, HooksConfig, HooksRuntimeConfig,
     hook::ResponseScope,
@@ -19,6 +21,45 @@ fn presented(prompt: &str) -> Value {
         "system": [{"type": "text", "text": CLAUDE_CODE_BLOCK}, {"type": "text", "text": prompt}],
         "messages": [{"role": "user", "content": "hello"}]
     })
+}
+
+fn flow() -> FlowContext {
+    FlowContext::from_optional_addrs(
+        None,
+        None,
+        OriginalDestination::from("127.0.0.1:443".parse::<std::net::SocketAddr>().unwrap()),
+        TransparentProtocol::PlainHttp,
+        None,
+    )
+}
+
+#[test]
+fn the_prompt_counts_only_under_a_presented_product() {
+    let flow = flow();
+    let [prompt, ..] = SYSTEM_PROMPT_PREFIXES;
+    let messages = presented(prompt);
+    // Bedrock Converse has the same outline as Messages.
+    let converse = json!({
+        "system": [{"text": prompt}],
+        "messages": [{"role": "user", "content": [{"text": "hello"}]}]
+    });
+    for (agent, payload, expected) in [
+        ("claude-cli/2.1.322", &messages, true),
+        ("GitHubCopilotChat/0.35.0", &messages, true),
+        ("aws-sdk-js/3.1080.0 ua/2.1 pi/1.11.0", &converse, false),
+        ("OpenAI/JS 6.0", &messages, false),
+        ("GitHubCopilotChat", &messages, false),
+    ] {
+        let head = Request::post("/")
+            .header("user-agent", agent)
+            .body(())
+            .unwrap();
+        let request = HarnessRequest {
+            payload: Some(payload),
+            ..HarnessRequest::new(&flow, &head)
+        };
+        assert_eq!(PiDetector.detect(&request).is_some(), expected, "{agent}");
+    }
 }
 
 #[test]
@@ -61,13 +102,7 @@ async fn response_inspection_tells_pi_from_the_clients_it_presents() {
         HarnessUsageHookConfig::new(DeviceIdentity::new()),
         HooksRuntimeConfig::new(HooksConfig::default()),
     );
-    let flow = FlowContext::from_optional_addrs(
-        None,
-        None,
-        OriginalDestination::from("127.0.0.1:443".parse::<std::net::SocketAddr>().unwrap()),
-        TransparentProtocol::PlainHttp,
-        None,
-    );
+    let flow = flow();
     let [prompt, ..] = SYSTEM_PROMPT_PREFIXES;
     let pi = presented(prompt).to_string().into_bytes();
     let other = presented("You are an interactive agent.")

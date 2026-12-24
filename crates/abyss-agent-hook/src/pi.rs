@@ -1,8 +1,9 @@
 //! Pi CLI markers shared by harness detection and session correlation.
 //!
-//! Pi opens its User-Agent with `pi/<version>` for every provider except the
-//! two where it presents a first-party client. Which header carries its session
-//! depends on the provider's cache routing, and several providers get none.
+//! Pi opens its User-Agent with `pi/<version>` except where it presents a
+//! first-party client or where the AWS SDK puts its own product first. Which
+//! header carries its session depends on the provider's cache routing, and
+//! several providers get none.
 
 use http::HeaderMap;
 use serde_json::Value;
@@ -30,8 +31,8 @@ pub fn version(headers: &HeaderMap) -> Option<&str> {
         .filter(|version| version.starts_with(|c: char| c.is_ascii_digit()))
 }
 
-/// Pi's session where only Pi gives the field that meaning. Azure `OpenAI` gets
-/// it as the cache key alone.
+/// Pi's session where only Pi gives the field that meaning. Azure `OpenAI` and
+/// Mistral get it as the cache key, without any of these headers.
 pub fn session_id<'a>(headers: &'a HeaderMap, payload: Option<&'a Value>) -> Option<&'a str> {
     if !is_cli(headers) {
         return None;

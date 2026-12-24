@@ -10,18 +10,19 @@ does not match this harness.
 
 ## What the CLI sends
 
-Pi 1.11.0 was run against a local recorder with fifteen provider entries, with
+Pi 1.11.0 was run against a local recorder with nineteen provider entries, with
 placeholder credentials. Its identity depends on the provider:
 
 | Requests | `User-Agent` | Pi's own marker |
 | --- | --- | --- |
-| Every provider except the two below | `pi/1.11.0 (linux; node/v24.23.0; x64)` | User-Agent |
 | Messages with a Claude sign-in | `claude-cli/2.1.322` | System prompt |
 | GitHub Copilot | `GitHubCopilotChat/0.35.0` | System prompt |
+| Every other captured provider | `pi/1.11.0 (linux; node/v24.23.0; x64)` | User-Agent |
 
 With a Claude sign-in, the first system block is Claude Code's and Pi's own
 prompt is the second. Before this change Abyss reported these calls as
-`claude-code` and missed the others.
+`claude-code` and missed the others. According to the source, Amazon Bedrock
+requests open with the AWS SDK's product and only append `pi/1.11.0`.
 
 The session ID equals the one in `pi --mode json` output and in the session file
 name. Where it is sent depends on the provider's cache routing:
@@ -34,10 +35,10 @@ name. Where it is sent depends on the provider's cache routing:
 | OpenCode Zen and Go | `x-opencode-session` |
 | Chat Completions with session affinity | `session_id` |
 | Messages with session affinity | `x-session-affinity` |
-| Azure OpenAI | `prompt_cache_key` in the body |
+| Mistral, Azure OpenAI | `prompt_cache_key` in the body |
 | Anthropic, DeepSeek and most other Chat Completions or Messages providers | none |
 
-The Azure row was read in the source; the others were captured.
+Azure's field was read in the source; the others were captured.
 
 ## Detection
 
@@ -45,9 +46,11 @@ The Azure row was read in the source; the others were captured.
 
 - `pi/<version>` as the leading User-Agent product, with a numeric version, or
   the `pi (<platform>)` form that earlier releases sent to the Codex backend.
-- A system prompt that opens with one of Pi's built-in prompts: the agent,
+- `claude-cli/<version>` or `GitHubCopilotChat/<version>` as that product, with a
+  system prompt that opens with one of Pi's built-in prompts: the agent,
   conversation summaries, or bug report summaries. Claude Code's block may come
-  first. A prompt that quotes or appends Pi's text does not match.
+  first. A prompt that quotes or appends Pi's text does not match, and neither
+  does Pi's prompt under any other product.
 
 The version is unset when only the prompt matches, because the User-Agent then
 names the presented client.
@@ -87,8 +90,10 @@ value is a hint, like Droid's and Goose's: explicit protocol sessions win.
 
   The setting has no effect on Messages with a Claude sign-in or through GitHub
   Copilot.
-- Compaction summaries carry no session ID on any provider, so they appear
-  outside the conversation they summarize.
+- Compaction summaries never carry the conversation's session ID, so they appear
+  outside it. Pi gives each one a fresh routing ID. The Codex backend over
+  WebSocket, OpenCode, and Azure receive that ID, and Abyss records a separate
+  session under it. Other providers receive none.
 - When Pi presents another client and its prompt is replaced
   (`--system-prompt`, `SYSTEM.md`) or the captured body is incomplete, nothing
   identifies Pi. Claude sign-in requests are then reported as `claude-code`, and
@@ -97,9 +102,11 @@ value is a hint, like Droid's and Goose's: explicit protocol sessions win.
 - Other applications built on Pi's libraries send the same User-Agent to
   providers and are reported as `pi`.
 - Pi declares no user turn or subagent, so `turn_id` and `subagent_id` stay empty.
-- Gemini `generateContent`, Vertex, Bedrock Converse, Mistral Conversations and
-  Pi's own gateway protocol have no parser in Abyss, so Pi calls through them are
-  not observed.
+- Abyss has no parser for Gemini `generateContent`, Vertex, Bedrock Converse,
+  Pi's own gateway protocol or Google's Interactions protocol. Pi calls through
+  the first four are not observed. Interactions calls, which Google AI Ultra
+  uses, have an `input` field like Responses. The existing payload fallback records them in part: the user's
+  text appears without a role, in a separate `flow-…` session per request.
 - These markers are client declarations, not proof of identity.
 
 ## Configuration and compatibility

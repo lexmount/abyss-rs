@@ -10,10 +10,17 @@ mod tests;
 use http::Method;
 use serde_json::Value;
 
-use crate::harness::{BuiltInHarness, HarnessDetection};
+use crate::{
+    harness::{BuiltInHarness, HarnessDetection},
+    http_metadata::leading_product_version,
+};
 
-use super::{HarnessDetector, HarnessRequest, system_prompt};
+use super::{HarnessDetector, HarnessRequest, header, system_prompt};
 
+/// Leading products Pi sends instead of its own. Under any other product its
+/// prompt is not enough: Bedrock requests carry it in a protocol that the
+/// payload fallback would mistake for Messages.
+const PRESENTED_PRODUCTS: [&str; 2] = ["claude-cli", "GitHubCopilotChat"];
 /// Openings of Pi's built-in prompts: the agent, conversation summaries, and
 /// bug report summaries.
 const SYSTEM_PROMPT_PREFIXES: [&str; 3] = [
@@ -28,17 +35,27 @@ pub(super) struct PiDetector;
 
 impl HarnessDetector for PiDetector {
     fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection> {
-        let prompted =
-            || request.method == Method::POST && request.payload.is_some_and(Self::is_prompted);
-        (crate::pi::is_cli(request.headers) || prompted()).then(|| HarnessDetection {
-            harness_id: BuiltInHarness::Pi.into(),
-            // A presented client's User-Agent does not name Pi's version.
-            version: crate::pi::version(request.headers).map(str::to_owned),
+        (crate::pi::is_cli(request.headers) || Self::presents_another_client(request)).then(|| {
+            HarnessDetection {
+                harness_id: BuiltInHarness::Pi.into(),
+                // A presented client's User-Agent does not name Pi's version.
+                version: crate::pi::version(request.headers).map(str::to_owned),
+            }
         })
     }
 }
 
 impl PiDetector {
+    fn presents_another_client(request: &HarnessRequest<'_>) -> bool {
+        request.method == Method::POST
+            && header(request.headers, "user-agent").is_some_and(|agent| {
+                PRESENTED_PRODUCTS
+                    .iter()
+                    .any(|product| leading_product_version(agent, product).is_some())
+            })
+            && request.payload.is_some_and(Self::is_prompted)
+    }
+
     fn is_prompted(payload: &Value) -> bool {
         system_prompt::texts(payload)
             .find(|text| *text != CLAUDE_CODE_BLOCK)
