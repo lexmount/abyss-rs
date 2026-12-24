@@ -283,6 +283,13 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[Pi](observe-pi.md) (`pi`) is enabled by default as `pi`. Its User-Agent or,
+where it presents a provider's own client, the opening of its system prompt
+identifies it. It takes precedence over `claude-code`, whose User-Agent it sends
+with a Claude sign-in. Existing custom matchers for `pi` replace built-in
+detection, and a source matcher that selects a different custom name retains its
+priority.
+
 [ZCode CLI](observe-zcode-cli.md) (`zcode`) is enabled by default as `zcode-cli`.
 Its User-Agent and `X-Title: Z Code@cli` identify the terminal client, and
 `x-session-id` groups its requests. The CLI ignores the standard proxy variables;

@@ -5,16 +5,14 @@ use http::Method;
 use serde_json::Value;
 
 use super::{
-    model::ParsedAnthropicMessagesExchange,
-    parser::MessagesParser,
-    session::{MessagesSessionFallback, anthropic_session_id},
+    model::ParsedAnthropicMessagesExchange, parser::MessagesParser, session::anthropic_session_id,
 };
 use crate::protocol::{
     model::{request::RequestContent, response::ResponseContent},
     parser::parse_http_exchange,
     shared::{
         digest::sha256_hex,
-        http::{flow_server_name, request_host},
+        http::{SessionHint, flow_server_name, request_host},
     },
 };
 
@@ -22,10 +20,10 @@ use crate::protocol::{
 #[must_use]
 pub fn parse_anthropic_messages_exchange(
     exchange: &HttpExchange,
-    fallback: Option<MessagesSessionFallback<'_>>,
+    session_hint: Option<SessionHint<'_>>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
     parse_http_exchange::<MessagesParser, _, _>(exchange, |exchange, request, response| {
-        assemble_exchange(exchange, request, response, fallback)
+        assemble_exchange(exchange, request, response, session_hint)
     })
 }
 
@@ -33,7 +31,7 @@ fn assemble_exchange(
     exchange: &HttpExchange,
     request: RequestContent,
     response: ResponseContent,
-    fallback: Option<MessagesSessionFallback<'_>>,
+    session_hint: Option<SessionHint<'_>>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
     let Some(host) = request_host(exchange.request.headers(), exchange.request.uri())
         .or_else(|| flow_server_name(&exchange.flow))
@@ -81,7 +79,7 @@ fn assemble_exchange(
             request_json.unwrap_or(&Value::Null),
             &host,
             &request_hash,
-            fallback,
+            session_hint,
         ),
         request_hash,
         request_conversation,

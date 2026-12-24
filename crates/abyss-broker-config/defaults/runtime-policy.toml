@@ -199,5 +199,8 @@ enabled = true
 [hooks.harness_usage.config.harnesses.mimo-code]
 enabled = true
 
+[hooks.harness_usage.config.harnesses.pi]
+enabled = true
+
 [hooks.harness_usage.config.harnesses.zcode-cli]
 enabled = true

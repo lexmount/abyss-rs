@@ -77,6 +77,8 @@ When the request has no usable ID, all three protocols use `flow-` followed
 by the first 16 hex digits of the existing request hash. This prevents
 unrelated requests to the same Messages host from sharing a session solely
 because of the host. Identical requests can still share a fallback ID.
+The shared HTTP session hint distinguishes ZCode's request metadata from
+Pi's header-only rule. Both clients use the same flow ID helper.
 Other harnesses keep their existing Messages fallback. The turn is independent:
 only `main` with a nonblank `x-query-id` supplies one, even if the session
 header is absent. A missing session type, missing query or child query leaves

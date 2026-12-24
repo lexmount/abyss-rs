@@ -20,14 +20,14 @@ use crate::{
         AnthropicProtocol, AwsProtocol, ClaudeWebProtocol, GeminiProtocol, LlmProtocol,
         OpenAiProtocol, ProtocolDetector,
         anthropic::{
-            ClaudeWebContext, MessagesSessionFallback, parse_anthropic_messages_exchange,
-            parse_claude_web_exchange,
+            ClaudeWebContext, parse_anthropic_messages_exchange, parse_claude_web_exchange,
         },
         aws::parse_exchange as parse_aws_exchange,
         gemini::parse_code_assist_exchange,
         openai::{
             OpenAiWebSocketAccumulator, parse_openai_exchange, parse_openai_websocket_message,
         },
+        shared::http::SessionHint,
     },
     provider::ProviderResolver,
 };
@@ -80,7 +80,7 @@ where
 pub struct ResponseScope {
     detection: HarnessDetection,
     content: crate::config::HarnessUsageContentConfig,
-    messages_flow_fallback: bool,
+    request_only_session: bool,
 }
 
 impl ResponseScope {
@@ -192,13 +192,13 @@ impl AgentResponseParser {
         let content = config.content_for_harness(detection.harness_id.as_str());
         // Keep the session policy from the same snapshot that selected the
         // detector. A legacy process matcher retains provider defaults.
-        let messages_flow_fallback = detection.harness_id.as_str()
+        let request_only_session = detection.harness_id.as_str()
             == crate::BuiltInHarness::ZcodeCli.id()
             && config.uses_builtin_detector(&detection.harness_id);
         Some(ResponseScope {
             detection,
             content,
-            messages_flow_fallback,
+            request_only_session,
         })
     }
 
@@ -239,13 +239,18 @@ impl AgentResponseParser {
         // built-in and configured identities.
         let session_hint = match scope.harness() {
             id if id == crate::BuiltInHarness::Goose.id() => {
-                crate::goose::session_id(exchange.request.headers())
+                crate::goose::session_id(exchange.request.headers()).map(SessionHint::Fallback)
             }
             id if id == crate::BuiltInHarness::Droid.id() => crate::droid::session_id(
                 exchange.request.headers(),
                 protocol,
                 exchange.request.body().json(),
-            ),
+            )
+            .map(SessionHint::Fallback),
+            id if id == crate::BuiltInHarness::Pi.id() => Some(SessionHint::HeadersOnly(
+                crate::pi::session_id(exchange.request.headers()),
+            )),
+            _ if scope.request_only_session => Some(SessionHint::RequestOnly),
             _ => None,
         };
         match protocol {
@@ -261,12 +266,7 @@ impl AgentResponseParser {
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
-                let fallback = if scope.messages_flow_fallback {
-                    Some(MessagesSessionFallback::Flow)
-                } else {
-                    session_hint.map(MessagesSessionFallback::Hint)
-                };
-                parse_anthropic_messages_exchange(exchange, fallback)
+                parse_anthropic_messages_exchange(exchange, session_hint)
                     .map(|parsed| self.normalize_http(exchange, scope, &provider, &parsed, None))
             }
             LlmProtocol::Anthropic(AnthropicProtocol::ClaudeWeb(
@@ -335,7 +335,10 @@ impl AgentResponseParser {
             return None;
         };
         let content = &scope.content;
-        let frame = parse_openai_websocket_message(message);
+        let session_hint = (scope.harness() == crate::BuiltInHarness::Pi.id()).then(|| {
+            SessionHint::HeadersOnly(crate::pi::session_id(message.upgrade_request.headers()))
+        });
+        let frame = parse_openai_websocket_message(message, session_hint);
         let turn = accumulate(frame)?;
         let parsed = turn.exchange;
         let provider = ProviderResolver::resolve(&websocket_host(message), protocol);
