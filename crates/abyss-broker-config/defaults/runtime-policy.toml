@@ -210,3 +210,6 @@ enabled = true
 
 [hooks.harness_usage.config.harnesses.qwen-code]
 enabled = true
+
+[hooks.harness_usage.config.harnesses.zcode-cli]
+enabled = true

@@ -25,6 +25,7 @@ mod pi;
 mod qwen_code;
 mod system_prompt;
 mod workbuddy;
+mod zcode_cli;
 
 use abyss_mitm::FlowContext;
 use http::{HeaderMap, Method, Request, Uri};
@@ -122,10 +123,7 @@ impl HarnessRegistry {
         ];
         let built_in_applies = |detection: &HarnessDetection| {
             (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
-                && config
-                    .harnesses
-                    .get(&detection.harness_id)
-                    .is_none_or(|entry| entry.matchers.is_empty())
+                && config.uses_builtin_detector(&detection.harness_id)
         };
         let mut detections: Vec<_> = detectors
             .iter()
@@ -198,6 +196,7 @@ impl HarnessRegistry {
         // rejection must not relabel these clients via a copied prompt.
         if let Some(detection) = gateway_client
             .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
+            .or_else(|| zcode_cli::ZcodeCliDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
@@ -226,6 +225,7 @@ impl HarnessRegistry {
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
             id if id == BuiltInHarness::QwenCode.id() => qwen_code::declare(source),
+            id if id == BuiltInHarness::ZcodeCli.id() => zcode_cli::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {

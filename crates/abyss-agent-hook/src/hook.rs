@@ -80,6 +80,7 @@ where
 pub struct ResponseScope {
     detection: HarnessDetection,
     content: crate::config::HarnessUsageContentConfig,
+    request_only_session: bool,
 }
 
 impl ResponseScope {
@@ -189,7 +190,16 @@ impl AgentResponseParser {
         let detection =
             recognize(true).or_else(|| inspection.then(|| recognize(false)).flatten())?;
         let content = config.content_for_harness(detection.harness_id.as_str());
-        Some(ResponseScope { detection, content })
+        // Keep the session policy from the same snapshot that selected the
+        // detector. A legacy process matcher retains provider defaults.
+        let request_only_session = detection.harness_id.as_str()
+            == crate::BuiltInHarness::ZcodeCli.id()
+            && config.uses_builtin_detector(&detection.harness_id);
+        Some(ResponseScope {
+            detection,
+            content,
+            request_only_session,
+        })
     }
 
     /// Parses both sides under the current content policy before delivery.
@@ -246,6 +256,7 @@ impl AgentResponseParser {
                 exchange.request.body().json(),
             )
             .map(SessionHint::Fallback),
+            _ if scope.request_only_session => Some(SessionHint::RequestOnly),
             _ => None,
         };
         match protocol {
@@ -340,9 +351,14 @@ impl AgentResponseParser {
             return None;
         };
         let content = &scope.content;
-        let session_hint = (scope.harness() == crate::BuiltInHarness::Pi.id()).then(|| {
-            SessionHint::HeadersOnly(crate::pi::session_id(message.upgrade_request.headers()))
-        });
+        let session_hint = match scope.harness() {
+            id if id == crate::BuiltInHarness::Pi.id() => Some(SessionHint::HeadersOnly(
+                crate::pi::session_id(message.upgrade_request.headers()),
+            )),
+            // Frames may carry unrelated nested IDs or originate at the server.
+            _ if scope.request_only_session => Some(SessionHint::HeadersOnly(None)),
+            _ => None,
+        };
         let frame = parse_openai_websocket_message(message, session_hint);
         let turn = accumulate(frame)?;
         let parsed = turn.exchange;

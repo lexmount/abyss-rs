@@ -63,6 +63,8 @@ mod pi;
 mod qwen_code;
 #[path = "client_sessions/recorded.rs"]
 mod recorded;
+#[path = "client_sessions/zcode_cli.rs"]
+mod zcode_cli;
 
 #[tokio::test]
 async fn opencode_native_sessions_and_declared_turns_survive_protocol_changes() {

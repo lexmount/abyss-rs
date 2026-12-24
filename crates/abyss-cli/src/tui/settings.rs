@@ -60,7 +60,7 @@ impl Setting {
         use BuiltInHarness::{
             ChatGpt, ChatGptWeb, ClaudeCode, ClaudeDesktop, ClineCli, Codex, ContinueCli,
             CopilotCli, Crush, Cursor, DeepSeekHarness, Droid, Freebuff, Goose, GrokBuild, Hermes,
-            KilocodeCli, KimiCode, KiroCli, MimoCode, OpenCode, Pi, QwenCode, WorkBuddy,
+            KilocodeCli, KimiCode, KiroCli, MimoCode, OpenCode, Pi, QwenCode, WorkBuddy, ZcodeCli,
         };
         let usage = &hooks.harness_usage;
         let ids: BTreeSet<_> = [
@@ -88,6 +88,7 @@ impl Setting {
             Pi,
             QwenCode,
             WorkBuddy,
+            ZcodeCli,
         ]
         .into_iter()
         .map(HarnessId::from)
@@ -166,6 +167,8 @@ mod tests {
             (BuiltInHarness::ClaudeCode, pi),
             (BuiltInHarness::QwenCode, BuiltInHarness::ClaudeCode),
             (BuiltInHarness::ClaudeCode, BuiltInHarness::QwenCode),
+            (BuiltInHarness::ZcodeCli, mimo),
+            (mimo, BuiltInHarness::ZcodeCli),
         ] {
             let mut hooks = HooksConfig::default();
             assert_eq!(rows(&hooks, harness).as_ref(), ["On"]);

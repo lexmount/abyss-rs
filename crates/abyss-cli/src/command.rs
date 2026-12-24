@@ -523,6 +523,7 @@ impl StatusCommandRunner {
             BuiltInHarness::MimoCode.id(),
             BuiltInHarness::Pi.id(),
             BuiltInHarness::QwenCode.id(),
+            BuiltInHarness::ZcodeCli.id(),
         ]
         .into_iter()
         .chain(configured.keys().map(HarnessId::as_str))
@@ -662,6 +663,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "mimo-code" => Ok(BuiltInHarness::MimoCode.into()),
         "pi" => Ok(BuiltInHarness::Pi.into()),
         "qwen-code" => Ok(BuiltInHarness::QwenCode.into()),
+        "zcode-cli" => Ok(BuiltInHarness::ZcodeCli.into()),
         name => hooks
             .harness_usage
             .config
@@ -721,6 +723,7 @@ mod tests {
             "mimo-code",
             "pi",
             "qwen-code",
+            "zcode-cli",
         ] {
             let id = super::parse_harness(name, &hooks).unwrap();
             assert_eq!(id.as_str(), name);

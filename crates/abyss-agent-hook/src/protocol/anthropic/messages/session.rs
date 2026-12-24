@@ -26,6 +26,20 @@ pub(super) fn anthropic_session_id(
             .or_else(|| header(headers, CONVERSATION_HEADER))
     };
     let hint = match session_hint {
+        Some(SessionHint::RequestOnly) => {
+            // Tool inputs in the conversation can contain unrelated session IDs.
+            return client
+                .map(str::to_owned)
+                .or_else(|| metadata_session_id(headers, payload))
+                .or_else(|| {
+                    generic()
+                        .or_else(|| string_field(payload, "session_id"))
+                        .or_else(|| string_field(payload, "thread_id"))
+                        .or_else(|| string_field(payload, "conversation_id"))
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| flow_session_id(request_hash));
+        }
         Some(SessionHint::HeadersOnly(hint)) => {
             return client
                 .or_else(generic)

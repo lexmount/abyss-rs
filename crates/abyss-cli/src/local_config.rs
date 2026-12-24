@@ -345,6 +345,7 @@ mod tests {
             BuiltInHarness::MimoCode,
             BuiltInHarness::Pi,
             BuiltInHarness::QwenCode,
+            BuiltInHarness::ZcodeCli,
         ] {
             let entry = &policy.hooks.harness_usage.config.harnesses[harness.id()];
             assert_eq!(entry.enabled, Some(true));

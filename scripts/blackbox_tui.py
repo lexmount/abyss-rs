@@ -270,6 +270,7 @@ def verify(distribution, root):
             term.wait("kiro-cli")
             term.wait("mimo-code")
             term.wait("qwen-code")
+            term.wait("zcode-cli")
             startup = json.loads((root / "runtime/startup-info.json").read_text())
             url = f"http://{startup['api_addr']}/v1/hooks/config"
             auth = "Bearer " + (root / "runtime/broker.token").read_text().strip()

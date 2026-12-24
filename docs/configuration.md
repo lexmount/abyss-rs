@@ -303,6 +303,12 @@ requests are now recorded as `qwen-code` under its own policy: settings for
 into `claude-code` events. Existing custom matchers for `qwen-code` replace
 built-in detection.
 
+[ZCode CLI](observe-zcode-cli.md) (`zcode`) is enabled by default as `zcode-cli`.
+Its User-Agent and `X-Title: Z Code@cli` identify the terminal client, and
+`x-session-id` groups its requests. The CLI ignores the standard proxy variables;
+set `ZCODE_HTTP_PROXY` and `ZCODE_AGENT_CA_CERT` instead, as described there.
+Existing custom matchers for `zcode-cli` replace built-in detection.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing

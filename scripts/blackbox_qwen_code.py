@@ -9,61 +9,12 @@ is replayed as a control.
 import json
 from pathlib import Path
 
-from recorded_stream import chat_reply, check_reply, replay, chunks, send
+from recorded_stream import REPLIES, check_exchange, replay, send
 
 FIXTURE = (
     Path(__file__).resolve().parent.parent
     / "crates/abyss-agent-hook/tests/fixtures/qwen_code/exchanges.jsonl"
 )
-
-
-def messages_reply(exchange):
-    """Tool calls, text and (input, cached, output) tokens of a Messages stream."""
-    blocks, usage = {}, {}
-    for event in chunks(exchange):
-        usage |= event.get("message", {}).get("usage", {}) | event.get("usage", {})
-        if event["type"] == "content_block_start":
-            blocks[event["index"]] = event["content_block"] | {"json": "", "said": ""}
-        elif event["type"] == "content_block_delta":
-            delta, block = event["delta"], blocks[event["index"]]
-            block["json"] += delta.get("partial_json", "")
-            block["said"] += delta.get("text", "")
-    calls = [
-        (b["id"], b["name"], json.loads(b["json"]))
-        for b in blocks.values()
-        if b["type"] == "tool_use"
-    ]
-    text = "".join(b["said"] for b in blocks.values())
-    cached = usage.get("cache_read_input_tokens", 0)
-    return calls, text, (usage["input_tokens"], cached, usage["output_tokens"])
-
-
-def responses_reply(exchange):
-    """Tool calls, text and (input, cached, output) tokens of a Responses stream."""
-    done = next(e for e in chunks(exchange) if e["type"] == "response.completed")
-    output, usage = done["response"]["output"], done["response"]["usage"]
-    cached = usage["input_tokens_details"]["cached_tokens"]
-    return (
-        [
-            (i["call_id"], i["name"], json.loads(i["arguments"]))
-            for i in output
-            if i["type"] == "function_call"
-        ],
-        "".join(
-            part["text"]
-            for i in output
-            if i["type"] == "message"
-            for part in i["content"]
-        ),
-        (usage["input_tokens"] - cached, cached, usage["output_tokens"]),
-    )
-
-
-REPLIES = {
-    "/v1/chat/completions": chat_reply,
-    "/v1/responses": responses_reply,
-    "/v1/messages": messages_reply,
-}
 
 
 def session(exchange):
@@ -76,20 +27,6 @@ def session(exchange):
     return "anthropic-unattributed-plain-invalid"
 
 
-def tool_results(exchange):
-    """IDs of the tool results the CLI sent back, in order."""
-    for message in exchange["request"].get("input", []):
-        if message["type"] == "function_call_output":
-            yield message["call_id"]
-    for message in exchange["request"].get("messages", []):
-        if message["role"] == "tool":
-            yield message["tool_call_id"]
-        elif isinstance(message["content"], list):
-            for block in message["content"]:
-                if block["type"] == "tool_result":
-                    yield block["tool_use_id"]
-
-
 def check(exchange, agent, request, response):
     for side, event in (("request", request), ("response", response)):
         assert event["side"] == side
@@ -98,12 +35,7 @@ def check(exchange, agent, request, response):
         assert event.get("turn_id") == exchange["request"].get("metadata", {}).get(
             "promptId"
         )
-    check_reply(REPLIES[exchange["path"]](exchange), request, response)
-    assert [
-        e["call_id"]
-        for e in request["conversation"]["entries"]
-        if e["role"] == "tool_result"
-    ] == list(tool_results(exchange))
+    check_exchange(exchange, request, response)
 
 
 def main():

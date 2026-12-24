@@ -82,6 +82,7 @@ impl OpenAiHttpExchange {
                 })
         };
         let session = match session_hint {
+            Some(SessionHint::RequestOnly) => session_id(headers),
             Some(SessionHint::HeadersOnly(hint)) => {
                 session_id(headers).or_else(|| hint.map(str::to_owned))
             }

@@ -9,6 +9,8 @@ pub use crate::http_metadata::{flow_server_name, header, request_host};
 pub enum SessionHint<'a> {
     /// Use the hint after the protocol's explicit session sources.
     Fallback(&'a str),
+    /// Use only declared request identifiers, never tool arguments or response fields.
+    RequestOnly,
     /// Only request headers may identify this session, even without a hint.
     HeadersOnly(Option<&'a str>),
 }
