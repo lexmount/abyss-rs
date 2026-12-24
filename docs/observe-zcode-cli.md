@@ -48,6 +48,27 @@ own `declare` function and only when the CLI's identity is present, so no other
 client gains a session or a turn from them. `--resume` and `--continue` keep the
 session ID in a new process.
 
+Use the full `sess_…` from JSON for `--resume`. To check the mapping, compare
+the CLI database's session and query IDs with the request headers, then check
+both Abyss events of each exchange. The CLI's
+[attribution code](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/adapters/src/model/runner-attribution.ts#L120-L144)
+removes `sess_` and then `subagent_agent_` from session IDs when present,
+and `query_` from query IDs, before writing the headers. Abyss keeps the
+trimmed header values unchanged.
+The request for a tool and the follow-up carrying its result belong to the
+same query. A resumed prompt has a new query in the original session.
+
+The [normalizer](../crates/abyss-agent-hook/src/event/normalizer/mod.rs)
+uses the declared session ahead of protocol metadata. An absent or blank
+`x-session-id` leaves the protocol's session intact. For example, Messages
+can recover the session from JSON in `metadata.user_id`. With no other
+identifier, Chat Completions and Responses use `flow-<request hash prefix>`
+and Messages uses `anthropic-unattributed-<normalized host>`. Neither
+fallback guarantees a unique or stable conversation. The turn is independent:
+only `main` with a nonblank `x-query-id` supplies one, even if the session
+header is absent. A missing session type, missing query or child query leaves
+the turn unset. Neither response IDs nor tool call IDs fill that gap.
+
 - The CLI starts a new query for each user prompt. It also starts one by itself
   when a background subagent or command finishes and it resumes the conversation
   with the result. Abyss follows the CLI and shows that as a turn.
@@ -98,7 +119,21 @@ action = "intercept"
 destination_hosts = ["zcode.z.ai"]
 ```
 
-Any other provider host needs its own rule.
+The packaged policy also covers `api.deepseek.com`. To reproduce the
+two-turn check, configure a personal provider, enable conversation text,
+tool calls and token usage, and put distinct random words in `note.txt`
+and `room.txt` in an isolated directory. With the proxy and CA variables
+above set for both processes, run:
+
+```sh
+zcode --prompt 'Use Read to read note.txt and reply with the code word' --json
+zcode --resume "$SESSION_ID" --prompt 'Use Read to read room.txt and reply with the meeting room name' --json
+```
+
+Use the first result's `sessionId` as `SESSION_ID`. Compare each tool
+call ID with the result in the next request and check uncached input,
+cache reads and output against the CLI's per-step records. Use a dedicated
+test account or workspace and keep credentials out of the evidence.
 
 ## Limits
 
@@ -118,6 +153,11 @@ assigned to the process keeps its policy and session rules, and a disabled sourc
 stays disabled. Event, plugin and ingestion contracts are unchanged. Packaged
 consumers pick this up with the next endpoint release.
 
+Each localized README links its Tier 2 entry here. The pinned
+[ZCode application icon](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/public/logo/icons/64x64.png)
+has a white glyph on its own dark background, so both themes use the same
+image. The Z.ai provider logo represents a different product.
+
 ## Verification
 
 - [Hook tests](../crates/abyss-agent-hook/tests/client_sessions/zcode_cli.rs) replay
@@ -127,6 +167,7 @@ consumers pick this up with the next endpoint release.
   identity rules, precedence, capture policy and custom matchers.
 - The [broker black box](../scripts/blackbox_zcode_cli.py) sends the same recording
   through a real broker and plugin socket (`make test-blackbox-broker-upstream`).
-- The pull request records live ZCode, Codex and DSH runs through the broker,
-  delivery plugin and backend. ZCode and DSH use a local model, Codex its signed-in
-  account. Z.ai-hosted inference was not exercised because no account was available.
+- [PR #171](https://github.com/lexmount/abyss-rs/pull/171) separates live
+  provider results from the earlier local Qwen runs and fixture replay.
+  A DSH request to DeepSeek validates DSH attribution only. Z.ai-hosted
+  inference remains untested.

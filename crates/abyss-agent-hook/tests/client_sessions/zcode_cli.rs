@@ -220,6 +220,67 @@ async fn auxiliary_calls_stay_in_the_session_and_name_their_purpose() {
 }
 
 #[tokio::test]
+async fn missing_session_and_query_headers_fall_back_independently() {
+    let scenario = Scenario::new(json!({}));
+    for path in PATHS {
+        let headers = [
+            ("user-agent", USER_AGENT),
+            ("x-title", "Z Code@cli"),
+            ("x-zcode-session-type", "main"),
+            ("x-query-id", "query-a"),
+        ];
+        scenario.http(&headers, path, "reply").await;
+        let events = take(&scenario);
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            if path == "/v1/messages" {
+                assert_eq!(event.session_id, "anthropic-unattributed-chatgpt-com");
+            } else {
+                assert!(event.session_id.starts_with("flow-"));
+            }
+            assert_eq!(event.turn_id.as_deref(), Some("query-a"));
+        }
+
+        // An absent type, absent query or blank query cannot name a root turn.
+        for extra in [
+            &[("x-query-id", "query-a")][..],
+            &[("x-zcode-session-type", "main")],
+            &[("x-zcode-session-type", "main"), ("x-query-id", "  ")],
+        ] {
+            let headers = [&CLI[..3], extra].concat();
+            scenario.http(&headers, path, "reply").await;
+            let events = take(&scenario);
+            assert_eq!(events.len(), 2);
+            for event in &events {
+                assert_eq!(event.session_id, "session-a");
+                assert!(event.turn_id.is_none());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn messages_metadata_only_supplies_the_session_without_a_cli_declaration() {
+    // The last recording carries the same UUID in metadata.user_id and the header.
+    let messages = Capture::all(CAPTURE).last().unwrap();
+    let sessions = recorded_header("x-session-id");
+    let scenario = Scenario::new(json!({}));
+    for (header, expected) in [
+        ("  ", sessions.last().unwrap().as_str()),
+        ("override", "override"),
+    ] {
+        messages
+            .replay(&scenario, &[("x-session-id", header)], None)
+            .await;
+        let events = take(&scenario);
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            assert_eq!(event.session_id, expected);
+        }
+    }
+}
+
+#[tokio::test]
 async fn an_upgrade_request_declares_nothing_for_its_frames() {
     let headers = [
         CLI.as_slice(),
