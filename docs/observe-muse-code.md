@@ -114,8 +114,8 @@ abyss config harness disable muse-code
 - No account was available, so no completed response from Meta's own API was
   observed. If it returns a tool's `namespace` apart from its name, response
   events show the bare tool name and later requests the prefixed one.
-- The product name and headers were observed in 1.4.14. A release that renames
-  them needs a new capture.
+- The product name and main session headers were also observed in a local
+  1.5.5 headless request. A release that renames them needs a new capture.
 
 ## Verification
 
@@ -124,13 +124,14 @@ abyss config harness disable muse-code
 - [Capture replay tests](../crates/abyss-agent-hook/tests/client_sessions/muse_code.rs)
   replay a real two-turn session with tool calls and a real reminder agent, and
   cover capture policy, custom matchers and weaker identities.
-- The live model was a local Qwen3 served by llama-server, which does not accept
+- The 1.4.14 fixture used a local Qwen3 served by llama-server, which did not accept
   `namespace` tools. An adapter between the broker and that server offered them as
   functions named `muse.<tool>` and added response fields that llama-server omits.
   The prefixed tool names in recorded responses come from it. The request that
   Abyss observes is what the CLI sent.
 - [Broker replay and TLS tests](../scripts/blackbox_muse_code.py) compare the
-  six exchanges to plugin events. A local CONNECT upstream routes both host
+  six exchanges to plugin events and check that disabling Muse leaves the next
+  DSH exchange intact. A local CONNECT upstream routes both host
   names to a test origin. The client checks the certificate on each connection
   with the packaged policy, an existing policy and an explicit API opt-in.
   No login, key exchange, or external service is involved.

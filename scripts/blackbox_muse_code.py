@@ -8,7 +8,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 from blackbox_abyss_broker_upstream import Broker, LocalServer, NextHop, Origin
-from recorded_stream import check_exchange, replay
+from recorded_stream import check_exchange, replay, send
 
 CRATES = Path(__file__).resolve().parents[1] / "crates"
 FIXTURE = CRATES / "abyss-agent-hook/tests/fixtures/muse_code/exchanges.jsonl"
@@ -17,9 +17,9 @@ API, AUTH = "api.meta.ai", "auth.meta.com"
 
 
 def check_replay():
-    with replay() as (observe, _, _, _):
-        for line in FIXTURE.read_text().splitlines():
-            exchange = json.loads(line)
+    exchanges = [json.loads(line) for line in FIXTURE.read_text().splitlines()]
+    with replay() as (observe, broker, origin, policy):
+        for exchange in exchanges:
             headers = exchange["headers"]
             request, response = observe(exchange)
             check_exchange(exchange, request, response)
@@ -31,6 +31,23 @@ def check_replay():
                 assert event.get("subagent_id") == thread
                 assert event.get("parent_subagent_id") is None
                 assert event.get("turn_id") is None
+
+        # A disabled call with a Goose-shaped header must stay silent. Any
+        # relabeled events would arrive ahead of the DSH control exchange.
+        harnesses = policy["harness_usage"]["config"]["harnesses"]
+        harnesses.setdefault("muse-code", {})["enabled"] = False
+        broker.request("PUT", "/v1/hooks/config", policy)
+        first = exchanges[0]
+        origin.exchange = first | {
+            "headers": first["headers"] | {"agent-session-id": "20261222_7"}
+        }
+        send(broker, origin.exchange)
+        control = first | {
+            "headers": first["headers"] | {"user-agent": "deepseek-harness/0.2.0"}
+        }
+        assert [e["agent"]["name"] for e in observe(control)] == [
+            "deepseek-harness"
+        ] * 2
 
 
 def check_tls():
