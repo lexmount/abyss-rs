@@ -21,6 +21,7 @@ mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
 mod opencode;
+mod qwen_code;
 mod workbuddy;
 
 use abyss_mitm::FlowContext;
@@ -153,6 +154,15 @@ impl HarnessRegistry {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::OpenCode.id());
         }
+        // Qwen Code presents Claude Code's product to Anthropic-compatible
+        // gateways. Neither its own policy nor a custom matcher for it may
+        // leave its calls labeled as Claude Code.
+        let qwen_code = qwen_code::QwenCodeDetector.detect(&request);
+        if qwen_code.is_some() {
+            detections.retain(|detection| {
+                detection.harness_id.as_str() != BuiltInHarness::ClaudeCode.id()
+            });
+        }
         let mut stronger_identity = !detections.is_empty();
         if let Some(detection) = detections.into_iter().find(built_in_applies) {
             return Some(detection);
@@ -174,10 +184,11 @@ impl HarnessRegistry {
             }
         }
 
-        // The MiMo product is more specific than a Goose-shaped session header.
-        // Policy rejection must not relabel either client via a copied prompt.
-        if let Some(detection) = mimo_code::MimoCodeDetector
-            .detect(&request)
+        // The Qwen Code and MiMo products are more specific than a Goose-shaped
+        // session header. Policy rejection must not relabel these clients via a
+        // copied prompt.
+        if let Some(detection) = qwen_code
+            .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);

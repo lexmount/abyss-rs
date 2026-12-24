@@ -25,6 +25,7 @@ mod kilocode;
 mod kimi_code;
 pub(crate) mod protocol;
 pub(crate) mod provider;
+mod qwen_code;
 mod request;
 
 pub use config::{

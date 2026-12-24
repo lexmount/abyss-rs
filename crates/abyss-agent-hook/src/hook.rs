@@ -235,6 +235,11 @@ impl AgentResponseParser {
                 protocol,
                 exchange.request.body().json(),
             ),
+            id if id == crate::BuiltInHarness::QwenCode.id() => crate::qwen_code::session_id(
+                exchange.request.headers(),
+                protocol,
+                exchange.request.body().json(),
+            ),
             _ => None,
         };
         match protocol {

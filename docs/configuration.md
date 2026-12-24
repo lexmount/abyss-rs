@@ -148,12 +148,18 @@ destination_hosts = [
     "dashscope-us.aliyuncs.com",
     "coding.dashscope.aliyuncs.com",
     "coding-intl.dashscope.aliyuncs.com",
+    "cn-hongkong.dashscope.aliyuncs.com",
     "*.cn-beijing.maas.aliyuncs.com",
     "*.ap-southeast-1.maas.aliyuncs.com",
     "*.us-east-1.maas.aliyuncs.com",
     "*.eu-central-1.maas.aliyuncs.com",
     "*.ap-northeast-1.maas.aliyuncs.com",
     "*.cn-hongkong.maas.aliyuncs.com",
+    "api.qwen.ai",
+    "maas.qianwenaiapi.com",
+    "token-plan.maas.qianwenaiapi.com",
+    "maas.qwencloudapi.com",
+    "token-plan.maas.qwencloudapi.com",
 ]
 ```
 
@@ -282,6 +288,13 @@ replace built-in detection.
 Its User-Agent identifies the client and `x-session-affinity` groups its requests.
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
+
+[Qwen Code](observe-qwen-code.md) (`qwen`) is enabled by default as `qwen-code`.
+It presents Claude Code's product to Anthropic-compatible gateways, and those
+requests are now recorded as `qwen-code` under its own policy: settings for
+`claude-code` no longer cover them, and disabling `qwen-code` does not turn them
+into `claude-code` events. Existing custom matchers for `qwen-code` replace
+built-in detection.
 
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
