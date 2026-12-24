@@ -48,9 +48,13 @@ own `declare` function and only when the CLI's identity is present, so no other
 client gains a session or a turn from them. `--resume` and `--continue` keep the
 session ID in a new process.
 
-Use the full `sess_…` from JSON for `--resume`. To check the mapping, compare
-the CLI database's session and query IDs with the request headers, then check
-both Abyss events of each exchange. The CLI's
+Use the full `sess_…` from JSON for `--resume`. The JSON `turnId` is a
+local `turn_…` key. It joins the CLI's usage tables but never supplies
+the wire query ID. In the CLI 0.18.4 session database, start at
+`turn_usage` with that session and turn, join `user_message_id` to
+`message.id`, and read `data.anchor.sourceCommandId` on the real user
+message. This is the `query_…` value to compare with `x-query-id` and
+the Abyss `turn_id` on both events. The CLI's
 [attribution code](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/adapters/src/model/runner-attribution.ts#L120-L144)
 removes `sess_` and then `subagent_agent_` from session IDs when present,
 and `query_` from query IDs, before writing the headers. Abyss keeps the
@@ -131,9 +135,13 @@ zcode --resume "$SESSION_ID" --prompt 'Use Read to read room.txt and reply with 
 ```
 
 Use the first result's `sessionId` as `SESSION_ID`. Compare each tool
-call ID with the result in the next request and check uncached input,
-cache reads and output against the CLI's per-step records. Use a dedicated
-test account or workspace and keep credentials out of the evidence.
+call ID with the result in the next request. For DeepSeek Messages,
+`model_usage.input_tokens` includes cache reads. Compare it to the
+sum of Abyss uncached input and cache reads, then check cache reads,
+output and total independently. The CLI reported zero reasoning tokens
+in this run, while Abyss extracted a reasoning subset from the Messages
+stream. It is already included in output. Use a dedicated test workspace
+and keep credentials out of the evidence.
 
 ## Limits
 
