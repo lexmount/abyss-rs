@@ -57,6 +57,8 @@ mod hermes;
 mod kilocode;
 #[path = "client_sessions/mimo_code.rs"]
 mod mimo_code;
+#[path = "client_sessions/pi.rs"]
+mod pi;
 #[path = "client_sessions/recorded.rs"]
 mod recorded;
 
@@ -300,7 +302,7 @@ impl Scenario {
                     "usage": {"input_tokens": 3_i32, "output_tokens": 2_i32}}),
             ),
             "/v1/chat/completions" => (
-                json!({"model": "test-model", "messages": messages}),
+                json!({"model": "test-model", "messages": messages, "prompt_cache_key": "not-a-session"}),
                 json!({"id": id, "model": "test-model", "choices": [{"message": {"role": "assistant", "content": "hi"}}],
                     "usage": {"prompt_tokens": 3_i32, "completion_tokens": 2_i32, "total_tokens": 5_i32}}),
             ),

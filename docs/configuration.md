@@ -283,6 +283,13 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[Pi](observe-pi.md) (`pi`) is enabled by default as `pi`. Its User-Agent or,
+where it presents a provider's own client, the opening of its system prompt
+identifies it. It takes precedence over `claude-code`, whose User-Agent it sends
+with a Claude sign-in. Existing custom matchers for `pi` replace built-in
+detection, and a source matcher that selects a different custom name retains its
+priority.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing

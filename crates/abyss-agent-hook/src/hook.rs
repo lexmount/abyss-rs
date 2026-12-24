@@ -27,6 +27,7 @@ use crate::{
         openai::{
             OpenAiWebSocketAccumulator, parse_openai_exchange, parse_openai_websocket_message,
         },
+        shared::http::SessionHint,
     },
     provider::ProviderResolver,
 };
@@ -228,13 +229,17 @@ impl AgentResponseParser {
         // built-in and configured identities.
         let session_hint = match scope.harness() {
             id if id == crate::BuiltInHarness::Goose.id() => {
-                crate::goose::session_id(exchange.request.headers())
+                crate::goose::session_id(exchange.request.headers()).map(SessionHint::Fallback)
             }
             id if id == crate::BuiltInHarness::Droid.id() => crate::droid::session_id(
                 exchange.request.headers(),
                 protocol,
                 exchange.request.body().json(),
-            ),
+            )
+            .map(SessionHint::Fallback),
+            id if id == crate::BuiltInHarness::Pi.id() => Some(SessionHint::HeadersOnly(
+                crate::pi::session_id(exchange.request.headers()),
+            )),
             _ => None,
         };
         match protocol {
@@ -319,7 +324,10 @@ impl AgentResponseParser {
             return None;
         };
         let content = &scope.content;
-        let frame = parse_openai_websocket_message(message);
+        let session_hint = (scope.harness() == crate::BuiltInHarness::Pi.id()).then(|| {
+            SessionHint::HeadersOnly(crate::pi::session_id(message.upgrade_request.headers()))
+        });
+        let frame = parse_openai_websocket_message(message, session_hint);
         let turn = accumulate(frame)?;
         let parsed = turn.exchange;
         let provider = ProviderResolver::resolve(&websocket_host(message), protocol);

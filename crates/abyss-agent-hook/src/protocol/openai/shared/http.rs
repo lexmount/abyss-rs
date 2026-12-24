@@ -7,7 +7,7 @@ use crate::protocol::{
     model::{request::RequestContent, response::ResponseContent},
     shared::{
         digest::sha256_hex,
-        http::{is_kiro_runtime_host, request_host},
+        http::{SessionHint, flow_session_id, is_kiro_runtime_host, request_host},
         json::string_field,
     },
 };
@@ -18,7 +18,7 @@ impl OpenAiHttpExchange {
         exchange: &HttpExchange,
         request: RequestContent,
         response: ResponseContent,
-        session_hint: Option<&str>,
+        session_hint: Option<SessionHint<'_>>,
     ) -> Option<ParsedOpenAiExchange> {
         let request_conversation = request.conversation;
         let request_images = request.images;
@@ -59,9 +59,8 @@ impl OpenAiHttpExchange {
             String::from_utf8_lossy(exchange.request.body().bytes())
         ));
 
-        Some(ParsedOpenAiExchange {
-            generates_output: None,
-            session_id: response
+        let protocol_session = || {
+            response
                 .session_id
                 .or_else(|| session_id(headers))
                 .or_else(|| {
@@ -81,9 +80,20 @@ impl OpenAiHttpExchange {
                     let metadata = exchange.request.body().json()?.get("metadata")?;
                     string_field(metadata, "kiro:conversation_id").map(str::to_owned)
                 })
-                // Explicit protocol session sources outrank the harness hint.
-                .or_else(|| session_hint.map(str::to_owned))
-                .unwrap_or_else(|| format!("flow-{}", &request_hash[..16])),
+        };
+        let session = match session_hint {
+            Some(SessionHint::HeadersOnly(hint)) => {
+                session_id(headers).or_else(|| hint.map(str::to_owned))
+            }
+            Some(SessionHint::Fallback(hint)) => {
+                protocol_session().or_else(|| Some(hint.to_owned()))
+            }
+            None => protocol_session(),
+        };
+
+        Some(ParsedOpenAiExchange {
+            generates_output: None,
+            session_id: session.unwrap_or_else(|| flow_session_id(&request_hash)),
             request_hash,
             request_conversation,
             response_conversation,
