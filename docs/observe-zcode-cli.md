@@ -186,6 +186,8 @@ image. The Z.ai provider logo represents a different product.
   identity rules, precedence, capture policy and custom matchers.
 - The [broker black box](../scripts/blackbox_zcode_cli.py) sends the same recording
   through a real broker and plugin socket (`make test-blackbox-broker-upstream`).
+  It shares the [stream decoders and tool result checks](../scripts/recorded_stream.py)
+  with Qwen Code and checks ZCode session and query headers separately.
 - [PR #171](https://github.com/lexmount/abyss-rs/pull/171) separates live
   provider results from the earlier local Qwen runs and fixture replay.
   A DSH request to DeepSeek validates DSH attribution only. Z.ai-hosted

@@ -2,15 +2,10 @@
 """Replay recorded Pi sessions through the explicit proxy and plugin socket."""
 
 import json
-import tempfile
-from contextlib import ExitStack, closing
 from copy import deepcopy
-from functools import partial
 from pathlib import Path
 
-from blackbox_abyss_broker_upstream import Broker, LocalServer, NextHop
-from blackbox_agent_parsing import Plugin
-from recorded_provider import RecordedProvider, chunks, send
+from recorded_stream import replay
 
 FIXTURE = (
     Path(__file__).resolve().parent.parent
@@ -21,9 +16,11 @@ FIXTURE = (
 def recorded_usage(exchange):
     """(uncached input, cached input, output) tokens the provider streamed to Pi."""
     usage = {}
-    for event in chunks(exchange):
-        for holder in (event, event.get("response"), event.get("message")):
-            usage.update((holder or {}).get("usage") or {})
+    for line in exchange["response"].splitlines():
+        if line.startswith("data: {"):
+            event = json.loads(line.removeprefix("data: "))
+            for holder in (event, event.get("response"), event.get("message")):
+                usage.update((holder or {}).get("usage") or {})
     if "cache_read_input_tokens" in usage:
         cached, uncached = usage["cache_read_input_tokens"], usage["input_tokens"]
         return uncached, cached, usage["output_tokens"]
@@ -114,22 +111,7 @@ def check_tool_session_ids(observe, chat, messages):
 
 def main():
     exchanges = [json.loads(line) for line in FIXTURE.read_text().splitlines()]
-    with ExitStack() as stack:
-        origin = stack.enter_context(closing(LocalServer(RecordedProvider)))
-        proxy = stack.enter_context(closing(LocalServer(NextHop)))
-        proxy.origin = proxy.tls_origin = origin
-        root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="pi-")))
-        broker = stack.enter_context(closing(Broker(root, proxy)))
-        policy = broker.request("GET", "/v1/hooks/config")
-        policy["harness_usage"]["enabled"] = True
-        broker.request("PUT", "/v1/hooks/config", policy)
-        endpoint = json.loads((root / "startup.json").read_text())["plugin_endpoint"]
-        plugin = stack.enter_context(closing(Plugin(endpoint, False)))
-
-        def observe(exchange):
-            origin.exchange = exchange
-            return plugin.observe(partial(send, broker, exchange), 2)
-
+    with replay() as (observe, _, _, _):
         for index, exchange in enumerate(exchanges):
             check(index, exchange, *observe(exchange))
         check_tool_session_ids(observe, exchanges[1], exchanges[9])

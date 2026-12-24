@@ -1,4 +1,4 @@
-//! What an Agent declares about one request in its own headers.
+//! What an Agent declares about one request in its headers or metadata.
 //!
 //! Each supported Harness reads its own declarations in its registry entry, so
 //! protocol parsers stay limited to provider-level content.
@@ -17,8 +17,8 @@ pub struct DeclarationSource<'a> {
     /// upgrade request's. Agents read only connection-wide declarations, such
     /// as their thread, from them; a request's own headers come first.
     pub connection_headers: Option<&'a HeaderMap>,
-    /// The OpenAI request `client_metadata` object, or the Gemini request
-    /// `labels` object.
+    /// Client declarations from OpenAI `client_metadata`, Gemini `labels`,
+    /// or Qwen Code's session-matched Chat Completions `metadata`.
     pub client_metadata: Option<&'a Value>,
 }
 

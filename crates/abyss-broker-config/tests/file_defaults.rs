@@ -97,6 +97,7 @@ fn cli_harnesses_have_stable_ids_and_use_builtin_detectors_by_default() {
         (BuiltInHarness::KilocodeCli, "kilocode-cli"),
         (BuiltInHarness::MimoCode, "mimo-code"),
         (BuiltInHarness::Pi, "pi"),
+        (BuiltInHarness::QwenCode, "qwen-code"),
         (BuiltInHarness::ZcodeCli, "zcode-cli"),
     ] {
         assert_eq!(harness.id(), id);

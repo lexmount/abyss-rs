@@ -344,6 +344,7 @@ mod tests {
             BuiltInHarness::ContinueCli,
             BuiltInHarness::MimoCode,
             BuiltInHarness::Pi,
+            BuiltInHarness::QwenCode,
             BuiltInHarness::ZcodeCli,
         ] {
             let entry = &policy.hooks.harness_usage.config.harnesses[harness.id()];
@@ -380,12 +381,18 @@ mod tests {
                 "dashscope-us.aliyuncs.com",
                 "coding.dashscope.aliyuncs.com",
                 "coding-intl.dashscope.aliyuncs.com",
+                "cn-hongkong.dashscope.aliyuncs.com",
                 "workspace.cn-beijing.maas.aliyuncs.com",
                 "workspace.ap-southeast-1.maas.aliyuncs.com",
                 "workspace.us-east-1.maas.aliyuncs.com",
                 "workspace.eu-central-1.maas.aliyuncs.com",
                 "workspace.ap-northeast-1.maas.aliyuncs.com",
                 "workspace.cn-hongkong.maas.aliyuncs.com",
+                "api.qwen.ai",
+                "maas.qianwenaiapi.com",
+                "token-plan.maas.qianwenaiapi.com",
+                "maas.qwencloudapi.com",
+                "token-plan.maas.qwencloudapi.com",
             ] {
                 assert_eq!(
                     policy.decide(Some(host)).action(),
@@ -422,6 +429,12 @@ mod tests {
                 "dashscope.aliyuncs.com.example",
                 "other.dashscope.aliyuncs.com",
                 "workspace.cn-beijing.maas.aliyuncs.com.example",
+                // Qwen sign-in and chat are not model API hosts.
+                "qwen.ai",
+                "auth.qwen.ai",
+                "chat.qwen.ai",
+                "docs.qwencloud.com",
+                "api.qwen.ai.example",
                 // The API host also serves login and token refresh.
                 "api.cline.bot",
                 "cline.bot",

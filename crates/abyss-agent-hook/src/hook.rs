@@ -250,19 +250,30 @@ impl AgentResponseParser {
             id if id == crate::BuiltInHarness::Pi.id() => Some(SessionHint::HeadersOnly(
                 crate::pi::session_id(exchange.request.headers()),
             )),
+            id if id == crate::BuiltInHarness::QwenCode.id() => crate::qwen_code::session_id(
+                exchange.request.headers(),
+                protocol,
+                exchange.request.body().json(),
+            )
+            .map(SessionHint::Fallback),
             _ if scope.request_only_session => Some(SessionHint::RequestOnly),
             _ => None,
         };
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
                 parse_openai_exchange(exchange, protocol, session_hint).map(|parsed| {
-                    self.normalize_http(
-                        exchange,
-                        scope,
-                        &provider,
-                        &parsed,
-                        parsed.client_metadata.as_ref(),
-                    )
+                    // Only Qwen Code's Chat client sends DashScope prompt IDs.
+                    // Never treat another protocol's client_metadata as one.
+                    let metadata = if scope.harness() == crate::BuiltInHarness::QwenCode.id() {
+                        crate::qwen_code::turn_metadata(
+                            protocol,
+                            exchange.request.body().json(),
+                            Some(&parsed.session_id),
+                        )
+                    } else {
+                        parsed.client_metadata.as_ref()
+                    };
+                    self.normalize_http(exchange, scope, &provider, &parsed, metadata)
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
@@ -285,7 +296,12 @@ impl AgentResponseParser {
             }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
-                    self.normalize_http(exchange, scope, &provider, &parsed, parsed.labels.as_ref())
+                    // Gemini labels must not be interpreted as DashScope metadata.
+                    let labels = parsed
+                        .labels
+                        .as_ref()
+                        .filter(|_| scope.harness() != crate::BuiltInHarness::QwenCode.id());
+                    self.normalize_http(exchange, scope, &provider, &parsed, labels)
                 }),
         }
         .unwrap_or_default()
