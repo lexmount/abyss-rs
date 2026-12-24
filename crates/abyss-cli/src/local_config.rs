@@ -343,6 +343,7 @@ mod tests {
             BuiltInHarness::AntigravityDesktop,
             BuiltInHarness::ContinueCli,
             BuiltInHarness::MimoCode,
+            BuiltInHarness::Pi,
             BuiltInHarness::QwenCode,
         ] {
             let entry = &policy.hooks.harness_usage.config.harnesses[harness.id()];

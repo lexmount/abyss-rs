@@ -12,7 +12,7 @@ use crate::protocol::{
     parser::parse_http_exchange,
     shared::{
         digest::sha256_hex,
-        http::{flow_server_name, request_host},
+        http::{SessionHint, flow_server_name, request_host},
     },
 };
 
@@ -20,7 +20,7 @@ use crate::protocol::{
 #[must_use]
 pub fn parse_anthropic_messages_exchange(
     exchange: &HttpExchange,
-    session_hint: Option<&str>,
+    session_hint: Option<SessionHint<'_>>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
     parse_http_exchange::<MessagesParser, _, _>(exchange, |exchange, request, response| {
         assemble_exchange(exchange, request, response, session_hint)
@@ -31,7 +31,7 @@ fn assemble_exchange(
     exchange: &HttpExchange,
     request: RequestContent,
     response: ResponseContent,
-    session_hint: Option<&str>,
+    session_hint: Option<SessionHint<'_>>,
 ) -> Option<ParsedAnthropicMessagesExchange> {
     let Some(host) = request_host(exchange.request.headers(), exchange.request.uri())
         .or_else(|| flow_server_name(&exchange.flow))
@@ -78,6 +78,7 @@ fn assemble_exchange(
             headers,
             request_json.unwrap_or(&Value::Null),
             &host,
+            &request_hash,
             session_hint,
         ),
         request_hash,

@@ -21,7 +21,9 @@ mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
 mod opencode;
+mod pi;
 mod qwen_code;
+mod system_prompt;
 mod workbuddy;
 
 use abyss_mitm::FlowContext;
@@ -67,6 +69,12 @@ impl HarnessRegistry {
     /// Routes where shared client headers are insufficient for attribution.
     pub(crate) fn needs_payload<B>(flow: &FlowContext, head: &Request<B>) -> bool {
         kiro_cli::CliRoute::detect(flow, head.method(), head.uri(), head.headers()).is_some()
+            // Pi presents Claude Code's headers with a Claude sign-in; only its
+            // body differs.
+            || (head.method() == Method::POST
+                && claude_code::ClaudeCodeDetector
+                    .detect(&HarnessRequest::new(flow, head))
+                    .is_some())
     }
 
     /// Recognition can be reused independently of observation enablement.
@@ -135,6 +143,17 @@ impl HarnessRegistry {
                 !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
             });
         }
+        // Both clients can borrow Claude Code's product. Prefer the specific
+        // Qwen version fingerprint over a copied Pi prompt. Resolve the
+        // conflict before filtering disabled or custom identities.
+        let gateway_client = qwen_code::QwenCodeDetector
+            .detect(&request)
+            .or_else(|| pi::PiDetector.detect(&request));
+        if gateway_client.is_some() {
+            detections.retain(|detection| {
+                detection.harness_id.as_str() != BuiltInHarness::ClaudeCode.id()
+            });
+        }
         // Grok Build's terminal also sends Cursor-CLI/unknown. Resolve
         // the overlap before filtering disabled or custom identities.
         if detections
@@ -153,15 +172,6 @@ impl HarnessRegistry {
         {
             detections
                 .retain(|detection| detection.harness_id.as_str() != BuiltInHarness::OpenCode.id());
-        }
-        // Qwen Code presents Claude Code's product to Anthropic-compatible
-        // gateways. Neither its own policy nor a custom matcher for it may
-        // leave its calls labeled as Claude Code.
-        let qwen_code = qwen_code::QwenCodeDetector.detect(&request);
-        if qwen_code.is_some() {
-            detections.retain(|detection| {
-                detection.harness_id.as_str() != BuiltInHarness::ClaudeCode.id()
-            });
         }
         let mut stronger_identity = !detections.is_empty();
         if let Some(detection) = detections.into_iter().find(built_in_applies) {
@@ -184,10 +194,9 @@ impl HarnessRegistry {
             }
         }
 
-        // The Qwen Code and MiMo products are more specific than a Goose-shaped
-        // session header. Policy rejection must not relabel these clients via a
-        // copied prompt.
-        if let Some(detection) = qwen_code
+        // Explicit products outrank a Goose-shaped session header. Policy
+        // rejection must not relabel these clients via a copied prompt.
+        if let Some(detection) = gateway_client
             .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
@@ -350,10 +359,10 @@ mod tests {
         let config = HarnessUsageConfig::default();
         for (headers, expected) in [
             (vec![], None),
-            // A generic Pi client is not identified by the Codex backend.
+            // Pi on the Codex backend keeps its own identity.
             (
                 vec![("user-agent", "pi (darwin; arm64)"), ("originator", "pi")],
-                None,
+                Some("pi"),
             ),
             (
                 vec![

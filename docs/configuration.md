@@ -289,6 +289,13 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[Pi](observe-pi.md) (`pi`) is enabled by default as `pi`. Its User-Agent or,
+where it presents a provider's own client, the opening of its system prompt
+identifies it. It takes precedence over `claude-code`, whose User-Agent it sends
+with a Claude sign-in. Existing custom matchers for `pi` replace built-in
+detection, and a source matcher that selects a different custom name retains its
+priority.
+
 [Qwen Code](observe-qwen-code.md) (`qwen`) is enabled by default as `qwen-code`.
 It presents Claude Code's product to Anthropic-compatible gateways, and those
 requests are now recorded as `qwen-code` under its own policy: settings for

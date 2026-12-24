@@ -56,6 +56,8 @@ pub enum BuiltInHarness {
     ContinueCli,
     /// Xiaomi `MiMo` Code CLI model traffic.
     MimoCode,
+    /// Pi CLI (`pi`) model traffic.
+    Pi,
     /// Qwen Code CLI model traffic.
     QwenCode,
 }
@@ -89,6 +91,7 @@ impl BuiltInHarness {
             Self::AntigravityDesktop => "antigravity-desktop",
             Self::ContinueCli => "continue-cli",
             Self::MimoCode => "mimo-code",
+            Self::Pi => "pi",
             Self::QwenCode => "qwen-code",
         }
     }
@@ -135,6 +138,7 @@ impl HarnessId {
                 | "antigravity"
                 | "continue-cli"
                 | "mimo-code"
+                | "pi"
                 | "qwen-code"
         )
     }

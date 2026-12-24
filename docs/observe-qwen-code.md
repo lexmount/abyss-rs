@@ -45,7 +45,12 @@ borrowed product produces. This happens before policy is applied, so disabling
 and Kilo Code use the same rule for the clients they resemble. Requests from
 Claude Code itself match neither form and keep their identity.
 
-The system prompt is not used. It can be replaced by the user, and subagents,
+The gateway check runs before Pi's prompt-based compatibility detection.
+A copied Pi prompt cannot override the more specific Qwen product or bypass
+a disabled Qwen policy. Pi keeps its own headers-only correlation rules.
+Qwen's OpenAI body markers remain fallback hints like Droid's.
+
+The system prompt is not used to identify Qwen Code. It can be replaced by the user, and subagents,
 compaction and memory extraction send different ones.
 
 ## Sessions

@@ -258,6 +258,7 @@ fn websocket_prewarm_uses_the_shared_request_projection_and_preserves_message_id
             None,
             Some(bytes.to_vec().into()),
         ),
+        None,
     );
     let crate::protocol::openai::responses::websocket::OpenAiWebSocketFrame::Request(observed) =
         observed

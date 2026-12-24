@@ -370,6 +370,21 @@ async fn weaker_identities_cannot_relabel_qwen_code_or_bypass_its_policy() {
 }
 
 #[tokio::test]
+async fn a_copied_pi_prompt_cannot_override_the_gateway_product_or_its_policy() {
+    let mut record: Value = serde_json::from_str(CAPTURE.lines().nth(8).unwrap()).unwrap();
+    record["request"]["system"] =
+        json!("You are a coding assistant running inside pi, a coding agent harness.");
+    let capture = Capture::first(&record.to_string());
+    for enabled in [true, false] {
+        let scenario = policy(&json!({"qwen-code": {"enabled": enabled}}));
+        capture.replay(&scenario, &[], None).await;
+        let events = take(&scenario);
+        assert_eq!(events.len(), if enabled { 2 } else { 0 });
+        assert!(events.iter().all(|e| e.agent.name == "qwen-code"));
+    }
+}
+
+#[tokio::test]
 async fn existing_custom_matchers_keep_their_name_and_policy() {
     for (capture, session) in [
         (Capture::first(CAPTURE), "flow-"),
