@@ -388,7 +388,11 @@ declare only `turn_id`, each from one header of the request itself: Cursor
 `x-conversation-request-id`, and OpenCode `x-opencode-request`. Qwen Code Chat
 Completions declares only `turn_id`, from `metadata.promptId` of the form
 `<session>########<decimal counter>` when `metadata.sessionId` and the resolved
-session both match the prefix. Other clients declare none of the fields.
+session both match the prefix. Muse Code groups calls by `x-tbh-root-session-id`,
+falling back to `x-tbh-session-id`. When `x-tbh-parent-thread-id` is present,
+`x-tbh-thread-id` names the subagent and the parent names its spawning subagent
+unless it equals the root. Muse Code declares no `turn_id`.
+Other clients declare none of the fields.
 The headers themselves remain in `headers`.
 
 ## Path
@@ -433,7 +437,8 @@ says so. Both events of the call carry it. Values:
 - `compaction`: the Agent asks the model to summarize the conversation so far,
   to continue from the summary instead of the full history. Codex declares it
   as `request_kind` `compaction` in `x-codex-turn-metadata`, Claude Code as
-  `x-claude-code-request-class` `compaction`.
+  `x-claude-code-request-class` `compaction`, and Muse Code as
+  `x-tbh-invocation-kind` `side_call:summarizer`.
 - `prewarm`: an OpenAI Responses WebSocket client explicitly sends
   `response.create` with boolean `generate: false`. The connection is warmed
   without generating output. Both flat and nested `response` payloads are

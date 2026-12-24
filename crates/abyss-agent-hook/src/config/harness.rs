@@ -130,6 +130,7 @@ impl<'de> Deserialize<'de> for HarnessUsageConfig {
                     | "kimi-code"
                     | "kiro-cli"
                     | "mimo-code"
+                    | "muse-code"
                     | "pi"
                     | "qwen-code"
                     | "zcode-cli"

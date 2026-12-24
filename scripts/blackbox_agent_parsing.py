@@ -279,26 +279,36 @@ def check_client_sessions(broker, plugin):
             assert event["conversation"]["entries"][0]["text"] == text
 
 
-def check_droid_responses_session(broker, plugin):
-    """Droid's Responses prompt_cache_key is its session; other clients' is not."""
-    body = json.dumps(
-        {"model": "requested", "input": "amber", "prompt_cache_key": "droid-cache-key"}
-    )
+def observe_responses(broker, plugin, headers, **fields):
+    """Send a Responses request and return its paired plugin events."""
+    body = json.dumps({"model": "requested", "input": "amber", **fields})
 
     def send():
         client = http.client.HTTPConnection(*broker.address, timeout=5)
         try:
-            client.request("POST", "http://plain.invalid:80/v1/responses", body, headers)
+            client.request(
+                "POST", "http://plain.invalid:80/v1/responses", body, headers
+            )
             response = client.getresponse()
             assert response.status == 200
             json.load(response)
         finally:
             client.close()
 
-    for agent, product in [("droid", "factory-cli/1.38.1"), ("codex", "codex_cli_rs/0.1.0")]:
-        headers = {"User-Agent": product}
-        events = plugin.observe(send, 2)
-        assert [event["side"] for event in events] == ["request", "response"]
+    events = plugin.observe(send, 2)
+    assert [event["side"] for event in events] == ["request", "response"]
+    return events
+
+
+def check_droid_responses_session(broker, plugin):
+    """Only Droid treats this Responses prompt_cache_key as its session."""
+    for agent, product in [
+        ("droid", "factory-cli/1.38.1"),
+        ("codex", "codex_cli_rs/0.1.0"),
+    ]:
+        events = observe_responses(
+            broker, plugin, {"User-Agent": product}, prompt_cache_key="droid-cache-key"
+        )
         for event in events:
             assert event["agent"]["name"] == agent
             assert (event["session_id"] == "droid-cache-key") == (agent == "droid")
@@ -404,6 +414,41 @@ def check_freebuff(broker, plugin):
     assert len(set(sessions)) == 3, sessions
 
 
+def check_muse(broker, plugin):
+    """Check that Muse Code's agent tree reaches plugins as one session."""
+
+    main = {
+        "x-tbh-session-id": "muse-root",
+        "x-tbh-thread-id": "muse-root",
+        "x-tbh-root-session-id": "muse-root",
+    }
+    child = {
+        "x-tbh-session-id": "muse-child",
+        "x-tbh-thread-id": "muse-child",
+        "x-tbh-root-session-id": "muse-root",
+        "x-tbh-parent-thread-id": "muse-root",
+    }
+    summary = {
+        "x-tbh-session-id": "muse-summary",
+        "x-tbh-invocation-kind": "side_call:summarizer",
+    }
+    for headers, session, subagent, purpose in [
+        (main, "muse-root", None, None),
+        (child, "muse-root", "muse-child", None),
+        (summary, "muse-summary", None, "compaction"),
+    ]:
+        events = observe_responses(
+            broker, plugin, {"User-Agent": "muse-build/1.4.14", **headers}
+        )
+        for event in events:
+            assert event["agent"] == {"name": "muse-code", "version": "1.4.14"}
+            assert event.get("turn_id") is None
+            assert event["session_id"] == session
+            assert event.get("subagent_id") == subagent
+            assert event.get("parent_subagent_id") is None
+            assert event.get("purpose") == purpose
+
+
 def checks(broker, origin, endpoint):
     policy = broker.request("GET", "/v1/hooks/config")
     policy["harness_usage"]["enabled"] = True
@@ -434,6 +479,7 @@ def checks(broker, origin, endpoint):
             check_droid_responses_session(broker, plugin)
             check_continue(broker, plugin)
             check_freebuff(broker, plugin)
+            check_muse(broker, plugin)
             current = []
             for path, content in cases:
                 content = dict(content, model=" requested ")
@@ -500,7 +546,7 @@ def main():
             finally:
                 broker.close()
         print(
-            "PASS: Crush, Continue CLI, Droid, DSH, Freebuff, Goose, Kilo Code and OpenCode attribution, Droid Responses sessions, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
+            "PASS: Crush, Continue CLI, Droid, DSH, Freebuff, Goose, Kilo Code, Muse Code and OpenCode attribution, Droid Responses sessions, Freebuff session fallback, inspected/streaming event parity across four HTTP dialects, gzip requests/responses and two WebSocket turns"
         )
     finally:
         proxy.close()

@@ -289,6 +289,14 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[Muse Code](observe-muse-code.md) (`muse`) is enabled by default as `muse-code`.
+Its User-Agent identifies the client, and its root session header keeps subagents
+and background reminder agents in the conversation that started them. Existing
+custom matchers for `muse-code` replace built-in detection. A source matcher that
+selects a different custom name also retains its priority. The default TLS policy leaves
+`api.meta.ai` and `auth.meta.com` on passthrough. See the linked design for the
+optional host-wide API rule and its exposure to request inspection plugins.
+
 [Pi](observe-pi.md) (`pi`) is enabled by default as `pi`. Its User-Agent or,
 where it presents a provider's own client, the opening of its system prompt
 identifies it. It takes precedence over `claude-code`, whose User-Agent it sends

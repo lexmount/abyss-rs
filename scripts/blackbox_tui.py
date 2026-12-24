@@ -269,6 +269,7 @@ def verify(distribution, root):
             term.wait("kimi-code")
             term.wait("kiro-cli")
             term.wait("mimo-code")
+            term.wait("muse-code")
             term.wait("qwen-code")
             term.wait("zcode-cli")
             startup = json.loads((root / "runtime/startup-info.json").read_text())

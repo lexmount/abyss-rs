@@ -343,6 +343,7 @@ mod tests {
             BuiltInHarness::AntigravityDesktop,
             BuiltInHarness::ContinueCli,
             BuiltInHarness::MimoCode,
+            BuiltInHarness::MuseCode,
             BuiltInHarness::Pi,
             BuiltInHarness::QwenCode,
             BuiltInHarness::ZcodeCli,
@@ -440,6 +441,12 @@ mod tests {
                 "cline.bot",
                 "app.cline.bot",
                 "api.cline.bot.example",
+                // Muse's API also serves non-model requests. Both hosts require privacy by default.
+                "api.meta.ai",
+                "auth.meta.com",
+                "dev.meta.ai",
+                "meta.ai",
+                "api.meta.ai.example",
                 "example.com",
             ] {
                 assert_eq!(

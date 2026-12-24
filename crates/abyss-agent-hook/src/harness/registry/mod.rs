@@ -20,6 +20,7 @@ mod kilocode;
 mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
+mod muse_code;
 mod opencode;
 mod pi;
 mod qwen_code;
@@ -196,6 +197,7 @@ impl HarnessRegistry {
         // rejection must not relabel these clients via a copied prompt.
         if let Some(detection) = gateway_client
             .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
+            .or_else(|| muse_code::MuseCodeDetector.detect(&request))
             .or_else(|| zcode_cli::ZcodeCliDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
@@ -224,6 +226,7 @@ impl HarnessRegistry {
                 opencode::declare(source)
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
+            id if id == BuiltInHarness::MuseCode.id() => muse_code::declare(source),
             id if id == BuiltInHarness::QwenCode.id() => qwen_code::declare(source),
             id if id == BuiltInHarness::ZcodeCli.id() => zcode_cli::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
