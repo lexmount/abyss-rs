@@ -220,7 +220,7 @@ async fn auxiliary_calls_stay_in_the_session_and_name_their_purpose() {
 }
 
 #[tokio::test]
-async fn an_upgrade_request_does_not_declare_a_turn_or_purpose_for_its_frames() {
+async fn an_upgrade_request_declares_nothing_for_its_frames() {
     let headers = [
         CLI.as_slice(),
         &[
@@ -244,6 +244,7 @@ async fn an_upgrade_request_does_not_declare_a_turn_or_purpose_for_its_frames() 
     assert_eq!(events.len(), 2);
     for event in &events {
         assert_eq!(event.agent.name, "zcode-cli");
+        assert_ne!(event.session_id, "session-a");
         assert!(event.turn_id.is_none() && event.purpose.is_none());
     }
 }

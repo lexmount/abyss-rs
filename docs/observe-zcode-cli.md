@@ -32,9 +32,9 @@ needed. Every model request carried these headers, whatever the protocol:
 `ZcodeCliDetector` requires both `ZCode/<version>` as the leading User-Agent
 product and the exact title `Z Code@cli`. The desktop and web hosts run the same
 engine as an `app-server` and send the same User-Agent. According to the ZCode
-source their title is `Z Code@electron`, so they are not recorded as the CLI. The provider host and the
-model name do not matter. GLM models called by other clients keep those clients'
-identities.
+source their title is `Z Code@electron`, so they are not recorded as the CLI. The
+provider host and the model name do not matter. GLM models called by other clients
+keep those clients' identities.
 
 The new detector runs after configured source matchers, next to MiMo Code's, and
 before Goose's generic session header and Continue CLI's prompt heuristic. A
@@ -86,9 +86,9 @@ The packaged policy decrypts `api.z.ai` and `open.bigmodel.cn`, among other mode
 hosts. That covers Z.ai and BigModel API keys on the general endpoint. It does not
 cover the Coding Plan: the CLI sends requests for `api.z.ai/api/anthropic` and
 `open.bigmodel.cn/api/anthropic` to a gateway on `zcode.z.ai` instead. ZCode's own
-Start, off-peak and high-speed plans name that host directly (source). `zcode.z.ai` also serves sign-in, billing and client
-configuration, so it stays in passthrough by default. To observe these calls, accept
-that the whole host is decrypted and add:
+Start, off-peak and high-speed plans name that host directly (source). `zcode.z.ai`
+also serves sign-in, billing and client configuration, so it stays in passthrough by
+default. To observe these calls, accept that the whole host is decrypted and add:
 
 ```toml
 [[mitm.tls_decryption.rules]]
