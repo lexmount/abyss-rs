@@ -23,9 +23,19 @@ pub fn native_version(headers: &HeaderMap) -> Option<&str> {
 
 /// Expose `DashScope` metadata to the declaration reader only when it belongs
 /// to the effective session. Protocol headers can override the body session.
-pub fn turn_metadata<'a>(payload: Option<&'a Value>, session: &str) -> Option<&'a Value> {
+/// During inspection there is no response yet. Without a session header,
+/// the Chat metadata supplies the session itself.
+pub fn turn_metadata<'a>(
+    protocol: OpenAiProtocol,
+    payload: Option<&'a Value>,
+    session: Option<&str>,
+) -> Option<&'a Value> {
+    if protocol != OpenAiProtocol::ChatCompletions {
+        return None;
+    }
     let metadata = payload?.get("metadata")?;
-    (string_field(metadata, "sessionId")? == session).then_some(metadata)
+    let declared = string_field(metadata, "sessionId")?;
+    session.is_none_or(|id| id == declared).then_some(metadata)
 }
 
 /// Resolves the session the CLI writes into the request body. The fields are

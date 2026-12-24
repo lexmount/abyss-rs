@@ -254,13 +254,11 @@ impl AgentResponseParser {
                     // Only Qwen Code's Chat client sends DashScope prompt IDs.
                     // Never treat another protocol's client_metadata as one.
                     let metadata = if scope.harness() == crate::BuiltInHarness::QwenCode.id() {
-                        match protocol {
-                            OpenAiProtocol::ChatCompletions => crate::qwen_code::turn_metadata(
-                                exchange.request.body().json(),
-                                &parsed.session_id,
-                            ),
-                            _ => None,
-                        }
+                        crate::qwen_code::turn_metadata(
+                            protocol,
+                            exchange.request.body().json(),
+                            Some(&parsed.session_id),
+                        )
                     } else {
                         parsed.client_metadata.as_ref()
                     };

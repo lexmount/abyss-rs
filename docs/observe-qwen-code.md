@@ -135,6 +135,9 @@ contiguous user-turn index. Copy the whole value onto both events only for
 Qwen Code Chat Completions when the suffix is decimal and the prefix matches
 both `metadata.sessionId` and the resolved session. Use the existing registry
 declaration path. A conflicting session header prevents cross-session turns.
+Request inspection checks the same Chat metadata and OpenAI session header
+precedence as observation. A lookalike in Responses `client_metadata` or
+Gemini labels cannot supply a Qwen turn.
 
 A prompt ID identifies the CLI's work for a prompt. It cannot prove that a
 human submitted it. Ignore auxiliary forms (such as cron or notification
