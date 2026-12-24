@@ -79,6 +79,11 @@ unrelated requests to the same Messages host from sharing a session solely
 because of the host. Identical requests can still share a fallback ID.
 The shared HTTP session hint distinguishes ZCode's request metadata from
 Pi's header-only rule. Both clients use the same flow ID helper.
+The CLI makes no WebSocket model calls. If its product appears on a
+Responses upgrade, only protocol session headers on the upgrade request
+can identify the connection. Without them, the connection keeps its
+existing flow ID. Neither frame fields nor response metadata supply a
+session. The upgrade declares no ZCode query or purpose for later frames.
 Other harnesses keep their existing Messages fallback. The turn is independent:
 only `main` with a nonblank `x-query-id` supplies one, even if the session
 header is absent. A missing session type, missing query or child query leaves

@@ -351,9 +351,14 @@ impl AgentResponseParser {
             return None;
         };
         let content = &scope.content;
-        let session_hint = (scope.harness() == crate::BuiltInHarness::Pi.id()).then(|| {
-            SessionHint::HeadersOnly(crate::pi::session_id(message.upgrade_request.headers()))
-        });
+        let session_hint = match scope.harness() {
+            id if id == crate::BuiltInHarness::Pi.id() => Some(SessionHint::HeadersOnly(
+                crate::pi::session_id(message.upgrade_request.headers()),
+            )),
+            // Frames may carry unrelated nested IDs or originate at the server.
+            _ if scope.request_only_session => Some(SessionHint::HeadersOnly(None)),
+            _ => None,
+        };
         let frame = parse_openai_websocket_message(message, session_hint);
         let turn = accumulate(frame)?;
         let parsed = turn.exchange;

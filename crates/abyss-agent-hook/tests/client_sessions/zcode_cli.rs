@@ -315,23 +315,30 @@ async fn an_upgrade_request_declares_nothing_for_its_frames() {
         ],
     ]
     .concat();
-    let scenario = Scenario::new(json!({}));
-    scenario
-        .websocket(
-            &headers,
-            &[
-                json!({"type": "response.create", "model": "test-model", "input": [
-                    {"role": "user", "content": "hello"}
-                ]}),
-            ],
-        )
-        .await;
-    let events = take(&scenario);
-    assert_eq!(events.len(), 2);
-    for event in &events {
-        assert_eq!(event.agent.name, "zcode-cli");
-        assert_ne!(event.session_id, "session-a");
-        assert!(event.turn_id.is_none() && event.purpose.is_none());
+    for input in [
+        json!([{"role": "user", "content": "hello"}]),
+        // An empty create can leave the server reply as the first usable frame.
+        json!([]),
+        json!([{"role": "user", "content": "hello", "metadata": {"session_id": "nested"}}]),
+    ] {
+        let scenario = Scenario::new(json!({}));
+        scenario
+            .websocket(
+                &headers,
+                &[json!({"type": "response.create", "input": input})],
+            )
+            .await;
+        let events = take(&scenario);
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            assert_eq!(event.agent.name, "zcode-cli");
+            assert!(
+                event.session_id.starts_with("flow-"),
+                "{}",
+                event.session_id
+            );
+            assert!(event.turn_id.is_none() && event.purpose.is_none());
+        }
     }
 }
 
