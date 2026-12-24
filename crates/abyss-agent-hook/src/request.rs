@@ -27,6 +27,7 @@ use crate::{
         AnthropicProtocol, AwsProtocol, GeminiProtocol, LlmProtocol, OpenAiProtocol,
         ProtocolDetector,
         model::request::{ParsedAgentRequest, RequestContent},
+        openai::shared::metadata::session_id,
         request::RequestParser,
         shared::http::{flow_server_name, request_host},
     },
@@ -111,7 +112,12 @@ impl AgentRequestParser {
                 .and_then(|(_, content)| content.metadata.client_metadata.as_ref())
                 .or_else(|| payload.and_then(|value| value.get("client_metadata"))),
         };
-        let harness = Self::harness(request, config, client_metadata);
+        let harness = Self::harness(
+            request,
+            config,
+            parsed.projection.as_ref().map(|(protocol, _)| *protocol),
+            client_metadata,
+        );
         let mut context = AgentRequestContext {
             flow_id: request.flow.flow_id.to_string(),
             request_id,
@@ -179,6 +185,7 @@ impl AgentRequestParser {
     fn harness(
         request: &RequestView<'_>,
         config: &HarnessUsageConfig,
+        protocol: Option<LlmProtocol>,
         client_metadata: Option<&serde_json::Value>,
     ) -> Option<RequestHarness> {
         HarnessRegistry::recognize_with_payload(
@@ -189,13 +196,27 @@ impl AgentRequestParser {
             request.body.json(),
         )
         .map(|detection| {
+            let http = matches!(request.transport, RequestTransport::Http);
+            let headers = request.head.headers();
+            let client_metadata = if detection.harness_id.as_str()
+                == crate::BuiltInHarness::QwenCode.id()
+            {
+                match protocol {
+                    Some(LlmProtocol::OpenAi(protocol)) if http => crate::qwen_code::turn_metadata(
+                        protocol,
+                        request.body.json(),
+                        session_id(headers).as_deref(),
+                    ),
+                    _ => None,
+                }
+            } else {
+                client_metadata
+            };
             let declaration = HarnessRegistry::declare(
                 &detection.harness_id,
                 &DeclarationSource {
-                    headers: matches!(request.transport, RequestTransport::Http)
-                        .then_some(request.head.headers()),
-                    connection_headers: (!matches!(request.transport, RequestTransport::Http))
-                        .then_some(request.head.headers()),
+                    headers: http.then_some(headers),
+                    connection_headers: (!http).then_some(headers),
                     client_metadata,
                 },
             );

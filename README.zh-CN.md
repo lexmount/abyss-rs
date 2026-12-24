@@ -77,6 +77,7 @@ abyss dashboard
   <a href="docs/observe-mimo-code.md" title="命令行"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/xiaomimimo.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/xiaomimimo.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;MiMo&nbsp;Code</kbd></a>
   <a href="docs/opencode.md" title="桌面端、命令行、网页端"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/opencode.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/opencode.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;OpenCode</kbd></a>
   <a href="docs/observe-pi.md" title="命令行"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/pi.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/pi.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Pi</kbd></a>
+  <a href="docs/observe-qwen-code.md" title="命令行"><kbd><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/dark/qwen-color.png"><img src="https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@2.5.0/light/qwen-color.png" width="16" height="16" valign="middle" alt=""></picture>&nbsp;Qwen&nbsp;Code</kbd></a>
 </p>
 
 <p>

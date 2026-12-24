@@ -1,0 +1,113 @@
+"""Replay captured streaming replies through a real broker and plugin socket."""
+
+import http.client
+import json
+import tempfile
+from contextlib import ExitStack, closing, contextmanager
+from functools import partial
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+from blackbox_abyss_broker_upstream import Broker, LocalServer, NextHop
+from blackbox_agent_parsing import Plugin
+
+
+class RecordedProvider(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        exchange = self.server.exchange
+        assert self.path == exchange["path"]
+        assert json.loads(body) == exchange["request"]
+        for name, value in exchange["headers"].items():
+            assert self.headers[name] == value
+        stream = exchange["response"].encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(stream)))
+        self.end_headers()
+        self.wfile.write(stream)
+
+    def log_message(self, *_args):
+        pass
+
+
+def send(broker, exchange):
+    with closing(http.client.HTTPConnection(*broker.address, timeout=8)) as client:
+        client.request(
+            "POST",
+            "http://plain.invalid" + exchange["path"],
+            json.dumps(exchange["request"]),
+            exchange["headers"],
+        )
+        response = client.getresponse()
+        assert response.status == 200
+        assert response.read() == exchange["response"].encode()
+
+
+def chunks(exchange):
+    for line in exchange["response"].splitlines():
+        if line.startswith("data: {"):
+            yield json.loads(line.removeprefix("data: "))
+
+
+def chat_reply(exchange):
+    """Tool calls, text and (input, cached, output) tokens of a Chat stream."""
+    calls, text, usage = {}, "", {}
+    for chunk in chunks(exchange):
+        usage = chunk.get("usage") or usage
+        for choice in chunk["choices"]:
+            text += choice["delta"].get("content") or ""
+            for part in choice["delta"].get("tool_calls", []):
+                call = calls.setdefault(part["index"], {"arguments": ""})
+                call["id"] = part.get("id", call.get("id"))
+                call["name"] = part["function"].get("name", call.get("name"))
+                call["arguments"] += part["function"].get("arguments", "")
+    cached = usage["prompt_tokens_details"]["cached_tokens"]
+    return (
+        [(c["id"], c["name"], json.loads(c["arguments"])) for c in calls.values()],
+        text,
+        (usage["prompt_tokens"] - cached, cached, usage["completion_tokens"]),
+    )
+
+
+@contextmanager
+def replay():
+    """Keep one broker, fixture origin and observing plugin for the session."""
+    with ExitStack() as stack:
+        origin = stack.enter_context(closing(LocalServer(RecordedProvider)))
+        proxy = stack.enter_context(closing(LocalServer(NextHop)))
+        proxy.origin = proxy.tls_origin = origin
+        root = Path(
+            stack.enter_context(tempfile.TemporaryDirectory(prefix="cli-replay-"))
+        )
+        broker = stack.enter_context(closing(Broker(root, proxy)))
+        policy = broker.request("GET", "/v1/hooks/config")
+        policy["harness_usage"]["enabled"] = True
+        broker.request("PUT", "/v1/hooks/config", policy)
+        endpoint = json.loads((root / "startup.json").read_text())["plugin_endpoint"]
+        plugin = stack.enter_context(closing(Plugin(endpoint, False)))
+
+        def observe(exchange):
+            origin.exchange = exchange
+            return plugin.observe(partial(send, broker, exchange), 2)
+
+        yield observe, broker, origin, policy
+
+
+def check_reply(reply, request, response):
+    """Compare calls, answer text and split token counts to the wire response."""
+    calls, text, usage = reply
+    entries = response["conversation"]["entries"]
+    assert [
+        (e["call_id"], e["name"], json.loads(e["text"]))
+        for e in entries
+        if e["role"] == "tool_call"
+    ] == calls
+    assert "".join(e["text"] for e in entries if e["role"] == "assistant") == text
+    tokens = request["token_usage"]
+    observed = (
+        tokens["input_tokens"],
+        tokens["cache_read_tokens"],
+        response["token_usage"]["output_tokens"],
+    )
+    assert observed == usage, (observed, usage)

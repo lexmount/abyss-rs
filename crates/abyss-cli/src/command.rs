@@ -522,6 +522,7 @@ impl StatusCommandRunner {
             BuiltInHarness::ContinueCli.id(),
             BuiltInHarness::MimoCode.id(),
             BuiltInHarness::Pi.id(),
+            BuiltInHarness::QwenCode.id(),
         ]
         .into_iter()
         .chain(configured.keys().map(HarnessId::as_str))
@@ -660,6 +661,7 @@ fn parse_harness(value: &str, hooks: &HooksConfig) -> Result<HarnessId, CliError
         "continue-cli" => Ok(BuiltInHarness::ContinueCli.into()),
         "mimo-code" => Ok(BuiltInHarness::MimoCode.into()),
         "pi" => Ok(BuiltInHarness::Pi.into()),
+        "qwen-code" => Ok(BuiltInHarness::QwenCode.into()),
         name => hooks
             .harness_usage
             .config
@@ -718,6 +720,7 @@ mod tests {
             "continue-cli",
             "mimo-code",
             "pi",
+            "qwen-code",
         ] {
             let id = super::parse_harness(name, &hooks).unwrap();
             assert_eq!(id.as_str(), name);

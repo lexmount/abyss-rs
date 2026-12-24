@@ -22,6 +22,7 @@ mod kiro_cli;
 mod mimo_code;
 mod opencode;
 mod pi;
+mod qwen_code;
 mod system_prompt;
 mod workbuddy;
 
@@ -142,10 +143,13 @@ impl HarnessRegistry {
                 !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
             });
         }
-        // Pi presents Claude Code with a Claude sign-in. Disabling either client
-        // must not relabel or hide the other's calls.
-        let pi = pi::PiDetector.detect(&request);
-        if pi.is_some() {
+        // Both clients can borrow Claude Code's product. Prefer the specific
+        // Qwen version fingerprint over a copied Pi prompt. Resolve the
+        // conflict before filtering disabled or custom identities.
+        let gateway_client = qwen_code::QwenCodeDetector
+            .detect(&request)
+            .or_else(|| pi::PiDetector.detect(&request));
+        if gateway_client.is_some() {
             detections.retain(|detection| {
                 detection.harness_id.as_str() != BuiltInHarness::ClaudeCode.id()
             });
@@ -190,10 +194,9 @@ impl HarnessRegistry {
             }
         }
 
-        // The Pi and MiMo products are more specific than a Goose-shaped session
-        // header. Policy rejection must not relabel these clients via a copied
-        // prompt.
-        if let Some(detection) = pi
+        // Explicit products outrank a Goose-shaped session header. Policy
+        // rejection must not relabel these clients via a copied prompt.
+        if let Some(detection) = gateway_client
             .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
@@ -222,6 +225,7 @@ impl HarnessRegistry {
                 opencode::declare(source)
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
+            id if id == BuiltInHarness::QwenCode.id() => qwen_code::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {

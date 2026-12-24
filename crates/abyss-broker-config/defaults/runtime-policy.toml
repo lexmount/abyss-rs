@@ -73,12 +73,18 @@ destination_hosts = [
     "dashscope-us.aliyuncs.com",
     "coding.dashscope.aliyuncs.com",
     "coding-intl.dashscope.aliyuncs.com",
+    "cn-hongkong.dashscope.aliyuncs.com",
     "*.cn-beijing.maas.aliyuncs.com",
     "*.ap-southeast-1.maas.aliyuncs.com",
     "*.us-east-1.maas.aliyuncs.com",
     "*.eu-central-1.maas.aliyuncs.com",
     "*.ap-northeast-1.maas.aliyuncs.com",
     "*.cn-hongkong.maas.aliyuncs.com",
+    "api.qwen.ai",
+    "maas.qianwenaiapi.com",
+    "token-plan.maas.qianwenaiapi.com",
+    "maas.qwencloudapi.com",
+    "token-plan.maas.qwencloudapi.com",
 ]
 
 [[mitm.tls_decryption.rules]]
@@ -200,4 +206,7 @@ enabled = true
 enabled = true
 
 [hooks.harness_usage.config.harnesses.pi]
+enabled = true
+
+[hooks.harness_usage.config.harnesses.qwen-code]
 enabled = true

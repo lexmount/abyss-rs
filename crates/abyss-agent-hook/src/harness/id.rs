@@ -58,6 +58,8 @@ pub enum BuiltInHarness {
     MimoCode,
     /// Pi CLI (`pi`) model traffic.
     Pi,
+    /// Qwen Code CLI model traffic.
+    QwenCode,
 }
 
 impl BuiltInHarness {
@@ -90,6 +92,7 @@ impl BuiltInHarness {
             Self::ContinueCli => "continue-cli",
             Self::MimoCode => "mimo-code",
             Self::Pi => "pi",
+            Self::QwenCode => "qwen-code",
         }
     }
 }
@@ -136,6 +139,7 @@ impl HarnessId {
                 | "continue-cli"
                 | "mimo-code"
                 | "pi"
+                | "qwen-code"
         )
     }
 }
