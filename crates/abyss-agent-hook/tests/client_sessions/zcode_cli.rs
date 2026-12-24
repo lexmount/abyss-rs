@@ -2,8 +2,13 @@
 //!
 //! The fixture holds one session per wire format against a local model: Chat
 //! Completions, then Responses, then Anthropic Messages. Each session is a `Read`
-//! tool call and its answer, then the same after `--resume` in a new process. The
-//! home and working directories were renamed and `accept-encoding` was dropped.
+//! tool call and its answer, then the same after `--resume` in a new process.
+//!
+//! The recording was edited: `accept-encoding`, host and credential headers were
+//! dropped, system prompts and tool descriptions cut to 300 characters, and the
+//! device ID in the Messages metadata zeroed. The home and working directories were
+//! renamed, which re-splits the streamed tool arguments over the recorded chunks.
+//! Token counts are the provider's own and refer to the full prompts.
 
 use abyss_mitm::SourceProcess;
 use abyss_plugin_protocol::event::{
@@ -211,6 +216,35 @@ async fn auxiliary_calls_stay_in_the_session_and_name_their_purpose() {
                 assert!(event.subagent_id.is_none());
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn an_upgrade_request_does_not_declare_a_turn_or_purpose_for_its_frames() {
+    let headers = [
+        CLI.as_slice(),
+        &[
+            ("x-zcode-session-type", "main"),
+            ("x-zcode-query-source", "compact"),
+        ],
+    ]
+    .concat();
+    let scenario = Scenario::new(json!({}));
+    scenario
+        .websocket(
+            &headers,
+            &[
+                json!({"type": "response.create", "model": "test-model", "input": [
+                    {"role": "user", "content": "hello"}
+                ]}),
+            ],
+        )
+        .await;
+    let events = take(&scenario);
+    assert_eq!(events.len(), 2);
+    for event in &events {
+        assert_eq!(event.agent.name, "zcode-cli");
+        assert!(event.turn_id.is_none() && event.purpose.is_none());
     }
 }
 

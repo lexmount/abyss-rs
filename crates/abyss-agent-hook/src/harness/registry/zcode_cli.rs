@@ -32,9 +32,10 @@ impl HarnessDetector for ZcodeCliDetector {
 
 pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
     // The session and query headers have generic names, and a custom process
-    // matcher can select this harness without the CLI's own identity.
+    // matcher can select this harness without the CLI's own identity. Query and
+    // purpose describe one request, so connection headers are not a source.
     let Some(headers) = source
-        .request_or_connection_headers()
+        .headers
         .filter(|headers| ZcodeCliDetector::version(headers).is_some())
     else {
         return AgentDeclaration::default();

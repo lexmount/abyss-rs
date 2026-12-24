@@ -14,7 +14,7 @@ needed. Every model request carried these headers, whatever the protocol:
 
 | Header | Value | Mapping |
 | --- | --- | --- |
-| `User-Agent` | `ZCode/0.18.4 ai-sdk/provider-utils/… runtime/node.js/…` | Version |
+| `User-Agent` | `ZCode/0.18.4`, followed by SDK and runtime products that vary | Version |
 | `X-Title` | `Z Code@cli` | Harness, together with the User-Agent |
 | `x-session-id` | The `sessionId` the CLI prints, without its `sess_` prefix | Session ID |
 | `x-query-id` | One UUID per turn | Turn ID, on the main session |
@@ -54,6 +54,9 @@ session ID in a new process.
 - Session titles are requested in interactive use, inside the session and turn they
   name. They are marked `session_title`. `/compact` and automatic compaction are
   marked `compaction`.
+- Other background calls of the main session, such as memory extraction and goal
+  checks, appear in that session without a purpose. This comes from the source and
+  was not captured.
 - A subagent runs in a child session with its own `x-session-id` and appears as a
   separate Abyss session. No header names the parent session, so `subagent_id`
   stays empty, and the child's own query ID is not reported as a root turn.
@@ -82,8 +85,8 @@ Abyss CA.
 The packaged policy decrypts `api.z.ai` and `open.bigmodel.cn`, among other model
 hosts. That covers Z.ai and BigModel API keys on the general endpoint. It does not
 cover the Coding Plan: the CLI sends requests for `api.z.ai/api/anthropic` and
-`open.bigmodel.cn/api/anthropic` to a gateway on `zcode.z.ai` instead, and signed-in
-plans use that host directly. `zcode.z.ai` also serves sign-in, billing and client
+`open.bigmodel.cn/api/anthropic` to a gateway on `zcode.z.ai` instead. ZCode's own
+Start, off-peak and high-speed plans name that host directly (source). `zcode.z.ai` also serves sign-in, billing and client
 configuration, so it stays in passthrough by default. To observe these calls, accept
 that the whole host is decrypted and add:
 
