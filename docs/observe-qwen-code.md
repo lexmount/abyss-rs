@@ -23,7 +23,9 @@ marked "source", which come from reading the published 0.31.0 bundle.
 
 The DashScope client serves Alibaba's Model Studio, coding plan and token plan
 endpoints. The Qwen subscription sign-in uses the generic client. The session
-value is the ID the CLI prints and accepts in `--resume`.
+value is the ID the CLI prints and accepts in `--resume`. For three
+Alibaba-internal `routify*.alibaba-inc.com` hosts the CLI also sends it in a
+`session_id` header (source), which the protocol parsers already read.
 
 ## Detection
 
@@ -122,6 +124,9 @@ rule.
   `claude-code` until the rule is revised.
 - The CLI's `metadata.promptId` and the agent suffix of `prompt_cache_key` are
   not mapped, so `turn_id` and `subagent_id` stay empty.
+- When a reply stops at the output token limit, the CLI continues it with a user
+  message of its own. Nothing on the wire marks that message as automatic, so a
+  backend that counts user messages reports an extra turn for each one.
 - IDE and desktop hosts run the same CLI process and send the same User-Agent, so
   their requests are also recorded as `qwen-code`.
 - These fields are client declarations, not proof of identity.
