@@ -124,9 +124,10 @@ rule.
   `claude-code` until the rule is revised.
 - The CLI's `metadata.promptId` and the agent suffix of `prompt_cache_key` are
   not mapped, so `turn_id` and `subagent_id` stay empty.
-- When a reply stops at the output token limit, the CLI continues it with a user
-  message of its own. Nothing on the wire marks that message as automatic, so a
-  backend that counts user messages reports an extra turn for each one.
+- When a reply stops at the output token limit or the connection drops partway,
+  the CLI continues it with a user message of its own. No structured field marks
+  that message as automatic, so a backend that counts user messages reports an
+  extra turn for each one.
 - IDE and desktop hosts run the same CLI process and send the same User-Agent, so
   their requests are also recorded as `qwen-code`.
 - These fields are client declarations, not proof of identity.
