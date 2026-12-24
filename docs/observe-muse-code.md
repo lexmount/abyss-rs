@@ -59,29 +59,28 @@ are those shared by all Responses clients.
 
 ## Configuration
 
-`muse-code` is enabled by default. The packaged TLS policy now decrypts
-`api.meta.ai`, the model API host. The rule applies to the whole host, so it
-also decrypts proxied calls such as `/muse-code/config`, `/muse-code/models` and
-launcher downloads. Strings in the CLI suggest that it also obtains the API key
-for a saved login there; that exchange was not captured. Only model calls become
-events. The browser sign-in host `auth.meta.com` stays passthrough. Disabling
-the harness stops its events but not decryption; disable the rule for that.
+The `muse-code` capture switch is on by default. Both the packaged policy and
+CLI defaults pass through `api.meta.ai` and `auth.meta.com`. Existing policy
+files retain their rules and ordering. A dedicated Responses endpoint under
+your control can be selected through Muse's `base_url` setting. Select that
+endpoint separately for interception if it uses TLS.
 
-This differs from the [Cline](cline-cli.md) default on a similar tradeoff.
-`api.cline.bot` is known to serve login and token refresh, so it stays
-passthrough and Cline's hosted traffic is not observed by default. Muse Code's
-browser sign-in has its own host, and only the inferred key exchange shares
-`api.meta.ai`. Interception is the default here so that the hosted provider can
-be observed, at the cost of decrypting that possible exchange. The packaged rules
-for `*.openai.com` and `*.anthropic.com` also cover hosts that handle sign-in.
+### Optional hosted API interception
 
-A key exchange is not a model call: it is relayed unchanged and produces no
-event. Request inspection plugins, where installed, do see decrypted requests on
-this host. A deployment that does not accept this can set the rule's `action` to
-`passthrough` and give Muse Code a dedicated model endpoint through its
-`base_url` setting.
+TLS policy chooses a host before HTTP paths are available. Automatically
+intercepting `api.meta.ai` would allow a configured client that trusts the
+broker CA to report hosted model calls immediately. It would also expose
+configuration, model lists, downloads and potentially post-login key exchange
+to the broker and any request inspection plugins. A key exchange on this host
+is inferred and has not been verified. Non-model calls do not generate usage
+events. Disabling capture does **not** stop TLS interception.
 
-Existing policy files are not rewritten; add the rule to them:
+To avoid expanding the default trust boundary, hosted model calls remain
+invisible until the operator opts in. Only in an environment authorized for
+**all** proxied traffic on this host, add the following rule before any
+overlapping rule in the active policy. Keep `auth.meta.com` on passthrough.
+Remove or disable the rule to stop interception on new connections, checking
+for any other matching rules.
 
 ```toml
 [[mitm.tls_decryption.rules]]
@@ -130,7 +129,13 @@ abyss config harness disable muse-code
   functions named `muse.<tool>` and added response fields that llama-server omits.
   The prefixed tool names in recorded responses come from it. The request that
   Abyss observes is what the CLI sent.
-- `scripts/blackbox_agent_parsing.py` sends the same identity through a real
-  broker and plugin connection.
+- [Broker replay and TLS tests](../scripts/blackbox_muse_code.py) compare the
+  six exchanges to plugin events. A local CONNECT upstream routes both host
+  names to a test origin. The client checks the certificate on each connection
+  with the packaged policy, an existing policy and an explicit API opt-in.
+  No login, key exchange, or external service is involved.
+- `scripts/blackbox_agent_parsing.py` checks synthetic main, child and compaction
+  calls with and without request inspection.
 
-The pull request records the live CLI, Codex and DSH results.
+[PR #165](https://github.com/lexmount/abyss-rs/pull/165) tracks the tested
+revisions, separate live and replay results, and the TLS scope decision.

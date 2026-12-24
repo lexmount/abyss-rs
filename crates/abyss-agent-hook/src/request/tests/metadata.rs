@@ -176,7 +176,7 @@ fn parse_metadata(path: &str, payload: &Value, transport: RequestTransport) -> [
             None,
         );
         let protocol::openai::responses::websocket::OpenAiWebSocketFrame::Request(parsed) =
-            protocol::openai::parse_openai_websocket_message(&message)
+            protocol::openai::parse_openai_websocket_message(&message, None)
         else {
             panic!("expected a request frame");
         };

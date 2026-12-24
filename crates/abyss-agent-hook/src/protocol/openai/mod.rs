@@ -5,6 +5,8 @@ pub mod chatgpt;
 pub mod responses;
 pub mod shared;
 
+use crate::protocol::shared::http::SessionHint;
+
 pub use responses::{parse_openai_websocket_message, websocket::OpenAiWebSocketAccumulator};
 pub use shared::exchange::ParsedOpenAiExchange;
 
@@ -13,7 +15,7 @@ pub use shared::exchange::ParsedOpenAiExchange;
 pub fn parse_openai_exchange(
     exchange: &abyss_mitm::HttpExchange,
     protocol: super::OpenAiProtocol,
-    session_hint: Option<&str>,
+    session_hint: Option<SessionHint<'_>>,
 ) -> Option<ParsedOpenAiExchange> {
     match protocol {
         super::OpenAiProtocol::ChatCompletions => {

@@ -22,7 +22,11 @@ mod kiro_cli;
 mod mimo_code;
 mod muse_code;
 mod opencode;
+mod pi;
+mod qwen_code;
+mod system_prompt;
 mod workbuddy;
+mod zcode_cli;
 
 use abyss_mitm::FlowContext;
 use http::{HeaderMap, Method, Request, Uri};
@@ -67,6 +71,12 @@ impl HarnessRegistry {
     /// Routes where shared client headers are insufficient for attribution.
     pub(crate) fn needs_payload<B>(flow: &FlowContext, head: &Request<B>) -> bool {
         kiro_cli::CliRoute::detect(flow, head.method(), head.uri(), head.headers()).is_some()
+            // Pi presents Claude Code's headers with a Claude sign-in; only its
+            // body differs.
+            || (head.method() == Method::POST
+                && claude_code::ClaudeCodeDetector
+                    .detect(&HarnessRequest::new(flow, head))
+                    .is_some())
     }
 
     /// Recognition can be reused independently of observation enablement.
@@ -114,10 +124,7 @@ impl HarnessRegistry {
         ];
         let built_in_applies = |detection: &HarnessDetection| {
             (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
-                && config
-                    .harnesses
-                    .get(&detection.harness_id)
-                    .is_none_or(|entry| entry.matchers.is_empty())
+                && config.uses_builtin_detector(&detection.harness_id)
         };
         let mut detections: Vec<_> = detectors
             .iter()
@@ -133,6 +140,17 @@ impl HarnessRegistry {
         {
             detections.retain(|detection| {
                 !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
+            });
+        }
+        // Both clients can borrow Claude Code's product. Prefer the specific
+        // Qwen version fingerprint over a copied Pi prompt. Resolve the
+        // conflict before filtering disabled or custom identities.
+        let gateway_client = qwen_code::QwenCodeDetector
+            .detect(&request)
+            .or_else(|| pi::PiDetector.detect(&request));
+        if gateway_client.is_some() {
+            detections.retain(|detection| {
+                detection.harness_id.as_str() != BuiltInHarness::ClaudeCode.id()
             });
         }
         // Grok Build's terminal also sends Cursor-CLI/unknown. Resolve
@@ -175,11 +193,12 @@ impl HarnessRegistry {
             }
         }
 
-        // The MiMo and Muse products are more specific than a Goose-shaped session
-        // header. Policy rejection must not relabel these clients via a copied prompt.
-        if let Some(detection) = mimo_code::MimoCodeDetector
-            .detect(&request)
+        // Explicit products outrank a Goose-shaped session header. Policy
+        // rejection must not relabel these clients via a copied prompt.
+        if let Some(detection) = gateway_client
+            .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
             .or_else(|| muse_code::MuseCodeDetector.detect(&request))
+            .or_else(|| zcode_cli::ZcodeCliDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
@@ -208,6 +227,8 @@ impl HarnessRegistry {
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
             id if id == BuiltInHarness::MuseCode.id() => muse_code::declare(source),
+            id if id == BuiltInHarness::QwenCode.id() => qwen_code::declare(source),
+            id if id == BuiltInHarness::ZcodeCli.id() => zcode_cli::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {
@@ -341,10 +362,10 @@ mod tests {
         let config = HarnessUsageConfig::default();
         for (headers, expected) in [
             (vec![], None),
-            // A generic Pi client is not identified by the Codex backend.
+            // Pi on the Codex backend keeps its own identity.
             (
                 vec![("user-agent", "pi (darwin; arm64)"), ("originator", "pi")],
-                None,
+                Some("pi"),
             ),
             (
                 vec![

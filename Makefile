@@ -59,6 +59,10 @@ test-blackbox-broker-upstream:
 	python3 scripts/blackbox_chatgpt_web_activity.py
 	python3 scripts/blackbox_cline_cli.py
 	python3 scripts/blackbox_mimo_code.py
+	python3 scripts/blackbox_muse_code.py
+	python3 scripts/blackbox_pi.py
+	python3 scripts/blackbox_qwen_code.py
+	python3 scripts/blackbox_zcode_cli.py
 
 .PHONY: test-netbird test-blackbox-netbird
 test-netbird:

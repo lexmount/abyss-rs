@@ -59,8 +59,14 @@ mod kilocode;
 mod mimo_code;
 #[path = "client_sessions/muse_code.rs"]
 mod muse_code;
+#[path = "client_sessions/pi.rs"]
+mod pi;
+#[path = "client_sessions/qwen_code.rs"]
+mod qwen_code;
 #[path = "client_sessions/recorded.rs"]
 mod recorded;
+#[path = "client_sessions/zcode_cli.rs"]
+mod zcode_cli;
 
 #[tokio::test]
 async fn opencode_native_sessions_and_declared_turns_survive_protocol_changes() {
@@ -302,7 +308,7 @@ impl Scenario {
                     "usage": {"input_tokens": 3_i32, "output_tokens": 2_i32}}),
             ),
             "/v1/chat/completions" => (
-                json!({"model": "test-model", "messages": messages}),
+                json!({"model": "test-model", "messages": messages, "prompt_cache_key": "not-a-session"}),
                 json!({"id": id, "model": "test-model", "choices": [{"message": {"role": "assistant", "content": "hi"}}],
                     "usage": {"prompt_tokens": 3_i32, "completion_tokens": 2_i32, "total_tokens": 5_i32}}),
             ),

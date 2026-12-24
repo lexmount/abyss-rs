@@ -4,6 +4,21 @@ use http::HeaderMap;
 
 pub use crate::http_metadata::{flow_server_name, header, request_host};
 
+/// Harness-specific routing after the registry has selected a client.
+#[derive(Clone, Copy)]
+pub enum SessionHint<'a> {
+    /// Use the hint after the protocol's explicit session sources.
+    Fallback(&'a str),
+    /// Use only declared request identifiers, never tool arguments or response fields.
+    RequestOnly,
+    /// Only request headers may identify this session, even without a hint.
+    HeadersOnly(Option<&'a str>),
+}
+
+pub fn flow_session_id(request_hash: &str) -> String {
+    format!("flow-{}", &request_hash[..16])
+}
+
 /// Reads session headers shared by the OpenAI and Anthropic protocol families.
 pub fn client_session_id(headers: &HeaderMap) -> Option<&str> {
     // Grok's session spans all inference calls, including sub-conversations.

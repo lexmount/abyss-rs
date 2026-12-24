@@ -27,6 +27,7 @@ use crate::{
         openai::{
             OpenAiWebSocketAccumulator, parse_openai_exchange, parse_openai_websocket_message,
         },
+        shared::http::SessionHint,
     },
     provider::ProviderResolver,
 };
@@ -79,6 +80,7 @@ where
 pub struct ResponseScope {
     detection: HarnessDetection,
     content: crate::config::HarnessUsageContentConfig,
+    request_only_session: bool,
 }
 
 impl ResponseScope {
@@ -188,7 +190,16 @@ impl AgentResponseParser {
         let detection =
             recognize(true).or_else(|| inspection.then(|| recognize(false)).flatten())?;
         let content = config.content_for_harness(detection.harness_id.as_str());
-        Some(ResponseScope { detection, content })
+        // Keep the session policy from the same snapshot that selected the
+        // detector. A legacy process matcher retains provider defaults.
+        let request_only_session = detection.harness_id.as_str()
+            == crate::BuiltInHarness::ZcodeCli.id()
+            && config.uses_builtin_detector(&detection.harness_id);
+        Some(ResponseScope {
+            detection,
+            content,
+            request_only_session,
+        })
     }
 
     /// Parses both sides under the current content policy before delivery.
@@ -228,25 +239,41 @@ impl AgentResponseParser {
         // built-in and configured identities.
         let session_hint = match scope.harness() {
             id if id == crate::BuiltInHarness::Goose.id() => {
-                crate::goose::session_id(exchange.request.headers())
+                crate::goose::session_id(exchange.request.headers()).map(SessionHint::Fallback)
             }
             id if id == crate::BuiltInHarness::Droid.id() => crate::droid::session_id(
                 exchange.request.headers(),
                 protocol,
                 exchange.request.body().json(),
-            ),
+            )
+            .map(SessionHint::Fallback),
+            id if id == crate::BuiltInHarness::Pi.id() => Some(SessionHint::HeadersOnly(
+                crate::pi::session_id(exchange.request.headers()),
+            )),
+            id if id == crate::BuiltInHarness::QwenCode.id() => crate::qwen_code::session_id(
+                exchange.request.headers(),
+                protocol,
+                exchange.request.body().json(),
+            )
+            .map(SessionHint::Fallback),
+            _ if scope.request_only_session => Some(SessionHint::RequestOnly),
             _ => None,
         };
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
                 parse_openai_exchange(exchange, protocol, session_hint).map(|parsed| {
-                    self.normalize_http(
-                        exchange,
-                        scope,
-                        &provider,
-                        &parsed,
-                        parsed.client_metadata.as_ref(),
-                    )
+                    // Only Qwen Code's Chat client sends DashScope prompt IDs.
+                    // Never treat another protocol's client_metadata as one.
+                    let metadata = if scope.harness() == crate::BuiltInHarness::QwenCode.id() {
+                        crate::qwen_code::turn_metadata(
+                            protocol,
+                            exchange.request.body().json(),
+                            Some(&parsed.session_id),
+                        )
+                    } else {
+                        parsed.client_metadata.as_ref()
+                    };
+                    self.normalize_http(exchange, scope, &provider, &parsed, metadata)
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
@@ -269,7 +296,12 @@ impl AgentResponseParser {
             }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
-                    self.normalize_http(exchange, scope, &provider, &parsed, parsed.labels.as_ref())
+                    // Gemini labels must not be interpreted as DashScope metadata.
+                    let labels = parsed
+                        .labels
+                        .as_ref()
+                        .filter(|_| scope.harness() != crate::BuiltInHarness::QwenCode.id());
+                    self.normalize_http(exchange, scope, &provider, &parsed, labels)
                 }),
         }
         .unwrap_or_default()
@@ -319,7 +351,15 @@ impl AgentResponseParser {
             return None;
         };
         let content = &scope.content;
-        let frame = parse_openai_websocket_message(message);
+        let session_hint = match scope.harness() {
+            id if id == crate::BuiltInHarness::Pi.id() => Some(SessionHint::HeadersOnly(
+                crate::pi::session_id(message.upgrade_request.headers()),
+            )),
+            // Frames may carry unrelated nested IDs or originate at the server.
+            _ if scope.request_only_session => Some(SessionHint::HeadersOnly(None)),
+            _ => None,
+        };
+        let frame = parse_openai_websocket_message(message, session_hint);
         let turn = accumulate(frame)?;
         let parsed = turn.exchange;
         let provider = ProviderResolver::resolve(&websocket_host(message), protocol);

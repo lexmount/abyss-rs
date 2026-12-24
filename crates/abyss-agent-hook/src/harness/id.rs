@@ -58,6 +58,12 @@ pub enum BuiltInHarness {
     MimoCode,
     /// Meta Muse Code CLI model calls.
     MuseCode,
+    /// Pi CLI (`pi`) model traffic.
+    Pi,
+    /// Qwen Code CLI model traffic.
+    QwenCode,
+    /// `ZCode` CLI model traffic.
+    ZcodeCli,
 }
 
 impl BuiltInHarness {
@@ -90,6 +96,9 @@ impl BuiltInHarness {
             Self::ContinueCli => "continue-cli",
             Self::MimoCode => "mimo-code",
             Self::MuseCode => "muse-code",
+            Self::Pi => "pi",
+            Self::QwenCode => "qwen-code",
+            Self::ZcodeCli => "zcode-cli",
         }
     }
 }
@@ -136,6 +145,9 @@ impl HarnessId {
                 | "continue-cli"
                 | "mimo-code"
                 | "muse-code"
+                | "pi"
+                | "qwen-code"
+                | "zcode-cli"
         )
     }
 }

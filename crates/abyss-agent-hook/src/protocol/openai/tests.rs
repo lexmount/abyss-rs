@@ -526,7 +526,8 @@ fn parses_responses_websocket_message() {
         None,
     );
 
-    let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message) else {
+    let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message, None)
+    else {
         panic!("WebSocket request message");
     };
 
@@ -556,7 +557,8 @@ fn correlates_websocket_frames_with_underscore_session_header() {
             None,
         );
 
-        let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message) else {
+        let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message, None)
+        else {
             panic!("WebSocket request message");
         };
 
@@ -590,7 +592,8 @@ fn hermes_websocket_session_header_preserves_existing_header_precedence() {
             Some(json!({"type": "response.create", "input": "hello"}).to_string()),
             None,
         );
-        let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message) else {
+        let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message, None)
+        else {
             panic!("WebSocket request message");
         };
         assert_eq!(parsed.session_id, expected);
@@ -640,7 +643,8 @@ fn websocket_request_carries_the_frame_client_metadata() {
         None,
     );
 
-    let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message) else {
+    let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message, None)
+    else {
         panic!("WebSocket request message");
     };
 
@@ -651,20 +655,23 @@ fn websocket_request_carries_the_frame_client_metadata() {
 #[test]
 fn websocket_frames_distinguish_undecodable_from_irrelevant() {
     let frame = |direction, body: &str| {
-        parse_openai_websocket_message(&WebSocketMessage::new(
-            flow(),
-            Request::builder()
-                .method("GET")
-                .uri("/v1/responses")
-                .header("host", "gateway.example")
-                .body(())
-                .unwrap(),
-            Response::builder().status(101).body(()).unwrap(),
-            direction,
-            1,
-            Some(body.to_owned()),
+        parse_openai_websocket_message(
+            &WebSocketMessage::new(
+                flow(),
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/responses")
+                    .header("host", "gateway.example")
+                    .body(())
+                    .unwrap(),
+                Response::builder().status(101).body(()).unwrap(),
+                direction,
+                1,
+                Some(body.to_owned()),
+                None,
+            ),
             None,
-        ))
+        )
     };
 
     assert!(matches!(
@@ -1097,7 +1104,8 @@ fn conversation_header_uses_the_existing_websocket_session_chain() {
             Some(json!({"type": "response.create", "input": text}).to_string()),
             None,
         );
-        let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message) else {
+        let OpenAiWebSocketFrame::Request(parsed) = parse_openai_websocket_message(&message, None)
+        else {
             panic!("WebSocket request message");
         };
         assert_eq!(parsed.session_id, "shared-conversation");

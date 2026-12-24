@@ -267,6 +267,88 @@ async fn http_prepared_requests_reuse_the_same_projection_and_emit_identical_eve
 }
 
 #[tokio::test]
+async fn qwen_inspection_and_observation_agree_on_the_declared_turn() {
+    const CHAT: &str = "/v1/chat/completions";
+    const GEMINI: &str = "/v1internal:generateContent";
+    let turn = Some("s########1");
+    for (path, header, expected) in [
+        (CHAT, None, turn),
+        (CHAT, Some(("session-id", "s")), turn),
+        (CHAT, Some(("session-id", "other")), None),
+        (CHAT, Some(("thread-id", "other")), None),
+        ("/v1/responses", None, None),
+        (GEMINI, None, None),
+    ] {
+        let flow = flow();
+        let host = if path == GEMINI {
+            "daily-cloudcode-pa.googleapis.com"
+        } else {
+            "gateway.example"
+        };
+        let mut builder = Request::post(path)
+            .header("host", host)
+            .header("user-agent", "QwenCode/0.31.0");
+        if let Some((name, value)) = header {
+            builder = builder.header(name, value);
+        }
+        let head = builder.body(()).unwrap();
+        let mut payload = match path {
+            CHAT => json!({"messages": [{"role": "user", "content": "hello"}]}),
+            GEMINI => json!({"request": {
+                "contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+                "labels": {"sessionId": "s", "promptId": "s########8"}
+            }}),
+            _ => json!({"input": "hello"}),
+        };
+        payload["model"] = json!("requested");
+        payload["metadata"] = json!({"sessionId": "s", "promptId": "s########1"});
+        payload["client_metadata"] = json!({"sessionId": "s", "promptId": "s########9"});
+        let mut captured = body(&payload);
+        let view = RequestView {
+            flow: &flow,
+            head: &head,
+            body: &captured,
+            transport: RequestTransport::Http,
+        };
+        let prepared = AgentRequestParser::prepare(&view);
+        let context = AgentRequestParser::parse_prepared(
+            &prepared,
+            &view,
+            &HarnessUsageConfig::default(),
+            "checked-qwen".to_owned(),
+        );
+        let inspected = context.harness.unwrap();
+        assert_eq!(inspected.id, "qwen-code");
+        assert_eq!(inspected.turn_id.as_deref(), expected);
+        captured.extensions_mut().insert(prepared);
+        let response = match path {
+            CHAT => json!({"choices": [{"message": {"role": "assistant", "content": "answer"}}]}),
+            GEMINI => json!({"response": {
+                "responseId": "response-1",
+                "candidates": [{"content": {"role": "model", "parts": [{"text": "answer"}]}}]
+            }}),
+            _ => json!({"id": "response-1", "output": [{"type": "message", "role": "assistant",
+                "content": [{"type": "output_text", "text": "answer"}]}]}),
+        };
+        let exchange = HttpExchange::new(
+            flow,
+            head.map(|()| captured),
+            Response::new(body(&response)),
+        );
+        let sink = Arc::new(Events::default());
+        hook(sink.clone())
+            .on_http_exchange(&exchange)
+            .await
+            .unwrap();
+        let events = sink.0.lock().unwrap();
+        assert_eq!(events.len(), 2, "{path} {header:?}");
+        for event in &*events {
+            assert_eq!(event.turn_id, inspected.turn_id);
+        }
+    }
+}
+
+#[tokio::test]
 async fn antigravity_image_only_request_survives_inspection_and_respects_event_policy() {
     let flow = flow();
     let head = Request::post("/v1internal:streamGenerateContent?alt=sse")
@@ -425,10 +507,13 @@ fn websocket_messages_retain_their_own_request_result_through_terminal_assembly(
         checked.captured_body = Some(captured);
         assert!(
             streaming
-                .push(&flow.flow_id, parse_openai_websocket_message(&ordinary))
+                .push(
+                    &flow.flow_id,
+                    parse_openai_websocket_message(&ordinary, None)
+                )
                 .is_none()
         );
-        let parsed = parse_openai_websocket_message(&checked);
+        let parsed = parse_openai_websocket_message(&checked, None);
         let OpenAiWebSocketFrame::Request(request) = &parsed else {
             panic!("client request")
         };
@@ -446,10 +531,10 @@ fn websocket_messages_retain_their_own_request_result_through_terminal_assembly(
             None,
         );
         let plain = streaming
-            .push(&flow.flow_id, parse_openai_websocket_message(&server))
+            .push(&flow.flow_id, parse_openai_websocket_message(&server, None))
             .unwrap();
         let checked = inspected
-            .push(&flow.flow_id, parse_openai_websocket_message(&server))
+            .push(&flow.flow_id, parse_openai_websocket_message(&server, None))
             .unwrap();
         assert_eq!(format!("{plain:?}"), format!("{checked:?}"));
     }

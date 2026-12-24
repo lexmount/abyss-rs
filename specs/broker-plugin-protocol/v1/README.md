@@ -370,9 +370,8 @@ declares none:
 ## Declared subagent and root turn
 
 Three optional fields carry what a client declares about its subagents and
-turns. Each is read only from the request headers (the upgrade request for a
-WebSocket connection), taken verbatim, and omitted when the request declares
-none; the collector never substitutes a value. Both events of an exchange
+turns. Values come from request headers (including WebSocket upgrade headers)
+or client metadata. They are copied verbatim and omitted when undeclared. Both events of an exchange
 carry the same values, and none enters the event id.
 
 | Field | Meaning | Claude Code | Codex |
@@ -386,8 +385,15 @@ A header counts when its value is non-empty and valid UTF-8. A Codex
 `root_turn_id` is a non-empty string. Cursor, Hermes, WorkBuddy, and OpenCode
 declare only `turn_id`, each from one header of the request itself: Cursor
 `x-request-id`, Hermes `x-hermes-turn-id`, WorkBuddy
-`x-conversation-request-id`, and OpenCode `x-opencode-request`. Other clients
-declare none of the fields. The headers themselves remain in `headers`.
+`x-conversation-request-id`, and OpenCode `x-opencode-request`. Qwen Code Chat
+Completions declares only `turn_id`, from `metadata.promptId` of the form
+`<session>########<decimal counter>` when `metadata.sessionId` and the resolved
+session both match the prefix. Muse Code groups calls by `x-tbh-root-session-id`,
+falling back to `x-tbh-session-id`. When `x-tbh-parent-thread-id` is present,
+`x-tbh-thread-id` names the subagent and the parent names its spawning subagent
+unless it equals the root. Muse Code declares no `turn_id`.
+Other clients declare none of the fields.
+The headers themselves remain in `headers`.
 
 ## Path
 
@@ -431,7 +437,8 @@ says so. Both events of the call carry it. Values:
 - `compaction`: the Agent asks the model to summarize the conversation so far,
   to continue from the summary instead of the full history. Codex declares it
   as `request_kind` `compaction` in `x-codex-turn-metadata`, Claude Code as
-  `x-claude-code-request-class` `compaction`.
+  `x-claude-code-request-class` `compaction`, and Muse Code as
+  `x-tbh-invocation-kind` `side_call:summarizer`.
 - `prewarm`: an OpenAI Responses WebSocket client explicitly sends
   `response.create` with boolean `generate: false`. The connection is warmed
   without generating output. Both flat and nested `response` payloads are

@@ -45,9 +45,10 @@ async fn resumed_turns_and_reminder_agents_stay_in_the_root_session() {
         assert_eq!(event.agent.version.as_deref(), Some("1.4.14"));
         assert_eq!(event.parent_subagent_id, None);
         assert_eq!(event.purpose, None);
+        assert_eq!(event.turn_id, None);
         assert_eq!(event.omitted, []);
     }
-    let lineage: Vec<_> = events
+    let lineage: Box<[_]> = events
         .iter()
         .map(|event| (event.session_id.as_str(), event.subagent_id.as_deref()))
         .collect();
@@ -59,7 +60,7 @@ async fn resumed_turns_and_reminder_agents_stay_in_the_root_session() {
 #[tokio::test]
 async fn tools_answers_and_usage_match_the_cli_log() {
     let events = replay_all(&Scenario::new(json!({}))).await;
-    let responses: Vec<_> = events[..8]
+    let responses: Box<[_]> = events[..8]
         .iter()
         .filter(|event| event.side == AgentEventSide::Response)
         .collect();
@@ -76,7 +77,7 @@ async fn tools_answers_and_usage_match_the_cli_log() {
     );
     // Input is recorded on the request event and output on the response event:
     // (uncached input, cached input, output).
-    let usage: Vec<_> = events[..8]
+    let usage: Box<[_]> = events[..8]
         .as_chunks::<2>()
         .0
         .iter()
@@ -89,7 +90,7 @@ async fn tools_answers_and_usage_match_the_cli_log() {
         })
         .collect();
     assert_eq!(
-        usage,
+        *usage,
         [
             (256, 1806, 24),
             (93, 2025, 12),
@@ -133,11 +134,10 @@ async fn a_summarizer_side_call_is_a_compaction_outside_the_session() {
 }
 
 #[tokio::test]
-async fn account_calls_on_the_model_host_produce_no_events() {
-    // The model host also serves account endpoints, so decryption exposes them.
+async fn non_model_calls_on_the_api_host_produce_no_events() {
     let scenario = Scenario::new(json!({}));
     for path in [
-        "/muse-code/key",
+        "/muse-code/channels/muse-stable",
         "/muse-code/config?channel=public",
         "/muse-code/models",
     ] {
@@ -145,7 +145,7 @@ async fn account_calls_on_the_model_host_produce_no_events() {
             "path": path,
             "headers": {"user-agent": USER_AGENT, "content-type": "application/json"},
             "request": {},
-            "response": json!({"api_key": "test-key"}).to_string(),
+            "response": json!({"version": "test"}).to_string(),
         });
         Capture::first(&exchange.to_string())
             .replay(&scenario, &[], None)
