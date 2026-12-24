@@ -283,6 +283,12 @@ Its User-Agent identifies the client and `x-session-affinity` groups its request
 Existing custom matchers for `mimo-code` replace built-in detection. A source
 matcher that selects a different custom name also retains its priority.
 
+[ZCode CLI](observe-zcode-cli.md) (`zcode`) is enabled by default as `zcode-cli`.
+Its User-Agent and `X-Title: Z Code@cli` identify the terminal client, and
+`x-session-id` groups its requests. The CLI ignores the standard proxy variables;
+set `ZCODE_HTTP_PROXY` and `ZCODE_AGENT_CA_CERT` instead, as described there.
+Existing custom matchers for `zcode-cli` replace built-in detection.
+
 TLS traffic must also be selected for interception by the MITM policy.
 HTTP compression negotiation and forwarded bytes are preserved. The background
 MITM hook worker decodes request/response `Content-Encoding` before Agent parsing

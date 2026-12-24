@@ -22,6 +22,7 @@ mod kiro_cli;
 mod mimo_code;
 mod opencode;
 mod workbuddy;
+mod zcode_cli;
 
 use abyss_mitm::FlowContext;
 use http::{HeaderMap, Method, Request, Uri};
@@ -174,10 +175,11 @@ impl HarnessRegistry {
             }
         }
 
-        // The MiMo product is more specific than a Goose-shaped session header.
-        // Policy rejection must not relabel either client via a copied prompt.
+        // The MiMo and ZCode products are more specific than a Goose-shaped session
+        // header. Policy rejection must not relabel these clients via a copied prompt.
         if let Some(detection) = mimo_code::MimoCodeDetector
             .detect(&request)
+            .or_else(|| zcode_cli::ZcodeCliDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
@@ -205,6 +207,7 @@ impl HarnessRegistry {
                 opencode::declare(source)
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
+            id if id == BuiltInHarness::ZcodeCli.id() => zcode_cli::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {
