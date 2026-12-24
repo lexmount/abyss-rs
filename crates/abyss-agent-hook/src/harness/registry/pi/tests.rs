@@ -154,11 +154,18 @@ async fn response_inspection_tells_pi_from_the_clients_it_presents() {
         "thread": {"type": "continue", "previous_message_id": "msg_1"}})
         .to_string()
         .into_bytes();
+    // Claude Code keeps its billing block when it continues a thread.
+    let billed = json!({"model": "test-model", "messages": [{"role": "user", "content": "more"}],
+        "system": [{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.355"}],
+        "thread": {"type": "continue", "previous_message_id": "msg_1"}})
+    .to_string()
+    .into_bytes();
     let (claude, copilot) = ("claude-cli/2.1.322", "GitHubCopilotChat/0.35.0");
     for (agent, body, expected) in [
         (claude, pi.clone(), Some("pi")),
         (claude, other.clone(), Some("claude-code")),
         (claude, continued, Some("pi")),
+        (claude, billed, Some("claude-code")),
         // A body that is cut off names no other client.
         (claude, pi[..100].to_vec(), Some("claude-code")),
         (copilot, pi, Some("pi")),

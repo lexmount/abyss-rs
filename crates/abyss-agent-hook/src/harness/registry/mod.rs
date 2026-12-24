@@ -69,7 +69,7 @@ impl HarnessRegistry {
     pub(crate) fn needs_payload<B>(flow: &FlowContext, head: &Request<B>) -> bool {
         kiro_cli::CliRoute::detect(flow, head.method(), head.uri(), head.headers()).is_some()
             // Pi presents Claude Code's headers with a Claude sign-in; only its
-            // prompt differs.
+            // body differs.
             || (head.method() == Method::POST
                 && claude_code::ClaudeCodeDetector
                     .detect(&HarnessRequest::new(flow, head))

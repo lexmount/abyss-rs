@@ -107,9 +107,9 @@ value is a hint, like Droid's and Goose's: explicit protocol sessions win.
 - When Pi presents another client and its prompt is replaced
   (`--system-prompt`, `SYSTEM.md`) or the captured body is incomplete, nothing
   identifies Pi. Claude sign-in requests are then reported as `claude-code`, and
-  Copilot requests are not observed. Thread continuations with a replaced prompt
-  are still recognized as `pi`. The same applies to extensions that change
-  the User-Agent on other providers.
+  Copilot requests are not observed. The same applies to extensions that change
+  the User-Agent on other providers. Only a Claude sign-in's thread continuations
+  are still recognized as `pi` when the prompt is replaced.
 - Other applications built on Pi's libraries send the same User-Agent to
   providers and are reported as `pi`.
 - Pi declares no user turn or subagent, so `turn_id` and `subagent_id` stay empty.
