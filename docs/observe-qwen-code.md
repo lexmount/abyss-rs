@@ -8,8 +8,8 @@ plugins, the desktop application and cloud agents are out of scope.
 
 ## What the CLI sends
 
-Qwen Code 0.31.0 was run against local endpoints on every route except those
-marked "source", which come from reading the published 0.31.0 bundle.
+The route table describes Qwen Code 0.31.0. Local model recordings cover all
+three wire formats. Rows marked "source" come from the published npm bundle.
 
 | Route | Identity | Session |
 | --- | --- | --- |
@@ -29,17 +29,15 @@ Alibaba-internal `routify*.alibaba-inc.com` hosts the CLI also sends it in a
 
 ## Detection
 
-`crate::qwen_code::version` accepts one of:
-
-- `QwenCode/<release>` as the leading User-Agent product;
-- `claude-cli/0.<minor>.<patch>` as the leading product, with a minor above 2 and
-  no `x-claude-code-*` header.
-
-The second form is how the CLI presents itself to Anthropic-compatible gateways,
-including Alibaba's. It puts its own release in the version position. Claude
-Code published only 0.2.x before 1.0, according to the npm registry, so a higher
-0.x version cannot be a Claude Code release. Such requests were recorded as
-`claude-code`, version `0.31.0`, before this change.
+The leading product `QwenCode/<release>` identifies the native client. On
+third-party Messages gateways 0.31.0 instead constructs
+`claude-cli/<its own release> (external, cli)`. A version alone is weak
+evidence. Require the Messages route, that exact suffix and a 0.x release
+with minor above 2 and a numeric patch. The recorded release is 0.31.0.
+Claude Code's historical 0.2.x and 1.x or later products do not qualify.
+Claude Code's signing identifier and `x-claude-code-*` headers take precedence
+over the compatibility fingerprint. An emulator with the same fingerprint
+remains indistinguishable at an explicit proxy.
 
 When Qwen Code is recognized, the registry drops the Claude Code match that the
 borrowed product produces. This happens before policy is applied, so disabling
@@ -55,15 +53,20 @@ compaction and memory extraction send different ones.
 `crate::qwen_code::session_id` reads the body field that belongs to the wire
 format, and only together with the CLI's identity. Both fields are generic:
 other clients put unrelated values in them. The result is passed to the protocol
-parser as its session hint, the mechanism already used for Droid and Goose. A
-session header on the request still takes precedence. Memory extraction and
-other background calls carry the same session and join the same Abyss session.
+parser as its session hint, the mechanism already used for Droid and Goose. For
+Chat Completions and Responses the existing `session-id`, `session_id` and
+`thread-id` headers win in that order. Chat Completions checks nonblank
+`metadata.sessionId` before a `qwen-code:` cache key. Responses accepts only the
+cache key of these two fields. A colon-delimited agent suffix does not change
+the session. A missing or blank session component cannot identify a session.
+Background calls carrying the same ID join the same Abyss session.
 
 Where the CLI sends no session, the protocol's existing fallback applies. Abyss
 does not guess a session from the prompt text:
 
-- Chat Completions: each distinct request gets its own `flow-…` session, so one
-  CLI session appears as several.
+- Chat Completions and Responses use `flow-…` derived from the method, host,
+  path and body. Different calls in one CLI session can split and identical
+  requests can repeat the same ID.
 - Messages: requests share the `anthropic-unattributed-<host>` session, so
   separate CLI sessions on that host appear as one. The parser also accepts a
   `session_id` found elsewhere in the body, including in tool arguments, before
@@ -102,6 +105,26 @@ also sends the header to the provider. On Messages a `session_id` in the body
 takes precedence. The built-in Qwen subscription models take no custom headers
 (source), so their calls keep the `flow-…` fallback.
 
+## Turns
+
+In 0.31.0, `createNonInteractivePromptId` builds one ID from the session
+and the next history counter. DashScope's `buildMetadata` sends it as
+`metadata.promptId`. The [recording](../crates/abyss-agent-hook/tests/fixtures/qwen_code/exchanges.jsonl)
+has the same `<session>########0` before and after the first tool call and
+`<session>########2` for both requests after resume. The number is not a
+contiguous user-turn index. Copy the whole value onto both events only for
+Qwen Code Chat Completions when the suffix is decimal and the prefix matches
+both `metadata.sessionId` and the resolved session. Use the existing registry
+declaration path. A conflicting session header prevents cross-session turns.
+
+A prompt ID identifies the CLI's work for a prompt. It cannot prove that a
+human submitted it. Ignore auxiliary forms (such as cron or notification
+IDs), foreign prefixes and missing fields. No turn is inferred from a cache
+key, tool ID, message text or request count. Typical DeepSeek requests,
+Responses and Messages have no such declaration. A session header groups
+calls but adds no turn ID. The viewer can still reconstruct turns from user
+entries and tool links within a session.
+
 ## TLS interception
 
 The packaged `decrypt-qwen-api` rule covered the DashScope and
@@ -113,6 +136,16 @@ as `chat.qwen.ai` stay in passthrough. An existing policy file is not changed;
 add the hosts there if they are needed. Any other provider host needs its own
 rule.
 
+In the published 0.31.0 provider catalog the Hong Kong host serves Model
+Studio, both `maas` hosts serve regional Qwen Cloud APIs, their `token-plan`
+hosts serve separate plan endpoints, and `api.qwen.ai` serves subscriptions.
+None matches the older names. DeepSeek uses the existing `api.deepseek.com`
+rule and needs none of these additions. TLS selection precedes HTTP identity
+and applies to **every client and path** on the selected hosts, including
+`/api/v1/mcp/web_search` on `api.qwen.ai`. Disabling the harness only stops
+its events. Remove unwanted hosts or add an earlier passthrough rule to
+exclude their traffic from decryption.
+
 ## Limits
 
 - The Gemini and Vertex AI routes send the same User-Agent but use the native
@@ -122,8 +155,8 @@ rule.
 - If the CLI reaches 1.0 while it still borrows Claude Code's product, the
   version no longer separates the two and Messages gateway calls return to
   `claude-code` until the rule is revised.
-- The CLI's `metadata.promptId` and the agent suffix of `prompt_cache_key` are
-  not mapped, so `turn_id` and `subagent_id` stay empty.
+- An agent suffix on a cache key is not a declared subagent relationship.
+  `subagent_id` stays empty.
 - When a reply stops at the output token limit or the connection drops partway,
   the CLI continues it with a user message of its own. No structured field marks
   that message as automatic, so a backend that counts user messages reports an
@@ -168,6 +201,14 @@ A loopback base URL is usually excluded by `NO_PROXY`.
 - The [broker black box](../scripts/blackbox_qwen_code.py) sends the same
   recording through a real broker and plugin socket, with a Claude Code request
   as a control (`make test-blackbox-broker-upstream`).
-- The pull request records live Qwen Code, Codex and DSH runs through the broker,
-  delivery plugin and backend. They use a local model. Alibaba-hosted inference
-  was not exercised because no account was available.
+- [PR #169](https://github.com/lexmount/abyss-rs/pull/169) separates live
+  DeepSeek results from local replay. Compare two independent runs with and
+  without the custom session header above. Use a new UUID for each, then
+  resume that UUID in a second process. Restrict tools to `read_file`, use
+  distinct markers in the two files and compare every step with the events.
+  Hosted Alibaba inference and subscription authentication remain unverified.
+
+```sh
+qwen 'Use read_file on note.txt and reply with the code word' --session-id "$id" -o stream-json
+qwen 'Use read_file on room.txt and reply with the room' --resume "$id" -o stream-json
+```

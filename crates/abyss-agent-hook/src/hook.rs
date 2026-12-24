@@ -245,13 +245,20 @@ impl AgentResponseParser {
         match protocol {
             LlmProtocol::OpenAi(protocol) => {
                 parse_openai_exchange(exchange, protocol, session_hint).map(|parsed| {
-                    self.normalize_http(
-                        exchange,
-                        scope,
-                        &provider,
-                        &parsed,
-                        parsed.client_metadata.as_ref(),
-                    )
+                    // Only Qwen Code's Chat client sends DashScope prompt IDs.
+                    // Never treat another protocol's client_metadata as one.
+                    let metadata = if scope.harness() == crate::BuiltInHarness::QwenCode.id() {
+                        match protocol {
+                            OpenAiProtocol::ChatCompletions => crate::qwen_code::turn_metadata(
+                                exchange.request.body().json(),
+                                &parsed.session_id,
+                            ),
+                            _ => None,
+                        }
+                    } else {
+                        parsed.client_metadata.as_ref()
+                    };
+                    self.normalize_http(exchange, scope, &provider, &parsed, metadata)
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
@@ -274,7 +281,12 @@ impl AgentResponseParser {
             }
             LlmProtocol::Gemini(GeminiProtocol::CodeAssist) => parse_code_assist_exchange(exchange)
                 .map(|parsed| {
-                    self.normalize_http(exchange, scope, &provider, &parsed, parsed.labels.as_ref())
+                    // Gemini labels must not be interpreted as DashScope metadata.
+                    let labels = parsed
+                        .labels
+                        .as_ref()
+                        .filter(|_| scope.harness() != crate::BuiltInHarness::QwenCode.id());
+                    self.normalize_http(exchange, scope, &provider, &parsed, labels)
                 }),
         }
         .unwrap_or_default()

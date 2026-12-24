@@ -49,10 +49,17 @@ async fn recorded_sessions_keep_their_identity_tools_replies_and_usage() {
     let events = take(&scenario);
     let (exchanges, rest) = events.as_chunks::<2>();
     assert_eq!((exchanges.len(), rest.len()), (12, 0));
-    for event in &events {
+    for (index, event) in events.iter().enumerate() {
         assert_eq!(event.agent.name, "qwen-code");
         assert_eq!(event.agent.version.as_deref(), Some("0.31.0"));
-        assert!(event.turn_id.is_none() && event.subagent_id.is_none());
+        // Two requests per input, each with a request and a response event.
+        let expected = match index {
+            0..=3 => Some(format!("{DASHSCOPE_SESSION}########0")),
+            4..=7 => Some(format!("{DASHSCOPE_SESSION}########2")),
+            _ => None,
+        };
+        assert_eq!(event.turn_id, expected);
+        assert!(event.subagent_id.is_none());
         assert_eq!(event.omitted, []);
     }
 
@@ -126,7 +133,12 @@ async fn recorded_sessions_keep_their_identity_tools_replies_and_usage() {
 async fn qwen_code_and_claude_code_are_told_apart_on_every_protocol() {
     for (user_agent, name, version) in [
         (QWEN_CODE, "qwen-code", "0.31.0"),
-        (GATEWAY, "qwen-code", "0.31.0"),
+        ("claude-cli/0.31.0", "claude-code", "0.31.0"),
+        (
+            "claude-cli/0.31.bad (external, cli)",
+            "claude-code",
+            "0.31.bad",
+        ),
         (CLAUDE_CODE, "claude-code", "2.1.357"),
         (
             "claude-cli/0.2.126 (external, cli)",
@@ -146,6 +158,52 @@ async fn qwen_code_and_claude_code_are_told_apart_on_every_protocol() {
         for event in &events {
             assert_eq!(event.agent.name, name, "{user_agent}");
             assert_eq!(event.agent.version.as_deref(), Some(version));
+        }
+    }
+}
+
+#[tokio::test]
+async fn borrowed_product_is_specific_to_messages_without_claude_identity() {
+    let scenario = Scenario::new(json!({}));
+    for path in PATHS {
+        scenario
+            .http(&[("user-agent", GATEWAY)], path, "reply")
+            .await;
+        let expected = if path == "/v1/messages" {
+            "qwen-code"
+        } else {
+            "claude-code"
+        };
+        let events = take(&scenario);
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| event.agent.name == expected));
+    }
+    let signed =
+        process("claude").with_application_id(Some("com.anthropic.claude-code".to_owned()));
+    gateway_capture().replay(&scenario, &[], Some(signed)).await;
+    let events = take(&scenario);
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|event| event.agent.name == "claude-code"));
+}
+
+#[tokio::test]
+async fn a_session_override_does_not_import_another_sessions_turn() {
+    let scenario = Scenario::new(json!({}));
+    for index in [0, 4] {
+        Capture::all(CAPTURE)
+            .nth(index)
+            .unwrap()
+            .replay(
+                &scenario,
+                &[("session-id", "override"), ("session_id", "alias")],
+                None,
+            )
+            .await;
+        let events = take(&scenario);
+        assert_eq!(events.len(), 2);
+        for event in events {
+            assert_eq!(event.session_id, "override");
+            assert_eq!(event.turn_id, None);
         }
     }
 }
@@ -206,7 +264,12 @@ async fn body_session_fields_belong_to_the_cli_alone() {
 async fn a_configured_session_header_groups_calls_without_a_body_session() {
     for user_agent in [QWEN_CODE, GATEWAY] {
         let scenario = Scenario::new(json!({}));
-        for path in PATHS {
+        let paths = if user_agent == GATEWAY {
+            &PATHS[2..]
+        } else {
+            &PATHS[..]
+        };
+        for path in paths {
             scenario
                 .http(
                     &[("user-agent", user_agent), ("session-id", "session-a")],
@@ -216,7 +279,7 @@ async fn a_configured_session_header_groups_calls_without_a_body_session() {
                 .await;
         }
         let events = take(&scenario);
-        assert_eq!(events.len(), 6);
+        assert_eq!(events.len(), paths.len() * 2);
         assert!(
             events
                 .iter()

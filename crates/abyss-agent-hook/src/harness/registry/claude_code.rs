@@ -44,14 +44,22 @@ pub(super) fn declare(source: &DeclarationSource<'_>) -> AgentDeclaration {
 
 pub(super) struct ClaudeCodeDetector;
 
+/// Strong client markers distinguish Claude Code from gateways borrowing its product.
+pub(super) fn has_client_markers(request: &HarnessRequest<'_>) -> bool {
+    request
+        .flow
+        .source_process
+        .as_ref()
+        .and_then(|source| source.application_id.as_deref())
+        == Some(APPLICATION_ID)
+        || request
+            .headers
+            .keys()
+            .any(|name| name.as_str().starts_with("x-claude-code-"))
+}
+
 impl HarnessDetector for ClaudeCodeDetector {
     fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection> {
-        let application = request
-            .flow
-            .source_process
-            .as_ref()
-            .and_then(|source| source.application_id.as_deref())
-            == Some(APPLICATION_ID);
         let user_agent = header(request.headers, "user-agent").unwrap_or_default();
         // Desktop also sends `claude-cli/cowork-feedback`, so the product
         // token must carry a version.
@@ -60,11 +68,7 @@ impl HarnessDetector for ClaudeCodeDetector {
             .next()
             .and_then(|product| product.strip_prefix("claude-cli/"))
             .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()));
-        let marked = request
-            .headers
-            .keys()
-            .any(|name| name.as_str().starts_with("x-claude-code-"));
-        if !application && !product && !marked {
+        if !product && !has_client_markers(request) {
             return None;
         }
         Some(HarnessDetection {

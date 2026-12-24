@@ -13,31 +13,19 @@ use crate::{
     protocol::{LlmProtocol, OpenAiProtocol, shared::json::string_field},
 };
 
-/// The only 0.x minor Claude Code ever published; it continued with 1.0.
-const CLAUDE_CODE_ZERO_MINOR: u32 = 2;
 /// Prefix of the cache key that carries the CLI's session ID.
 const CACHE_KEY_PREFIX: &str = "qwen-code:";
 
-/// Returns the CLI release from either product the CLI presents.
-pub fn version(headers: &HeaderMap) -> Option<&str> {
-    let user_agent = header(headers, "user-agent")?;
-    leading_product_version(user_agent, "QwenCode")
-        .or_else(|| compatibility_version(headers, user_agent))
+/// Only the native product can declare a session in an OpenAI request body.
+pub fn native_version(headers: &HeaderMap) -> Option<&str> {
+    leading_product_version(header(headers, "user-agent")?, "QwenCode")
 }
 
-/// Reads the release from a `claude-cli/` product that cannot be Claude Code's.
-fn compatibility_version<'a>(headers: &HeaderMap, user_agent: &'a str) -> Option<&'a str> {
-    let version = leading_product_version(user_agent, "claude-cli")?;
-    let minor: u32 = version
-        .strip_prefix("0.")?
-        .split_once('.')?
-        .0
-        .parse()
-        .ok()?;
-    let claude_code = headers
-        .keys()
-        .any(|name| name.as_str().starts_with("x-claude-code-"));
-    (minor > CLAUDE_CODE_ZERO_MINOR && !claude_code).then_some(version)
+/// Expose DashScope metadata to the declaration reader only when it belongs
+/// to the effective session. Protocol headers can override the body session.
+pub fn turn_metadata<'a>(payload: Option<&'a Value>, session: &str) -> Option<&'a Value> {
+    let metadata = payload?.get("metadata")?;
+    (string_field(metadata, "sessionId")? == session).then_some(metadata)
 }
 
 /// Resolves the session the CLI writes into the request body. The fields are
@@ -48,7 +36,7 @@ pub fn session_id<'a>(
     protocol: LlmProtocol,
     payload: Option<&'a Value>,
 ) -> Option<&'a str> {
-    version(headers)?;
+    native_version(headers)?;
     let payload = payload?;
     match protocol {
         LlmProtocol::OpenAi(OpenAiProtocol::Responses) => cache_key_session(payload),
@@ -67,7 +55,7 @@ fn cache_key_session(payload: &Value) -> Option<&str> {
         .strip_prefix(CACHE_KEY_PREFIX)?
         .split(':')
         .next()
-        .filter(|session| !session.is_empty())
+        .filter(|session| !session.trim().is_empty())
 }
 
 #[cfg(test)]
@@ -88,38 +76,6 @@ mod tests {
     }
 
     #[test]
-    fn both_products_report_the_cli_release() {
-        for (agent, expected) in [
-            ("QwenCode/0.31.0 (linux; x64)", Some("0.31.0")),
-            ("QwenCode/0.31.0-nightly.1", Some("0.31.0-nightly.1")),
-            ("claude-cli/0.31.0 (external, cli)", Some("0.31.0")),
-            ("claude-cli/0.3.0 (external, cli)", Some("0.3.0")),
-            // Claude Code releases.
-            ("claude-cli/0.2.126 (external, cli)", None),
-            ("claude-cli/1.0.0 (external, cli)", None),
-            ("claude-cli/2.1.357 (external, cli)", None),
-            // Other products and side queries.
-            ("claude-cli/unknown (external, cli)", None),
-            ("claude-cli/0.31", None),
-            ("QwenCode/side-query/1", None),
-            ("QwenCode/", None),
-            ("qwencode/0.31.0", None),
-            ("OpenAI/JS 5.11.0 QwenCode/0.31.0", None),
-        ] {
-            assert_eq!(version(&headers(&[("user-agent", agent)])), expected);
-        }
-        assert_eq!(version(&HeaderMap::new()), None);
-        // Claude Code's own headers outweigh an unusual version.
-        assert_eq!(
-            version(&headers(&[
-                ("user-agent", "claude-cli/0.31.0 (external, cli)"),
-                ("x-claude-code-session-id", "session-1"),
-            ])),
-            None
-        );
-    }
-
-    #[test]
     fn body_sessions_follow_the_protocol_and_require_the_cli() {
         let chat = LlmProtocol::OpenAi(OpenAiProtocol::ChatCompletions);
         let responses = LlmProtocol::OpenAi(OpenAiProtocol::Responses);
@@ -131,6 +87,21 @@ mod tests {
         for (protocol, payload, expected) in [
             (chat, &metadata, Some("s-1")),
             (chat, &key, Some("s-1")),
+            (
+                chat,
+                &json!({"metadata":{"sessionId":"meta"}, "prompt_cache_key":"qwen-code:cache"}),
+                Some("meta"),
+            ),
+            (
+                chat,
+                &json!({"metadata":{"sessionId":" "}, "prompt_cache_key":"qwen-code:cache"}),
+                Some("cache"),
+            ),
+            (
+                chat,
+                &json!({"prompt_cache_key":"qwen-code:  :agent"}),
+                None,
+            ),
             (chat, &subagent, Some("s-1")),
             (responses, &key, Some("s-1")),
             (responses, &metadata, None),

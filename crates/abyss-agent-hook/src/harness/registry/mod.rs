@@ -216,6 +216,7 @@ impl HarnessRegistry {
                 opencode::declare(source)
             }
             id if id == BuiltInHarness::MimoCode.id() => mimo_code::declare(source),
+            id if id == BuiltInHarness::QwenCode.id() => qwen_code::declare(source),
             id if id == BuiltInHarness::AntigravityCli.id()
                 || id == BuiltInHarness::AntigravityDesktop.id() =>
             {
