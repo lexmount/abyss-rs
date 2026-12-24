@@ -370,9 +370,8 @@ declares none:
 ## Declared subagent and root turn
 
 Three optional fields carry what a client declares about its subagents and
-turns. Each is read only from the request headers (the upgrade request for a
-WebSocket connection), taken verbatim, and omitted when the request declares
-none; the collector never substitutes a value. Both events of an exchange
+turns. Values come from request headers (including WebSocket upgrade headers)
+or client metadata. They are copied verbatim and omitted when undeclared. Both events of an exchange
 carry the same values, and none enters the event id.
 
 | Field | Meaning | Claude Code | Codex |
@@ -386,8 +385,11 @@ A header counts when its value is non-empty and valid UTF-8. A Codex
 `root_turn_id` is a non-empty string. Cursor, Hermes, WorkBuddy, and OpenCode
 declare only `turn_id`, each from one header of the request itself: Cursor
 `x-request-id`, Hermes `x-hermes-turn-id`, WorkBuddy
-`x-conversation-request-id`, and OpenCode `x-opencode-request`. Other clients
-declare none of the fields. The headers themselves remain in `headers`.
+`x-conversation-request-id`, and OpenCode `x-opencode-request`. Qwen Code Chat
+Completions declares only `turn_id`, from `metadata.promptId` of the form
+`<session>########<decimal counter>` when `metadata.sessionId` and the resolved
+session both match the prefix. Other clients declare none of the fields.
+The headers themselves remain in `headers`.
 
 ## Path
 

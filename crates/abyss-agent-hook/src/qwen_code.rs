@@ -21,7 +21,7 @@ pub fn native_version(headers: &HeaderMap) -> Option<&str> {
     leading_product_version(header(headers, "user-agent")?, "QwenCode")
 }
 
-/// Expose DashScope metadata to the declaration reader only when it belongs
+/// Expose `DashScope` metadata to the declaration reader only when it belongs
 /// to the effective session. Protocol headers can override the body session.
 pub fn turn_metadata<'a>(payload: Option<&'a Value>, session: &str) -> Option<&'a Value> {
     let metadata = payload?.get("metadata")?;

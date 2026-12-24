@@ -99,6 +99,20 @@ A model configured only through environment variables or `--model` has no
 provider entry and reads `model.generationConfig.customHeaders` instead. The CLI
 does not merge the two levels, and `--bare` ignores both.
 
+For DeepSeek Chat Completions configured with `OPENAI_BASE_URL` and
+`--model`, the tested settings were:
+
+```json
+{
+  "outboundCorrelation": { "allowDynamicHeaderValues": true },
+  "model": {
+    "generationConfig": {
+      "customHeaders": { "session-id": "${session_id}" }
+    }
+  }
+}
+```
+
 The OpenAI and Messages parsers read `session-id`, so the calls to a model with
 this header are grouped under the CLI's ID, across `--resume` as well. The CLI
 also sends the header to the provider. On Messages a `session_id` in the body
@@ -123,7 +137,11 @@ IDs), foreign prefixes and missing fields. No turn is inferred from a cache
 key, tool ID, message text or request count. Typical DeepSeek requests,
 Responses and Messages have no such declaration. A session header groups
 calls but adds no turn ID. The viewer can still reconstruct turns from user
-entries and tool links within a session.
+entries and tool links within a session. Qwen Code 0.31.0 also made a
+memory extraction request after each live answer. Its synthetic user entry
+can appear as another turn. Compare the two file reads and their replies
+with the CLI transcript rather than treating the viewer count as a count
+of human inputs.
 
 ## TLS interception
 
