@@ -128,5 +128,5 @@ consumers pick this up with the next endpoint release.
 - The [broker black box](../scripts/blackbox_zcode_cli.py) sends the same recording
   through a real broker and plugin socket (`make test-blackbox-broker-upstream`).
 - The pull request records live ZCode, Codex and DSH runs through the broker,
-  delivery plugin and backend. They use a local model. Z.ai-hosted inference was not
-  exercised because no account was available.
+  delivery plugin and backend. ZCode and DSH use a local model, Codex its signed-in
+  account. Z.ai-hosted inference was not exercised because no account was available.
