@@ -148,12 +148,23 @@ async fn thread_continuations_stay_with_the_client_that_opened_the_thread() {
 #[tokio::test]
 async fn each_provider_session_header_names_the_conversation() {
     for headers in [
-        &[("session-id", "s1"), ("x-client-request-id", "s1")][..],
-        &[("session_id", "s1"), ("x-session-affinity", "s1")],
-        &[("x-session-id", "s1")],
-        &[("x-session-affinity", "s1")],
+        &[
+            ("session-id", "s1"),
+            ("session_id", "alias"),
+            ("x-client-request-id", "request"),
+        ][..],
+        &[("session_id", "s1"), ("x-session-affinity", "affinity")],
+        &[("x-session-id", "s1"), ("x-session-affinity", "affinity")],
+        &[
+            ("x-session-affinity", "s1"),
+            ("x-client-request-id", "request"),
+        ],
         &[("x-client-request-id", "s1")],
-        &[("x-opencode-session", "s1"), ("x-opencode-client", "pi")],
+        &[
+            ("x-opencode-session", "s1"),
+            ("x-opencode-client", "pi"),
+            ("x-session-id", "routing"),
+        ],
     ] {
         for path in ["/v1/chat/completions", "/v1/responses", "/v1/messages"] {
             let scenario = Scenario::new(json!({}));
@@ -165,6 +176,7 @@ async fn each_provider_session_header_names_the_conversation() {
                 assert_eq!(event.agent.name, "pi", "{path} {headers:?}");
                 assert_eq!(event.agent.version.as_deref(), Some("1.11.0"));
                 assert_eq!(event.session_id, "s1", "{path} {headers:?}");
+                assert!(event.turn_id.is_none());
             }
             drop(events);
         }

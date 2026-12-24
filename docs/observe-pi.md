@@ -70,26 +70,56 @@ filtering. Disabling `pi` therefore does not relabel its calls as `claude-code`,
 and disabling `claude-code` does not hide them. Other built-in header identities
 and configured source matchers come first.
 
-Response inspection chooses its client before the exchange completes. Requests
-that look like Claude Code now wait for their decoded body there, as Kiro CLI
-requests already do. If the body cannot be parsed, they stay `claude-code`.
+Continue CLI and Pi read the same leading system content through
+`system_prompt::texts`. Continue still tests the first text only. Pi can skip the
+exact Claude Code preamble before testing the next text. Neither scans user
+messages or tool output for its prompt.
+
+Response inspection chooses its client before the exchange completes. A
+Claude Code header match on POST now takes the same body-aware path as Kiro
+CLI. This can require a prefix snapshot and decompression before selecting
+the response plugin. If no JSON is available on a known model route, the
+Claude Code header match remains. Forwarded bytes are unchanged.
 
 ## Session
 
-The shared protocol rules already read `session-id`, `session_id` and
-`x-opencode-session`. `crate::pi::session_id` adds `x-session-id`,
-`x-session-affinity`, `x-client-request-id` and then `prompt_cache_key`. These
-are generic routing fields, so they count only when the User-Agent is Pi's. The
-value is a hint, like Droid's and Goose's: explicit protocol sessions win.
-`--session-id`, `--session` and `--continue` keep the ID in a new process.
+Compare the UUID in the first JSON session record with the session file's
+header and name. Resume that ID with `--session` in a fresh process. Only a
+matching value on the wire establishes that Abyss received the native UUID.
+
+Like Goose and Droid, Pi supplies a hint to the existing HTTP parsers after
+harness selection. Only Pi's own User-Agent allows the first nonempty
+`x-session-id`, `x-session-affinity`, `x-client-request-id`, or top-level
+`prompt_cache_key`, in that order. Presented clients keep the shared protocol
+rules. In particular:
+
+- Chat Completions and Responses over HTTP check `session-id`, `session_id`,
+  `thread-id` and other explicit session headers (including
+  `x-opencode-session-id` and `x-opencode-session`) before the Pi hint.
+  Without either, the fallback is `flow-` plus the first 16 hex digits of
+  the request hash (method, host, path and body). Identical requests can
+  coincide. These parsers do not recursively search tool arguments for IDs.
+  Responses over WebSocket keeps its own upgrade and frame rules.
+- Messages first checks client headers including the OpenCode aliases and
+  session metadata in `metadata.user_id`. With a Pi hint, generic session
+  headers (`session-id`, `session_id`, `thread-id`) and `x-conversation-id`
+  still win over the hint. Without a hint the existing recursive `session_id`
+  lookup precedes generic session headers, followed by recursive `thread_id`
+  and `conversation_id` and the conversation header. A string field inside a
+  tool input can therefore become the stored session. With no source, calls
+  share `anthropic-unattributed-<normalized-host>`.
+
+Neither fallback establishes a Pi session. Pi supplies no native turn
+declaration, so `turn_id` stays absent. To verify the two turns, match each new
+user input to its `read` call, the result with the matching call ID in the
+next request, and the final assistant reply. This accounts for four model
+exchanges, even when a viewer reconstructs two turns. Do not count repeated
+history or use entry, response or tool IDs as turn IDs.
 
 ## Limits
 
-- Where Pi sends no session ID, Abyss cannot group its calls. On the OpenAI
-  protocols each request gets its own `flow-…` session. On Messages they share
-  one `anthropic-unattributed-<host>` session. This is the default for
-  `anthropic` and `deepseek`. Pi sends the ID after this change to
-  `~/.pi/agent/models.json`:
+- DeepSeek and Anthropic API-key calls normally lack a session header. To
+  opt into forwarding it, set the provider option in `~/.pi/agent/models.json`:
 
   ```json
   {"providers": {
@@ -112,7 +142,7 @@ value is a hint, like Droid's and Goose's: explicit protocol sessions win.
   are still recognized as `pi` when the prompt is replaced.
 - Other applications built on Pi's libraries send the same User-Agent to
   providers and are reported as `pi`.
-- Pi declares no user turn or subagent, so `turn_id` and `subagent_id` stay empty.
+- Pi declares no subagent, so `subagent_id` stays empty.
 - Abyss has no parser for Gemini `generateContent`, Vertex, Bedrock Converse,
   Pi's own gateway protocol or Google's Interactions protocol. Pi calls through
   the first four are not observed. Interactions calls, which Google AI Ultra
@@ -136,6 +166,25 @@ NODE_EXTRA_CA_CERTS=/path/to/abyss-root-ca.pem \
 The provider hostname must be selected for TLS interception. A loopback base URL
 is usually excluded by `NO_PROXY`.
 
+## Live DeepSeek check
+
+Pi 1.11.0 used the built-in `deepseek/deepseek-flash` model at
+`https://api.deepseek.com/chat/completions`. Each row covers two processes
+with a single Pi session file. The dashboard links show the two replies.
+
+| Provider configuration | Pi UUID | Abyss sessions | First reply | Resumed reply |
+| --- | --- | --- | --- | --- |
+| Default | `4bc60974-0c12-4da0-9fc0-77401b96176e` | Four request hashes | [LANTERN-0F19B8](assets/pi-default-1.png) | [MAPLE-E11850](assets/pi-default-2.png) |
+| `sendSessionAffinityHeaders: true` | `bcac78b7-01d7-47cb-8845-afe718a39ccd` | One Pi UUID | [LANTERN-2D6989](assets/pi-affinity-1.png) | [MAPLE-82AB35](assets/pi-affinity-2.png) |
+
+All four opt-in requests sent the same UUID in `session_id`,
+`x-client-request-id` and `x-session-affinity`. None of those headers was
+present by default. The standalone dashboard shows zero turns for each
+isolated default reply because the new input in that exchange is a tool
+result. With affinity enabled, it reconstructs two user turns from the
+four requests. Pi emits a `turn_start` per model step without an ID. All
+16 stored event sides have a null declared turn ID.
+
 ## Verification
 
 - [Hook tests](../crates/abyss-agent-hook/tests/client_sessions/pi.rs) replay
@@ -149,5 +198,9 @@ is usually excluded by `NO_PROXY`.
   fixed replies covers message threads.
 - The [broker black box](../scripts/blackbox_pi.py) sends the same sessions
   through a real broker and plugin socket (`make test-blackbox-broker-upstream`).
-- The pull request records live Pi, Codex and DSH runs through the broker,
-  delivery plugin and backend.
+- [PR #170](https://github.com/lexmount/abyss-rs/pull/170) records live Pi,
+  Codex and DSH runs through the broker, delivery plugin and backend. For
+  DeepSeek compare the default and opt-in settings above, using one new
+  UUID per setting and a second invocation with `--session <UUID>`. Check
+  the selected session headers, event pairs and tokens against Pi's JSON
+  and saved messages. Keep credentials out of all evidence.

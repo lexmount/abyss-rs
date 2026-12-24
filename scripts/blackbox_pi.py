@@ -4,6 +4,7 @@
 import json
 import tempfile
 from contextlib import ExitStack, closing
+from copy import deepcopy
 from functools import partial
 from pathlib import Path
 
@@ -50,6 +51,7 @@ def check(index, exchange, request, response):
         session = "anthropic-unattributed-plain-invalid"
     for side, event in (("request", request), ("response", response)):
         assert event["side"] == side
+        assert event.get("turn_id") is None
         found = {key: value for key, value in event["agent"].items() if value}
         assert found == agent, event["agent"]
         assert event["session_id"] == session, event["session_id"]
@@ -71,6 +73,34 @@ def check(index, exchange, request, response):
     ) == recorded_usage(exchange)
 
 
+def check_tool_session_ids(observe, chat, messages):
+    """Probe existing protocol fallbacks with synthetic edits to the replay."""
+    chat = deepcopy(chat)
+    for name in ("session_id", "x-client-request-id", "x-session-affinity"):
+        del chat["headers"][name]
+    function = chat["request"]["messages"][-2]["tool_calls"][0]["function"]
+    function["arguments"] = json.dumps({"session_id": "tool"})
+    chat["request"]["metadata"] = {"session_id": "body"}
+    request, response = observe(chat)
+    assert request["session_id"].startswith("flow-")
+    assert request["session_id"] == response["session_id"]
+
+    messages = deepcopy(messages)
+    tool = messages["request"]["messages"][-2]["content"][0]
+    tool["input"]["session_id"] = "tool"
+    affinity = messages["headers"].pop("x-session-affinity")
+    for extra, expected in [
+        ({}, "tool"),
+        ({"session_id": "alias"}, "tool"),
+        ({"x-session-affinity": affinity}, affinity),
+        ({"x-session-affinity": affinity, "session-id": "explicit"}, "explicit"),
+    ]:
+        headers = {**messages["headers"], **extra}
+        for event in observe({**messages, "headers": headers}):
+            assert event["session_id"] == expected, event["session_id"]
+            assert event.get("turn_id") is None
+
+
 def main():
     exchanges = [json.loads(line) for line in FIXTURE.read_text().splitlines()]
     with ExitStack() as stack:
@@ -84,10 +114,14 @@ def main():
         broker.request("PUT", "/v1/hooks/config", policy)
         endpoint = json.loads((root / "startup.json").read_text())["plugin_endpoint"]
         plugin = stack.enter_context(closing(Plugin(endpoint, False)))
-        for index, exchange in enumerate(exchanges):
+
+        def observe(exchange):
             origin.exchange = exchange
-            events = plugin.observe(partial(send, broker, exchange), 2)
-            check(index, exchange, *events)
+            return plugin.observe(partial(send, broker, exchange), 2)
+
+        for index, exchange in enumerate(exchanges):
+            check(index, exchange, *observe(exchange))
+        check_tool_session_ids(observe, exchanges[1], exchanges[9])
 
 
 if __name__ == "__main__":
