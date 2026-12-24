@@ -68,25 +68,37 @@ does not guess a session from the prompt text:
   it uses this fallback.
 
 The requests are still attributed, parsed and counted. A user can add the
-missing header, because Qwen Code expands `${session_id}` in custom headers. In
+missing header, because Qwen Code expands `${session_id}` in custom headers. The
+header belongs on each provider model that should be grouped, in
 `~/.qwen/settings.json`:
 
 ```json
 {
   "outboundCorrelation": { "allowDynamicHeaderValues": true },
-  "model": {
-    "generationConfig": {
-      "customHeaders": { "session-id": "${session_id}" }
-    }
+  "modelProviders": {
+    "anthropic": [
+      {
+        "id": "<model>",
+        "envKey": "<key variable>",
+        "baseUrl": "https://gateway.example",
+        "generationConfig": {
+          "customHeaders": { "session-id": "${session_id}" }
+        }
+      }
+    ]
   }
 }
 ```
 
-The OpenAI and Messages parsers read `session-id`, so all calls of a session are
-then grouped under the CLI's ID, across `--resume` as well. The CLI also sends
-this header to the provider. On Messages a `session_id` in the body takes
-precedence. The Qwen subscription ignores configured custom headers (source), so
-its calls keep the `flow-…` fallback.
+A model configured only through environment variables or `--model` has no
+provider entry and reads `model.generationConfig.customHeaders` instead. The CLI
+does not merge the two levels, and `--bare` ignores both.
+
+The OpenAI and Messages parsers read `session-id`, so the calls to a model with
+this header are grouped under the CLI's ID, across `--resume` as well. The CLI
+also sends the header to the provider. On Messages a `session_id` in the body
+takes precedence. The built-in Qwen subscription models take no custom headers
+(source), so their calls keep the `flow-…` fallback.
 
 ## TLS interception
 
