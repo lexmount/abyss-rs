@@ -114,10 +114,7 @@ impl HarnessRegistry {
         ];
         let built_in_applies = |detection: &HarnessDetection| {
             (!apply_audit_policy || config.enabled_for_harness(detection.harness_id.as_str()))
-                && config
-                    .harnesses
-                    .get(&detection.harness_id)
-                    .is_none_or(|entry| entry.matchers.is_empty())
+                && config.uses_builtin_detector(&detection.harness_id)
         };
         let mut detections: Vec<_> = detectors
             .iter()

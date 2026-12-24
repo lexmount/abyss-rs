@@ -80,6 +80,7 @@ where
 pub struct ResponseScope {
     detection: HarnessDetection,
     content: crate::config::HarnessUsageContentConfig,
+    messages_flow_fallback: bool,
 }
 
 impl ResponseScope {
@@ -189,7 +190,16 @@ impl AgentResponseParser {
         let detection =
             recognize(true).or_else(|| inspection.then(|| recognize(false)).flatten())?;
         let content = config.content_for_harness(detection.harness_id.as_str());
-        Some(ResponseScope { detection, content })
+        // Keep the session policy from the same snapshot that selected the
+        // detector. A legacy process matcher retains provider defaults.
+        let messages_flow_fallback = detection.harness_id.as_str()
+            == crate::BuiltInHarness::ZcodeCli.id()
+            && config.uses_builtin_detector(&detection.harness_id);
+        Some(ResponseScope {
+            detection,
+            content,
+            messages_flow_fallback,
+        })
     }
 
     /// Parses both sides under the current content policy before delivery.
@@ -251,11 +261,7 @@ impl AgentResponseParser {
                 })
             }
             LlmProtocol::Anthropic(AnthropicProtocol::Messages) => {
-                // Only the built-in ZCode detector supplies a version. A legacy
-                // process matcher with the same name keeps protocol defaults.
-                let fallback = if scope.harness() == crate::BuiltInHarness::ZcodeCli.id()
-                    && scope.detection.version.is_some()
-                {
+                let fallback = if scope.messages_flow_fallback {
                     Some(MessagesSessionFallback::Flow)
                 } else {
                     session_hint.map(MessagesSessionFallback::Hint)

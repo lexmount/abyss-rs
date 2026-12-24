@@ -70,6 +70,9 @@ The [normalizer](../crates/abyss-agent-hook/src/event/normalizer/mod.rs)
 uses the declared session ahead of protocol metadata. An absent or blank
 `x-session-id` leaves the protocol's session intact. For example, Messages
 can recover the session from JSON in the request's `metadata.user_id`.
+For built-in ZCode, only request headers, explicit top-level identifiers
+and that metadata can supply a Messages session. Tool inputs in the
+conversation history can contain unrelated IDs and are never searched.
 When the request has no usable ID, all three protocols use `flow-` followed
 by the first 16 hex digits of the existing request hash. This prevents
 unrelated requests to the same Messages host from sharing a session solely

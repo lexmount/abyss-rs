@@ -280,6 +280,32 @@ async fn messages_metadata_only_supplies_the_session_without_a_cli_declaration()
 }
 
 #[tokio::test]
+async fn messages_ignore_tool_scope_when_the_request_has_no_session() {
+    let mut record: Value = serde_json::from_str(CAPTURE.lines().last().unwrap()).unwrap();
+    record["headers"]
+        .as_object_mut()
+        .unwrap()
+        .remove("x-session-id");
+    record["request"]
+        .as_object_mut()
+        .unwrap()
+        .remove("metadata");
+    let scenario = policy(&json!({"zcode-cli": {"content": {"tool_calls": false}}}));
+    for key in ["session_id", "thread_id", "conversation_id"] {
+        record["request"]["messages"][1]["content"][0]["input"] = json!({(key): "tool-private"});
+        Capture::first(&record.to_string())
+            .replay(&scenario, &[], None)
+            .await;
+        let events = take(&scenario);
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            assert!(event.session_id.starts_with("flow-"), "{key}");
+            assert!(event.omitted.contains(&ContentCategory::ToolContent));
+        }
+    }
+}
+
+#[tokio::test]
 async fn an_upgrade_request_declares_nothing_for_its_frames() {
     let headers = [
         CLI.as_slice(),

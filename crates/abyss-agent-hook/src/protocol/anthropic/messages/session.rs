@@ -27,7 +27,17 @@ pub(super) fn anthropic_session_id(
 ) -> String {
     let hint = match fallback {
         Some(MessagesSessionFallback::Flow) => {
-            return provider_session_id(headers, payload, None)
+            // Session-like fields inside tool arguments describe the tool's
+            // own state and may be hidden by the content policy.
+            return metadata_session_id(headers, payload)
+                .or_else(|| {
+                    generic_session_header(headers)
+                        .or_else(|| header(headers, CONVERSATION_HEADER))
+                        .or_else(|| string_field(payload, "session_id"))
+                        .or_else(|| string_field(payload, "thread_id"))
+                        .or_else(|| string_field(payload, "conversation_id"))
+                        .map(str::to_owned)
+                })
                 .unwrap_or_else(|| flow_session_id(request_hash));
         }
         Some(MessagesSessionFallback::Hint(id)) => Some(id),

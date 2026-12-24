@@ -88,6 +88,13 @@ impl HarnessUsageConfig {
         })
     }
 
+    /// Explicit source matchers replace the built-in detector for this name.
+    pub(crate) fn uses_builtin_detector(&self, id: &HarnessId) -> bool {
+        self.harnesses
+            .get(id)
+            .is_none_or(|entry| entry.matchers.is_empty())
+    }
+
     /// Returns the effective independent content policy for one Harness.
     #[must_use]
     pub fn content_for_harness(&self, harness_id: &str) -> HarnessUsageContentConfig {

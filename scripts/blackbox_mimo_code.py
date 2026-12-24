@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Replay a recorded MiMo Code session through the explicit proxy and plugin socket."""
 
-import http.client
 import json
 import tempfile
 from contextlib import ExitStack, closing
 from functools import partial
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from blackbox_abyss_broker_upstream import Broker, LocalServer, NextHop
 from blackbox_agent_parsing import Plugin
+from recorded_provider import RecordedProvider, recorded_chat_reply, send
 
 FIXTURE = (
     Path(__file__).resolve().parent.parent
@@ -18,62 +17,8 @@ FIXTURE = (
 )
 
 
-class RecordedProvider(BaseHTTPRequestHandler):
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        exchange = self.server.exchange
-        assert self.path == exchange["path"]
-        assert json.loads(body) == exchange["request"]
-        for name, value in exchange["headers"].items():
-            assert self.headers[name] == value
-        stream = exchange["response"].encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Content-Length", str(len(stream)))
-        self.end_headers()
-        self.wfile.write(stream)
-
-    def log_message(self, *_args):
-        pass
-
-
-def send(broker, exchange):
-    with closing(http.client.HTTPConnection(*broker.address, timeout=8)) as client:
-        client.request(
-            "POST",
-            "http://plain.invalid" + exchange["path"],
-            json.dumps(exchange["request"]),
-            exchange["headers"],
-        )
-        response = client.getresponse()
-        assert response.status == 200
-        assert response.read() == exchange["response"].encode()
-
-
-def recorded_reply(exchange):
-    """Tool calls, text and usage that the provider streamed to the CLI."""
-    calls, text, usage = {}, "", {}
-    for line in exchange["response"].splitlines():
-        if not line.startswith("data: {"):
-            continue
-        chunk = json.loads(line.removeprefix("data: "))
-        usage = chunk.get("usage") or usage
-        for choice in chunk["choices"]:
-            text += choice["delta"].get("content") or ""
-            for part in choice["delta"].get("tool_calls", []):
-                call = calls.setdefault(part["index"], {"arguments": ""})
-                call["id"] = part.get("id", call.get("id"))
-                call["name"] = part["function"].get("name", call.get("name"))
-                call["arguments"] += part["function"].get("arguments", "")
-    return (
-        [(c["id"], c["name"], json.loads(c["arguments"])) for c in calls.values()],
-        text,
-        usage,
-    )
-
-
 def check(exchange, request, response):
-    calls, text, usage = recorded_reply(exchange)
+    calls, text, usage = recorded_chat_reply(exchange)
     for side, event in (("request", request), ("response", response)):
         assert event["side"] == side
         assert event["agent"] == {"name": "mimo-code", "version": "0.1.18"}, event
