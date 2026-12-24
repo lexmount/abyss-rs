@@ -63,6 +63,47 @@ fn the_prompt_counts_only_under_a_presented_product() {
 }
 
 #[test]
+fn only_a_bare_thread_continuation_is_pi_behind_claude_code() {
+    let flow = flow();
+    let thread = |kind: &str| json!({"type": kind, "previous_message_id": "msg_1"});
+    let messages = json!([{"role": "user", "content": "hello"}]);
+    let bare = json!({"messages": messages, "thread": thread("continue")});
+    let billed = json!({"messages": messages, "thread": thread("continue"),
+        "system": [{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.355"}]});
+    let created = json!({"messages": messages, "thread": thread("create")});
+    let threadless = json!({"messages": messages});
+    for (agent, marker, payload, expected) in [
+        ("claude-cli/2.1.322", None, &bare, true),
+        ("claude-cli/2.1.322", None, &billed, false),
+        ("claude-cli/2.1.322", None, &created, false),
+        ("claude-cli/2.1.322", None, &threadless, false),
+        (
+            "claude-cli/2.1.355 (external, cli)",
+            Some("s1"),
+            &bare,
+            false,
+        ),
+        ("GitHubCopilotChat/0.35.0", None, &bare, false),
+        ("OpenAI/JS 6.0", None, &bare, false),
+    ] {
+        let mut head = Request::post("/v1/messages").header("user-agent", agent);
+        if let Some(session) = marker {
+            head = head.header("x-claude-code-session-id", session);
+        }
+        let head = head.body(()).unwrap();
+        let request = HarnessRequest {
+            payload: Some(payload),
+            ..HarnessRequest::new(&flow, &head)
+        };
+        assert_eq!(
+            PiDetector.detect(&request).is_some(),
+            expected,
+            "{agent} {payload}"
+        );
+    }
+}
+
+#[test]
 fn every_built_in_prompt_is_recognized_in_each_protocol_shape() {
     for prefix in SYSTEM_PROMPT_PREFIXES {
         let prompt = format!("{prefix} More.");
@@ -108,10 +149,16 @@ async fn response_inspection_tells_pi_from_the_clients_it_presents() {
     let other = presented("You are an interactive agent.")
         .to_string()
         .into_bytes();
+    let continued =
+        json!({"model": "test-model", "messages": [{"role": "user", "content": "more"}],
+        "thread": {"type": "continue", "previous_message_id": "msg_1"}})
+        .to_string()
+        .into_bytes();
     let (claude, copilot) = ("claude-cli/2.1.322", "GitHubCopilotChat/0.35.0");
     for (agent, body, expected) in [
         (claude, pi.clone(), Some("pi")),
         (claude, other.clone(), Some("claude-code")),
+        (claude, continued, Some("pi")),
         // A body that is cut off names no other client.
         (claude, pi[..100].to_vec(), Some("claude-code")),
         (copilot, pi, Some("pi")),

@@ -24,6 +24,14 @@ prompt is the second. Before this change Abyss reported these calls as
 `claude-code` and missed the others. According to the source, Amazon Bedrock
 requests open with the AWS SDK's product and only append `pi/1.11.0`.
 
+On `api.anthropic.com`, Pi uses Anthropic message threads. A request that
+continues a thread carries only the new messages and
+`thread: {"type": "continue", …}`, without the system prompt and tools. With a
+Claude sign-in, neither the User-Agent nor a prompt then names Pi. Claude Code
+differs in two ways: its continuations keep a billing block in `system`, and its
+requests name their session in `x-claude-code-session-id`. The header was
+confirmed with a recorded Claude Code 2.1.355 request.
+
 The session ID equals the one in `pi --mode json` output and in the session file
 name. Where it is sent depends on the provider's cache routing:
 
@@ -42,7 +50,7 @@ Azure's field was read in the source; the others were captured.
 
 ## Detection
 
-`PiDetector` accepts either marker:
+`PiDetector` accepts any of these markers:
 
 - `pi/<version>` as the leading User-Agent product, with a numeric version, or
   the `pi (<platform>)` form that earlier releases sent to the Codex backend.
@@ -51,9 +59,11 @@ Azure's field was read in the source; the others were captured.
   conversation summaries, or bug report summaries. Claude Code's block may come
   first. A prompt that quotes or appends Pi's text does not match, and neither
   does Pi's prompt under any other product.
+- `claude-cli/<version>` with a thread continuation that has no `system` field and
+  no `x-claude-code-*` header.
 
-The version is unset when only the prompt matches, because the User-Agent then
-names the presented client.
+The version is unset unless the User-Agent is Pi's, because it otherwise names
+the presented client.
 
 When Pi matches, the registry drops the `claude-code` match before policy
 filtering. Disabling `pi` therefore does not relabel its calls as `claude-code`,
@@ -97,7 +107,8 @@ value is a hint, like Droid's and Goose's: explicit protocol sessions win.
 - When Pi presents another client and its prompt is replaced
   (`--system-prompt`, `SYSTEM.md`) or the captured body is incomplete, nothing
   identifies Pi. Claude sign-in requests are then reported as `claude-code`, and
-  Copilot requests are not observed. The same applies to extensions that change
+  Copilot requests are not observed. Thread continuations with a replaced prompt
+  are still recognized as `pi`. The same applies to extensions that change
   the User-Agent on other providers.
 - Other applications built on Pi's libraries send the same User-Agent to
   providers and are reported as `pi`.
@@ -133,7 +144,9 @@ is usually excluded by `NO_PROXY`.
   Chat Completions, Responses, Messages, and Messages in the shape of a Claude
   sign-in. Each session has two turns with a `read` call and was resumed in a new
   process. The tests check attribution, session, tools, replies and usage, then
-  each session field, precedence, capture policy and custom matchers.
+  each session field, precedence, capture policy and custom matchers. A separate
+  [recording](../crates/abyss-agent-hook/tests/fixtures/pi/threads.jsonl) with
+  fixed replies covers message threads.
 - The [broker black box](../scripts/blackbox_pi.py) sends the same sessions
   through a real broker and plugin socket (`make test-blackbox-broker-upstream`).
 - The pull request records live Pi, Codex and DSH runs through the broker,

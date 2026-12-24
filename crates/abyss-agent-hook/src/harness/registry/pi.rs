@@ -2,7 +2,8 @@
 //!
 //! Pi names itself in its User-Agent, except where it presents a provider's
 //! first-party client: Claude Code with a Claude sign-in, and GitHub Copilot
-//! Chat. Those requests still open with one of Pi's own system prompts.
+//! Chat. Those requests still open with one of Pi's own system prompts, unless
+//! they continue an Anthropic message thread, which keeps its prompt server-side.
 
 #[cfg(test)]
 mod tests;
@@ -15,12 +16,13 @@ use crate::{
     http_metadata::leading_product_version,
 };
 
-use super::{HarnessDetector, HarnessRequest, header, system_prompt};
+use super::{HarnessDetector, HarnessRequest, HeaderMap, header, system_prompt};
 
 /// Leading products Pi sends instead of its own. Under any other product its
 /// prompt is not enough: Bedrock requests carry it in a protocol that the
 /// payload fallback would mistake for Messages.
-const PRESENTED_PRODUCTS: [&str; 2] = ["claude-cli", "GitHubCopilotChat"];
+const CLAUDE_CODE: &str = "claude-cli";
+const COPILOT_CHAT: &str = "GitHubCopilotChat";
 /// Openings of Pi's built-in prompts: the agent, conversation summaries, and
 /// bug report summaries.
 const SYSTEM_PROMPT_PREFIXES: [&str; 3] = [
@@ -47,13 +49,27 @@ impl HarnessDetector for PiDetector {
 
 impl PiDetector {
     fn presents_another_client(request: &HarnessRequest<'_>) -> bool {
+        let presents = |product| {
+            header(request.headers, "user-agent")
+                .is_some_and(|agent| leading_product_version(agent, product).is_some())
+        };
+        let claude_code = presents(CLAUDE_CODE);
         request.method == Method::POST
-            && header(request.headers, "user-agent").is_some_and(|agent| {
-                PRESENTED_PRODUCTS
-                    .iter()
-                    .any(|product| leading_product_version(agent, product).is_some())
+            && (claude_code || presents(COPILOT_CHAT))
+            && request.payload.is_some_and(|payload| {
+                Self::is_prompted(payload)
+                    || claude_code && Self::continues_thread(request.headers, payload)
             })
-            && request.payload.is_some_and(Self::is_prompted)
+    }
+
+    /// Pi omits `system` when it continues a thread. Claude Code still sends its
+    /// billing block there, and names its session in a header of its own.
+    fn continues_thread(headers: &HeaderMap, payload: &Value) -> bool {
+        payload.pointer("/thread/type").and_then(Value::as_str) == Some("continue")
+            && payload.get("system").is_none()
+            && !headers
+                .keys()
+                .any(|name| name.as_str().starts_with("x-claude-code-"))
     }
 
     fn is_prompted(payload: &Value) -> bool {

@@ -19,6 +19,10 @@ use super::{
 };
 
 const CAPTURE: &str = include_str!("../fixtures/pi/exchanges.jsonl");
+/// A session with a Claude sign-in and Anthropic message threads, which Pi uses
+/// on `api.anthropic.com`. All but the first request omit the prompt and tools.
+/// The recorder answered with fixed replies, and texts were shortened likewise.
+const THREADS: &str = include_str!("../fixtures/pi/threads.jsonl");
 const USER_AGENT: &str = "pi/1.11.0 (linux; node/v24.23.0; x64)";
 /// Exchanges recorded for each session.
 const SESSION_LENGTH: usize = 4;
@@ -124,6 +128,20 @@ async fn resumed_sessions_keep_their_identity_tools_replies_and_usage() {
         let results = entries(last_request, EntryRole::ToolResult);
         assert_eq!(results.len(), 2);
         assert!(results[0].contains("LANTERN-5093") && results[1].contains("MAPLE-12"));
+    }
+}
+
+#[tokio::test]
+async fn thread_continuations_stay_with_the_client_that_opened_the_thread() {
+    let events = replay(&Scenario::new(json!({})), Capture::all(THREADS)).await;
+    let (exchanges, _) = events.as_chunks::<2>();
+    assert_eq!(exchanges.len(), SESSION_LENGTH);
+    assert!(events.iter().all(|event| event.agent.name == "pi"));
+    // Each continuation names the reply before it.
+    assert!(exchanges[0][0].previous_response_id.is_none());
+    for pair in exchanges.windows(2) {
+        assert!(pair[0][1].response_id.is_some());
+        assert_eq!(pair[1][0].previous_response_id, pair[0][1].response_id);
     }
 }
 
@@ -259,15 +277,16 @@ async fn disabling_one_client_never_relabels_the_other() {
     let policy =
         |id: &str| json!({"harness_usage": {"config": {"harnesses": {(id): {"enabled": false}}}}});
     let disabled = Scenario::new(policy("pi"));
-    assert!(replay(&disabled, Capture::all(CAPTURE)).await.is_empty());
+    let captures = || Capture::all(CAPTURE).chain(Capture::all(THREADS));
+    assert!(replay(&disabled, captures()).await.is_empty());
 
     // Pi's calls do not follow the policy of the client it presents.
     let events = replay(
         &Scenario::new(policy("claude-code")),
-        presented_claude_code(),
+        presented_claude_code().chain(Capture::all(THREADS)),
     )
     .await;
-    assert_eq!(events.len(), 2 * SESSION_LENGTH);
+    assert_eq!(events.len(), 4 * SESSION_LENGTH);
     assert!(events.iter().all(|event| event.agent.name == "pi"));
 }
 
