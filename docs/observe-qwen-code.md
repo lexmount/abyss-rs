@@ -230,3 +230,18 @@ A loopback base URL is usually excluded by `NO_PROXY`.
 qwen 'Use read_file on note.txt and reply with the code word' --session-id "$id" -o stream-json
 qwen 'Use read_file on room.txt and reply with the room' --resume "$id" -o stream-json
 ```
+
+### DeepSeek Chat Completions
+
+With Qwen Code 0.31.0 and `deepseek-flash` at `api.deepseek.com`, both
+runs read the correct files in separate processes. The default run split
+across six distinct `flow-…` sessions. With the dynamic header, all six
+requests used `799a2e85-0b65-4ce0-9750-ff31cfbc76ed`, including the two
+memory calls. Neither run had a declared turn ID. The screenshots show
+the two answers (viewer turns 1 and 3). Prompt text, reasoning and local
+paths are masked.
+
+| Input | Dashboard result |
+| --- | --- |
+| Read `note.txt` | [WREN-2D8F7A](assets/qwen-code-note.png) |
+| Resume and read `room.txt` | [IRIS-89D5B0](assets/qwen-code-room.png) |
