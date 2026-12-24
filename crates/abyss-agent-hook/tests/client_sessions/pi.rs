@@ -1,0 +1,288 @@
+//! Pi attribution replayed from a real `pi` 1.11.0 capture.
+//!
+//! The fixture holds one resumed two-turn session per wire shape against a local
+//! model, each turn a `read` tool call and its answer: Chat Completions,
+//! Responses, Messages, and Messages in the shape Pi uses with a Claude sign-in,
+//! where it presents Claude Code. The home and working directories were renamed,
+//! and long prompts and tool descriptions were shortened after their first 200
+//! characters.
+
+use abyss_mitm::SourceProcess;
+use abyss_plugin_protocol::event::{AgentEvent, AgentEventSide, EntryRole};
+use serde_json::json;
+
+use super::{
+    Scenario,
+    recorded::{Capture, entries, tool_calls},
+};
+
+const CAPTURE: &str = include_str!("../fixtures/pi/exchanges.jsonl");
+const USER_AGENT: &str = "pi/1.11.0 (linux; node/v24.23.0; x64)";
+/// Exchanges recorded for each session.
+const SESSION_LENGTH: usize = 4;
+
+/// What Pi recorded for one session: its ID, unless the shape does not send it,
+/// and (uncached input, cached input, output) tokens of each step.
+struct Recorded {
+    session: &'static str,
+    version: Option<&'static str>,
+    usage: [(u64, u64, u64); SESSION_LENGTH],
+}
+
+/// In fixture order; the last session presents Claude Code.
+const RECORDED: [Recorded; 4] = [
+    Recorded {
+        session: "e42e795c-1509-4001-939d-cef634befa46",
+        version: Some("1.11.0"),
+        usage: [(4, 694, 20), (49, 694, 14), (43, 739, 20), (46, 778, 11)],
+    },
+    Recorded {
+        session: "0cbde5c9-bfa9-4b8f-836d-328a6bcc8255",
+        version: Some("1.11.0"),
+        usage: [(317, 381, 20), (49, 694, 14), (43, 739, 20), (46, 778, 11)],
+    },
+    Recorded {
+        session: "ec659a95-d42e-4af8-b8ca-2d5f6faa29d6",
+        version: Some("1.11.0"),
+        usage: [(318, 381, 20), (49, 695, 14), (43, 740, 20), (46, 779, 11)],
+    },
+    Recorded {
+        session: "anthropic-unattributed-127-0-1-1",
+        version: None,
+        usage: [(708, 5, 20), (49, 709, 14), (43, 754, 20), (46, 793, 11)],
+    },
+];
+
+async fn replay(scenario: &Scenario, captures: impl Iterator<Item = Capture>) -> Vec<AgentEvent> {
+    for capture in captures {
+        capture.replay(scenario, &[], None).await;
+    }
+    std::mem::take(&mut *scenario.sink.0.lock())
+}
+
+/// The session captured in the shape that presents Claude Code.
+fn presented_claude_code() -> impl Iterator<Item = Capture> {
+    Capture::all(CAPTURE).skip(3 * SESSION_LENGTH)
+}
+
+#[tokio::test]
+async fn resumed_sessions_keep_their_identity_tools_replies_and_usage() {
+    for (index, expected) in RECORDED.iter().enumerate() {
+        let session = Capture::all(CAPTURE)
+            .skip(index * SESSION_LENGTH)
+            .take(SESSION_LENGTH);
+        let events = replay(&Scenario::new(json!({})), session).await;
+        let (exchanges, rest) = events.as_chunks::<2>();
+        assert_eq!((exchanges.len(), rest.len()), (SESSION_LENGTH, 0));
+        for event in &events {
+            assert_eq!(event.agent.name, "pi");
+            assert_eq!(event.agent.version.as_deref(), expected.version);
+            assert_eq!(event.session_id, expected.session);
+            assert!(event.subagent_id.is_none() && event.turn_id.is_none());
+        }
+
+        let [first, first_answer, second, second_answer] = exchanges else {
+            unreachable!("the exchange count was checked above")
+        };
+        for ([_, response], file) in [(first, "alpha.txt"), (second, "beta.txt")] {
+            let calls = tool_calls(response);
+            let [(name, arguments)] = calls.as_slice() else {
+                panic!("expected one tool call: {calls:?}")
+            };
+            // Pi sends Claude Code's spelling where it presents that client.
+            assert!(name.eq_ignore_ascii_case("read"));
+            assert!(arguments["path"].as_str().unwrap().ends_with(file));
+        }
+        for ([_, response], fact) in [(first_answer, "LANTERN-5093"), (second_answer, "MAPLE-12")] {
+            assert!(
+                entries(response, EntryRole::Assistant)
+                    .concat()
+                    .contains(fact)
+            );
+        }
+
+        for ([request, response], usage) in exchanges.iter().zip(expected.usage) {
+            assert_eq!(request.side, AgentEventSide::Request);
+            assert_eq!(response.side, AgentEventSide::Response);
+            assert_eq!(
+                (
+                    request.token_usage.input_tokens,
+                    request.token_usage.cache_read_tokens,
+                    response.token_usage.output_tokens,
+                ),
+                usage
+            );
+        }
+
+        // The last request carries both prompts and both tool results.
+        let [last_request, _] = second_answer;
+        let prompts = entries(last_request, EntryRole::User);
+        assert_eq!(prompts.len(), 2);
+        assert!(prompts[0].contains("alpha.txt") && prompts[1].contains("beta.txt"));
+        let results = entries(last_request, EntryRole::ToolResult);
+        assert_eq!(results.len(), 2);
+        assert!(results[0].contains("LANTERN-5093") && results[1].contains("MAPLE-12"));
+    }
+}
+
+#[tokio::test]
+async fn each_provider_session_header_names_the_conversation() {
+    for headers in [
+        &[("session-id", "s1"), ("x-client-request-id", "s1")][..],
+        &[("session_id", "s1"), ("x-session-affinity", "s1")],
+        &[("x-session-id", "s1")],
+        &[("x-session-affinity", "s1")],
+        &[("x-client-request-id", "s1")],
+        &[("x-opencode-session", "s1"), ("x-opencode-client", "pi")],
+    ] {
+        for path in ["/v1/chat/completions", "/v1/responses", "/v1/messages"] {
+            let scenario = Scenario::new(json!({}));
+            let headers = [&[("user-agent", USER_AGENT)][..], headers].concat();
+            scenario.http(&headers, path, "reply").await;
+            let events = scenario.sink.0.lock();
+            assert_eq!(events.len(), 2);
+            for event in events.iter() {
+                assert_eq!(event.agent.name, "pi", "{path} {headers:?}");
+                assert_eq!(event.agent.version.as_deref(), Some("1.11.0"));
+                assert_eq!(event.session_id, "s1", "{path} {headers:?}");
+            }
+            drop(events);
+        }
+    }
+}
+
+/// Azure `OpenAI` receives the session only as the cache key.
+#[tokio::test]
+async fn the_cache_key_names_the_session_only_without_a_header() {
+    for (headers, expected) in [
+        (&[("user-agent", USER_AGENT)][..], "not-a-session"),
+        (&[("user-agent", USER_AGENT), ("session-id", "s1")], "s1"),
+    ] {
+        let scenario = Scenario::new(json!({}));
+        scenario.http(headers, "/v1/responses", "reply").await;
+        let events = scenario.sink.0.lock();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| event.session_id == expected));
+        drop(events);
+    }
+}
+
+#[tokio::test]
+async fn calls_without_a_session_are_attributed_but_not_grouped() {
+    let scenario = Scenario::new(json!({}));
+    for (path, prefix) in [
+        ("/v1/chat/completions", "flow-"),
+        ("/v1/messages", "anthropic-unattributed-"),
+    ] {
+        scenario
+            .http(&[("user-agent", USER_AGENT)], path, "reply")
+            .await;
+        let events = std::mem::take(&mut *scenario.sink.0.lock());
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            assert_eq!(event.agent.name, "pi");
+            assert!(event.session_id.starts_with(prefix), "{}", event.session_id);
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_codex_backend_keeps_the_client_over_http_and_websocket() {
+    let headers = [
+        ("user-agent", USER_AGENT),
+        ("originator", "pi"),
+        ("session-id", "s1"),
+        ("x-client-request-id", "s1"),
+    ];
+    let scenario = Scenario::new(json!({}));
+    scenario
+        .http(&headers, "/backend-api/codex/responses", "reply")
+        .await;
+    let request = json!({"type": "response.create", "model": "test-model", "input": [
+        {"role": "user", "content": "hello"}
+    ]});
+    scenario.websocket(&headers, &[request]).await;
+    let events = scenario.sink.0.lock();
+    assert_eq!(events.len(), 4);
+    for event in events.iter() {
+        assert_eq!(event.agent.name, "pi");
+        assert_eq!(event.session_id, "s1");
+    }
+    drop(events);
+}
+
+#[tokio::test]
+async fn similar_products_and_clients_are_not_pi() {
+    for (user_agent, expected) in [
+        ("pi (darwin; arm64)", Some("pi")),
+        ("pi", None),
+        ("pi/dev", None),
+        ("pi-ai/1.11.0", None),
+        ("omp/19.8.11", None),
+        ("OpenAI/JS 6.0 pi/1.11.0", None),
+        ("GitHubCopilotChat/0.35.0", None),
+        ("deepseek-harness/0.2.0", Some("deepseek-harness")),
+        ("codex_cli_rs/0.179.0", Some("codex")),
+        ("claude-cli/2.1.322", Some("claude-code")),
+        ("mimocode/0.1.18", Some("mimo-code")),
+        ("opencode/latest/1.19.4/cli", Some("opencode")),
+    ] {
+        let scenario = Scenario::new(json!({}));
+        scenario
+            .http(
+                &[("user-agent", user_agent), ("x-session-id", "s1")],
+                "/v1/chat/completions",
+                "reply",
+            )
+            .await;
+        let events = scenario.sink.0.lock();
+        assert_eq!(
+            events.first().map(|event| event.agent.name.as_str()),
+            expected,
+            "{user_agent}"
+        );
+        drop(events);
+    }
+}
+
+#[tokio::test]
+async fn disabling_one_client_never_relabels_the_other() {
+    let policy =
+        |id: &str| json!({"harness_usage": {"config": {"harnesses": {(id): {"enabled": false}}}}});
+    let disabled = Scenario::new(policy("pi"));
+    assert!(replay(&disabled, Capture::all(CAPTURE)).await.is_empty());
+
+    // Pi's calls do not follow the policy of the client it presents.
+    let events = replay(
+        &Scenario::new(policy("claude-code")),
+        presented_claude_code(),
+    )
+    .await;
+    assert_eq!(events.len(), 2 * SESSION_LENGTH);
+    assert!(events.iter().all(|event| event.agent.name == "pi"));
+}
+
+#[tokio::test]
+async fn existing_source_matchers_keep_precedence() {
+    for id in ["my-cli", "pi"] {
+        let scenario = Scenario::new(json!({"harness_usage": {"config": {
+            "harnesses": {(id): {"matchers": [{"process_names": ["pi"]}]}}
+        }}}));
+        for capture in Capture::all(CAPTURE) {
+            let source = SourceProcess::new(None, Some("pi".to_owned()), None);
+            capture.replay(&scenario, &[], Some(source)).await;
+        }
+        let events = std::mem::take(&mut *scenario.sink.0.lock());
+        assert_eq!(events.len(), 8 * SESSION_LENGTH);
+        for event in &events {
+            assert_eq!(event.agent.name, id);
+            assert!(event.agent.version.is_none());
+        }
+    }
+
+    // A legacy `pi` entry replaces the built-in detection.
+    let scenario = Scenario::new(json!({"harness_usage": {"config": {
+        "harnesses": {"pi": {"matchers": [{"process_names": ["other"]}]}}
+    }}}));
+    assert!(replay(&scenario, Capture::all(CAPTURE)).await.is_empty());
+}

@@ -1,0 +1,51 @@
+//! Pi CLI (`pi`) identity, independent of its provider.
+//!
+//! Pi names itself in its User-Agent, except where it presents a provider's
+//! first-party client: Claude Code with a Claude sign-in, and GitHub Copilot
+//! Chat. Those requests still open with one of Pi's own system prompts.
+
+#[cfg(test)]
+mod tests;
+
+use http::Method;
+use serde_json::Value;
+
+use crate::harness::{BuiltInHarness, HarnessDetection};
+
+use super::{HarnessDetector, HarnessRequest, system_prompt};
+
+/// Openings of Pi's built-in prompts: the agent, conversation summaries, and
+/// bug report summaries.
+const SYSTEM_PROMPT_PREFIXES: [&str; 3] = [
+    "You are a coding assistant running inside pi, a coding agent harness.",
+    "You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.",
+    "You are helping a user file a bug report about pi, the coding agent they are talking to.",
+];
+/// Block Pi puts before its own prompt when it presents Claude Code.
+const CLAUDE_CODE_BLOCK: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
+
+pub(super) struct PiDetector;
+
+impl HarnessDetector for PiDetector {
+    fn detect(&self, request: &HarnessRequest<'_>) -> Option<HarnessDetection> {
+        let prompted =
+            || request.method == Method::POST && request.payload.is_some_and(Self::is_prompted);
+        (crate::pi::is_cli(request.headers) || prompted()).then(|| HarnessDetection {
+            harness_id: BuiltInHarness::Pi.into(),
+            // A presented client's User-Agent does not name Pi's version.
+            version: crate::pi::version(request.headers).map(str::to_owned),
+        })
+    }
+}
+
+impl PiDetector {
+    fn is_prompted(payload: &Value) -> bool {
+        system_prompt::texts(payload)
+            .find(|text| *text != CLAUDE_CODE_BLOCK)
+            .is_some_and(|prompt| {
+                SYSTEM_PROMPT_PREFIXES
+                    .iter()
+                    .any(|prefix| prompt.starts_with(prefix))
+            })
+    }
+}

@@ -235,6 +235,9 @@ impl AgentResponseParser {
                 protocol,
                 exchange.request.body().json(),
             ),
+            id if id == crate::BuiltInHarness::Pi.id() => {
+                crate::pi::session_id(exchange.request.headers(), exchange.request.body().json())
+            }
             _ => None,
         };
         match protocol {

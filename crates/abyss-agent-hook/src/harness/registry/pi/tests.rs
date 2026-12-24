@@ -1,0 +1,104 @@
+//! Prompt recognition, and the client chosen for response inspection.
+
+use abyss_mitm::{
+    CapturedBody, FlowContext, OriginalDestination, ResponseTransport, TransparentProtocol,
+};
+use http::Request;
+use serde_json::{Value, json};
+
+use super::{CLAUDE_CODE_BLOCK, PiDetector, SYSTEM_PROMPT_PREFIXES};
+use crate::{
+    AgentResponseParser, DeviceIdentity, HarnessUsageHookConfig, HooksConfig, HooksRuntimeConfig,
+    hook::ResponseScope,
+};
+
+/// A Messages request as sent with a Claude sign-in, around the given prompt.
+fn presented(prompt: &str) -> Value {
+    json!({
+        "model": "test-model",
+        "system": [{"type": "text", "text": CLAUDE_CODE_BLOCK}, {"type": "text", "text": prompt}],
+        "messages": [{"role": "user", "content": "hello"}]
+    })
+}
+
+#[test]
+fn every_built_in_prompt_is_recognized_in_each_protocol_shape() {
+    for prefix in SYSTEM_PROMPT_PREFIXES {
+        let prompt = format!("{prefix} More.");
+        for payload in [
+            presented(&prompt),
+            json!({"system": [{"type": "text", "text": prompt}]}),
+            json!({"instructions": prompt}),
+            json!({"messages": [{"role": "system", "content": prompt}]}),
+            json!({"input": [{"role": "developer", "content": prompt}]}),
+        ] {
+            assert!(PiDetector::is_prompted(&payload), "{payload}");
+        }
+    }
+}
+
+#[test]
+fn quoted_appended_or_similar_prompts_are_not_pi() {
+    let [prompt, ..] = SYSTEM_PROMPT_PREFIXES;
+    for payload in [
+        presented("You are an interactive agent."),
+        json!({"system": [{"text": CLAUDE_CODE_BLOCK}]}),
+        json!({"system": [{"text": CLAUDE_CODE_BLOCK}, {"text": "Be brief."}, {"text": prompt}]}),
+        json!({"system": format!("{CLAUDE_CODE_BLOCK} {prompt}")}),
+        json!({"messages": [{"role": "user", "content": prompt}]}),
+        json!({"messages": []}),
+        presented("You are omp's trusted coding assistant."),
+        presented("You are a context summarization assistant."),
+        presented("You are a coding assistant."),
+    ] {
+        assert!(!PiDetector::is_prompted(&payload), "{payload}");
+    }
+}
+
+#[tokio::test]
+async fn response_inspection_tells_pi_from_the_clients_it_presents() {
+    let parser = AgentResponseParser::new(
+        HarnessUsageHookConfig::new(DeviceIdentity::new()),
+        HooksRuntimeConfig::new(HooksConfig::default()),
+    );
+    let flow = FlowContext::from_optional_addrs(
+        None,
+        None,
+        OriginalDestination::from("127.0.0.1:443".parse::<std::net::SocketAddr>().unwrap()),
+        TransparentProtocol::PlainHttp,
+        None,
+    );
+    let [prompt, ..] = SYSTEM_PROMPT_PREFIXES;
+    let pi = presented(prompt).to_string().into_bytes();
+    let other = presented("You are an interactive agent.")
+        .to_string()
+        .into_bytes();
+    let (claude, copilot) = ("claude-cli/2.1.322", "GitHubCopilotChat/0.35.0");
+    for (agent, body, expected) in [
+        (claude, pi.clone(), Some("pi")),
+        (claude, other.clone(), Some("claude-code")),
+        // A body that is cut off names no other client.
+        (claude, pi[..100].to_vec(), Some("claude-code")),
+        (copilot, pi, Some("pi")),
+        (copilot, other, None),
+    ] {
+        let head = Request::post("/v1/messages?beta=true")
+            .header("host", "api.anthropic.com")
+            .header("user-agent", agent)
+            .body(())
+            .unwrap();
+        let body = CapturedBody::from_bytes(body.into());
+        let snapshot = || body.clone();
+        for transport in [
+            ResponseTransport::Http(&body),
+            ResponseTransport::HttpPrefix(&snapshot),
+        ] {
+            let scope = parser.inspection_scope(&flow, &head, transport).await;
+            assert_eq!(
+                scope.as_ref().map(ResponseScope::harness),
+                expected,
+                "{agent}"
+            );
+        }
+    }
+}

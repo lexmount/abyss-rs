@@ -21,6 +21,8 @@ mod kimi_code;
 mod kiro_cli;
 mod mimo_code;
 mod opencode;
+mod pi;
+mod system_prompt;
 mod workbuddy;
 
 use abyss_mitm::FlowContext;
@@ -66,6 +68,12 @@ impl HarnessRegistry {
     /// Routes where shared client headers are insufficient for attribution.
     pub(crate) fn needs_payload<B>(flow: &FlowContext, head: &Request<B>) -> bool {
         kiro_cli::CliRoute::detect(flow, head.method(), head.uri(), head.headers()).is_some()
+            // Pi presents Claude Code's headers with a Claude sign-in; only its
+            // prompt differs.
+            || (head.method() == Method::POST
+                && claude_code::ClaudeCodeDetector
+                    .detect(&HarnessRequest::new(flow, head))
+                    .is_some())
     }
 
     /// Recognition can be reused independently of observation enablement.
@@ -134,6 +142,14 @@ impl HarnessRegistry {
                 !matches!(detection.harness_id.as_str(), "codex" | "claude-code")
             });
         }
+        // Pi presents Claude Code with a Claude sign-in. Disabling either client
+        // must not relabel or hide the other's calls.
+        let pi = pi::PiDetector.detect(&request);
+        if pi.is_some() {
+            detections.retain(|detection| {
+                detection.harness_id.as_str() != BuiltInHarness::ClaudeCode.id()
+            });
+        }
         // Grok Build's terminal also sends Cursor-CLI/unknown. Resolve
         // the overlap before filtering disabled or custom identities.
         if detections
@@ -174,10 +190,11 @@ impl HarnessRegistry {
             }
         }
 
-        // The MiMo product is more specific than a Goose-shaped session header.
-        // Policy rejection must not relabel either client via a copied prompt.
-        if let Some(detection) = mimo_code::MimoCodeDetector
-            .detect(&request)
+        // The Pi and MiMo products are more specific than a Goose-shaped session
+        // header. Policy rejection must not relabel these clients via a copied
+        // prompt.
+        if let Some(detection) = pi
+            .or_else(|| mimo_code::MimoCodeDetector.detect(&request))
             .or_else(|| goose::GooseDetector.detect(&request))
         {
             return (!stronger_identity && built_in_applies(&detection)).then_some(detection);
@@ -338,10 +355,10 @@ mod tests {
         let config = HarnessUsageConfig::default();
         for (headers, expected) in [
             (vec![], None),
-            // A generic Pi client is not identified by the Codex backend.
+            // Pi on the Codex backend keeps its own identity.
             (
                 vec![("user-agent", "pi (darwin; arm64)"), ("originator", "pi")],
-                None,
+                Some("pi"),
             ),
             (
                 vec![
