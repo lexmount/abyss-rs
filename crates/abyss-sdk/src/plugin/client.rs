@@ -433,7 +433,20 @@ async fn read_request_parts<S: AsyncRead + Unpin + ?Sized>(
     };
 
     let mut context = Arc::try_unwrap(context).expect("decoded metadata has one owner");
-    if !matches!(&context.body, DecodedContent::Utf8(text) if text.is_empty())
+    let entry = context
+        .source_process
+        .as_ref()
+        .and_then(|process| process.entry_point.as_ref());
+    let invalid_entry = match entry {
+        Some(abyss_plugin_protocol::process::ProcessEntry::Script { path }) => path.is_empty(),
+        Some(abyss_plugin_protocol::process::ProcessEntry::Module { runtime, name }) => {
+            !runtime.accepts_module_name(name)
+        }
+        _ => false,
+    };
+    if invalid_entry
+        || context.sequence == 0
+        || !matches!(&context.body, DecodedContent::Utf8(text) if text.is_empty())
         || context.json.is_some()
         || context.agent.is_some()
     {
@@ -664,6 +677,15 @@ mod tests {
             },
             parse_json: true,
         };
+        let mut invalid = serde_json::to_value(&metadata).unwrap();
+        invalid["context"]["sequence"] = serde_json::json!(0_u64);
+        let mut bad_frame = Vec::new();
+        write_json(&mut bad_frame, &invalid).await.unwrap();
+        assert!(matches!(
+            super::read_stream_message(&mut bad_frame.as_slice(), super::MAX_REQUEST_FRAME_BYTES)
+                .await,
+            Err(super::BrokerPluginError::Frame(_))
+        ));
         let mut bytes = Vec::new();
         write_json(&mut bytes, &metadata).await.unwrap();
         let body = serde_json::to_vec(&context.json).unwrap();

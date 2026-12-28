@@ -92,16 +92,45 @@ class InspectionTests(unittest.TestCase):
             calls.append(context.request_id)
             return RequestDecision.allow()
 
-        for invalid in ("request_id", "numeric_id", "utf16", "protocol", "attachments", "model"):
+        bad_fields = {
+            "numeric_id": {"request_id": 23},
+            "no_path": {"path": None},
+            "bad_headers": {"headers": 4},
+            "bad_pair": {"headers": [["key", 1]]},
+            "bad_ws": {"websocket": "false"},
+            "bad_sequence": {"sequence": 0},
+            "bad_harness": {"harness": {"id": "codex"}},
+            "bad_source": {"source_process": {"pid": 1}},
+            "bad_auth": {"auth_token_writable": "no"},
+            "unexpected": {"unexpected": True},
+        }
+        for invalid in (
+            *bad_fields,
+            "request_id",
+            "path",
+            "utf16",
+            "protocol",
+            "attachments",
+            "model",
+            "extra",
+            "number",
+            "tools",
+        ):
             value = json.loads((FIXTURES / "inspect-request.json").read_text())["context"]
             body = value["body"]["content"].encode()
             value["body"]["content"] = ""
             value["json"] = None
             agent, value["agent"] = value["agent"], None
-            if invalid == "request_id":
-                del value["request_id"]
-            elif invalid == "numeric_id":
-                value["request_id"] = 23
+            if invalid in bad_fields:
+                value.update(bad_fields[invalid])
+            elif invalid in ("request_id", "path"):
+                del value[invalid]
+            elif invalid == "number":
+                body = b'{"x":NaN}'
+            elif invalid == "tools":
+                agent["tools"] = float("inf")
+            elif invalid == "extra":
+                agent["extra"] = True
             elif invalid == "protocol":
                 agent["protocol"] = None
             elif invalid == "attachments":

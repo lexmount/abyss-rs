@@ -293,14 +293,17 @@ export function decodeAttachment(value: unknown): void {
   optionalStringField(attachment, "content_base64");
 }
 
-function record(value: unknown, label: string): Record<string, unknown> {
+export function record(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError(`${label} must be an object`);
   }
   return value as Record<string, unknown>;
 }
 
-function stringField(value: Record<string, unknown>, field: string): string {
+export function stringField(
+  value: Record<string, unknown>,
+  field: string,
+): string {
   const fieldValue = value[field];
   if (typeof fieldValue !== "string") {
     throw new TypeError(`${field} must be a string`);
@@ -317,7 +320,7 @@ function optionalStringField(
   }
 }
 
-function nonNegativeIntegerField(
+export function nonNegativeIntegerField(
   value: Record<string, unknown>,
   field: string,
 ): number {
@@ -332,7 +335,7 @@ function nonNegativeIntegerField(
   return fieldValue;
 }
 
-function choiceField(
+export function choiceField(
   value: Record<string, unknown>,
   field: string,
   choices: readonly string[],
@@ -357,7 +360,7 @@ function optionalArray(
   return fieldValue;
 }
 
-function rejectUnknown(
+export function rejectUnknown(
   value: Record<string, unknown>,
   allowed: readonly string[],
   label: string,

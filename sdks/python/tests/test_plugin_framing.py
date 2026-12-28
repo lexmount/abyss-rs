@@ -1,14 +1,21 @@
 """Plugin frame boundaries shared by every SDK."""
 
+import json
 import socket
 import struct
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest.mock import patch
 
 from abyss_sdk.plugin import BrokerPluginError
 from abyss_sdk.plugin.framing import read_json_frame, write_json_frame
 from abyss_sdk.plugin.transport import SocketTransport
+
+FIXTURE = (
+    Path(__file__).resolve().parents[3]
+    / "specs/broker-plugin-protocol/v1/fixtures/inspect-request.json"
+)
 
 
 class PluginFramingTests(unittest.TestCase):
@@ -53,7 +60,8 @@ class PluginFramingTests(unittest.TestCase):
             self._request_metadata(sender)
             body = b' {"input":"hello"}\n'
             sender.sendall(struct.pack(">I", len(body)) + body)
-            write_json_frame(SocketTransport(sender), {"model": "test-model"})
+            agent = json.loads(FIXTURE.read_text())["context"]["agent"]
+            write_json_frame(SocketTransport(sender), agent)
             write_json_frame(SocketTransport(sender), {"type": "broker_close"})
             stream = SocketTransport(receiver)
             message = read_json_frame(stream, large_requests=True)
@@ -61,7 +69,7 @@ class PluginFramingTests(unittest.TestCase):
             context = message["context"]
             self.assertEqual(context["body"]["content"].encode(), body)
             self.assertEqual(context["json"], {"input": "hello"})
-            self.assertEqual(context["agent"], {"model": "test-model"})
+            self.assertEqual(context["agent"], agent)
             self.assertEqual(read_json_frame(stream), {"type": "broker_close"})
 
     def test_invalid_request_parts(self) -> None:
@@ -86,16 +94,9 @@ class PluginFramingTests(unittest.TestCase):
 
     @staticmethod
     def _request_metadata(sender: socket.socket) -> None:
+        value = json.loads(FIXTURE.read_text())["context"]
+        value.update(body={"encoding": "utf8", "content": ""}, json=None, agent=None)
         write_json_frame(
             SocketTransport(sender),
-            {
-                "type": "inspect_request_stream",
-                "parse_json": True,
-                "context": {
-                    "request_id": "request-123",
-                    "body": {"encoding": "utf8", "content": ""},
-                    "json": None,
-                    "agent": None,
-                },
-            },
+            {"type": "inspect_request_stream", "parse_json": True, "context": value},
         )

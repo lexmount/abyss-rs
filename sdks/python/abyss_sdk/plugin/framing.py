@@ -41,7 +41,8 @@ def read_json_frame(stream: PluginTransport, *, large_requests: bool = False) ->
 def _read_request_parts(stream: PluginTransport, frame: dict) -> dict:
     context = frame.get("context")
     if (
-        not isinstance(context, dict)
+        set(frame) != {"type", "context", "parse_json"}
+        or not isinstance(context, dict)
         or not isinstance(context.get("request_id"), str)
         or context.get("body") != {"encoding": "utf8", "content": ""}
         or "json" not in context
@@ -60,7 +61,7 @@ def _read_request_parts(stream: PluginTransport, frame: dict) -> dict:
     del raw
     context["body"]["content"] = body
     if frame["parse_json"]:
-        value = _decode_json(body.strip(" \t\r\n\v\f"))
+        value = _decode_json(body.strip(" \t\r\n\f"))
         if not isinstance(value, (dict, list)):
             raise BrokerPluginError("expected a JSON object or array")
         context["json"] = value
@@ -73,13 +74,17 @@ def _read_request_parts(stream: PluginTransport, frame: dict) -> dict:
     return {"type": "inspect_request", "context": context}
 
 
+def _invalid_constant(_name: str) -> None:
+    raise ValueError("non-JSON number")
+
+
 def _decode_json(payload: Any) -> Any:
     try:
         # json.loads accepts UTF-16 and UTF-32 bytes automatically. The
         # protocol requires UTF-8 for every section, including projections.
         if isinstance(payload, bytearray):
             payload = payload.decode("utf-8")
-        return json.loads(payload)
+        return json.loads(payload, parse_constant=_invalid_constant)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise BrokerPluginError("decode broker plugin JSON frame") from None
 

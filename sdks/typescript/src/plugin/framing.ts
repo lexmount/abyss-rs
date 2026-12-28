@@ -2,7 +2,7 @@
 
 import type { Socket } from "node:net";
 
-import { decodeConversation, decodeAttachment } from "../event.js";
+import { requestMetadata, validateProjection } from "./request-stream.js";
 import { BrokerPluginError } from "./errors.js";
 
 const FRAME_HEADER_BYTES = 4;
@@ -104,22 +104,18 @@ async function readRequestParts(
   parts: Sections,
   frame: Record<string, unknown>,
 ) {
-  const context = frame.context;
-  if (
-    !isObject(context) ||
-    typeof context.request_id !== "string" ||
-    !isObject(context.body) ||
-    context.body.encoding !== "utf8" ||
-    context.body.content !== "" ||
-    context.json !== null ||
-    context.agent !== null ||
-    typeof frame.parse_json !== "boolean"
-  )
-    throw new BrokerPluginError("invalid request stream metadata");
+  const context = requestMetadata(frame);
   const body = await readPart(parts, MAX_STREAM_BODY_BYTES);
   context.body.content = body;
   if (frame.parse_json) {
-    const value = decodeJson(body.trim());
+    // Match the broker's ASCII whitespace set. String.trim() would also
+    // remove non-JSON Unicode whitespace and a leading byte order mark.
+    let start = 0;
+    let end = body.length;
+    const whitespace = " \t\n\f\r";
+    while (start < end && whitespace.includes(body.charAt(start))) start++;
+    while (end > start && whitespace.includes(body.charAt(end - 1))) end--;
+    const value = decodeJson(body.slice(start, end));
     if (value === null || typeof value !== "object") {
       throw new BrokerPluginError("expected a JSON object or array");
     }
@@ -131,30 +127,6 @@ async function readRequestParts(
   if (projection !== null) validateProjection(projection);
   context.agent = projection;
   return { type: "inspect_request", context };
-}
-
-// A control or event frame must never complete an interrupted request.
-function validateProjection(value: unknown): void {
-  if (
-    !isObject(value) ||
-    "type" in value ||
-    typeof value.protocol !== "string" ||
-    typeof value.provider !== "string" ||
-    !(value.model === null || typeof value.model === "string") ||
-    !(
-      value.previous_response_id === null ||
-      typeof value.previous_response_id === "string"
-    ) ||
-    !("tools" in value) ||
-    !Array.isArray(value.attachments)
-  )
-    throw new BrokerPluginError("invalid request projection");
-  try {
-    decodeConversation(value.conversation);
-    value.attachments.forEach(decodeAttachment);
-  } catch {
-    throw new BrokerPluginError("invalid request projection");
-  }
 }
 
 async function* readSections(socket: Socket): Sections {

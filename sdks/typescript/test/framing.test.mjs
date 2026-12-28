@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 
@@ -74,21 +75,21 @@ test("mixed subscribers reject large handshake and non-request frames", async ()
   await assert.rejects(frames.next(), /only inspect_request/);
 });
 
-const projection = {
-  protocol: "openai_responses",
-  provider: "openai",
-  model: "test-model",
-  conversation: { entries: [], completeness: "complete" },
-  attachments: [],
-  tools: null,
-  previous_response_id: null,
-};
-
+const sample = JSON.parse(
+  await readFile(
+    new URL(
+      "../../../specs/broker-plugin-protocol/v1/fixtures/inspect-request.json",
+      import.meta.url,
+    ),
+    "utf-8",
+  ),
+).context;
+const projection = sample.agent;
 const metadata = {
   type: "inspect_request_stream",
   parse_json: true,
   context: {
-    request_id: "request-123",
+    ...sample,
     body: { encoding: "utf8", content: "" },
     json: null,
     agent: null,
@@ -119,7 +120,7 @@ test("request parts tolerate split headers and adjacent frames", async () => {
   assert.deepEqual((await next).value, {
     type: "inspect_request",
     context: {
-      request_id: "request-123",
+      ...sample,
       body: { encoding: "utf8", content: body.toString() },
       json: { input: "hello" },
       agent: projection,
@@ -158,6 +159,22 @@ test("invalid metadata or projection never triggers the handler", async () => {
       { ...metadata, context: { ...metadata.context, request_id: 23 } },
       projection,
     ],
+    ...[
+      { path: null },
+      { path: undefined },
+      { websocket: "false" },
+      { sequence: 0 },
+      { headers: 4 },
+      { headers: [["one"]] },
+      { auth_token_writable: "no" },
+      { harness: { id: "codex" } },
+      { source_process: { pid: 1 } },
+      { unexpected: true },
+    ].map((patch) => [
+      { ...metadata, context: { ...metadata.context, ...patch } },
+      projection,
+    ]),
+    [metadata, { ...projection, unknown: true }],
     [metadata, { type: "broker_close", code: 100, reason: "done" }],
     [metadata, { type: "agent_event" }],
     [metadata, { ...projection, conversation: {} }],
@@ -182,4 +199,18 @@ test("invalid metadata or projection never triggers the handler", async () => {
     );
     assert.equal(calls, 0);
   }
+});
+
+test("JSON whitespace is restricted to the broker's ASCII set", async () => {
+  const stream = new PassThrough();
+  const frames = readJsonFrames(stream, true);
+  await writeJsonFrame(stream, { type: "broker_hello" });
+  await frames.next();
+  await writeJsonFrame(stream, metadata);
+  const body = Buffer.from("\u00a0{}");
+  stream.write(prefix(body.length));
+  stream.write(body);
+  await writeJsonFrame(stream, projection);
+  stream.end();
+  await assert.rejects(frames.next(), /decode broker plugin JSON/);
 });
