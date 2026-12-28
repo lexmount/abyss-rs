@@ -33,9 +33,12 @@ raw representation. `decoding_status()` distinguishes complete, truncated,
 pending, unsupported, corrupt, and budget-limited captures. Immediate relay
 outcomes have pending encoded bodies; hooks receive the processed view.
 
-Encoded capture and decoded output have independent limits based on the engine's
-body capture setting; decoded output and intermediate layers are additionally
-capped at 16 MiB. Decoding accepts at most four codings, bounds codec windows to
+Streaming observations use the engine's capture budget with a 16 MiB cap
+on decoded output and intermediate layers. A forwarding control can choose
+a separate `HTTP_INSPECTION_BYTES` limit for complete HTTP/1 and HTTP/2
+requests. The broker uses 64 MiB for both wire and decoded requests under
+inspection. Hooks reuse that capture. Responses keep their existing budget.
+Decoding accepts at most four codings, bounds codec windows to
 16 MiB, and checks a two-second processing budget per body between bounded codec
 steps. A capture/output limit retains a decoded prefix. Invalid or unsupported
 encodings expose an empty observation view with explicit status. Failures and

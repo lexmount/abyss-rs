@@ -60,7 +60,10 @@ for (const decision of [
         const frames = readJsonFrames(socket)[Symbol.asyncIterator]();
         const hello = (await frames.next()).value;
         assert.equal(hello.type, "plugin_hello");
-        assert.deepEqual(hello.capabilities, ["agent_request"]);
+        assert.deepEqual(hello.capabilities, [
+          "agent_request",
+          "large_request_frames",
+        ]);
         await writeJsonFrame(socket, {
           type: "broker_hello",
           protocol_version: 1,

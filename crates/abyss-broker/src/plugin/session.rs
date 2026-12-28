@@ -207,6 +207,18 @@ where
             .await?;
             return Ok(None);
         }
+        if hello
+            .capabilities
+            .contains(&PluginCapability::LargeRequestFrames)
+            && !hello.capabilities.contains(&PluginCapability::AgentRequest)
+        {
+            self.reject(
+                BrokerErrorCode::InvalidHandshake,
+                "large_request_frames requires agent_request",
+            )
+            .await?;
+            return Ok(None);
+        }
         if !Self::valid_plugin_id(&hello.plugin_id) {
             self.reject(
                 BrokerErrorCode::InvalidHandshake,

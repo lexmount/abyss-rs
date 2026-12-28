@@ -90,6 +90,11 @@ pub trait RequestForwardingControl: Send + Sync {
     /// Snapshot retained for one request or complete client message.
     type Plan: Send;
 
+    /// Separate wire and decoded byte budget for complete HTTP inspection.
+    /// By default the engine's observation budget also governs inspection.
+    /// Only applies when a plan is selected, never to streaming or responses.
+    const HTTP_INSPECTION_BYTES: Option<usize> = None;
+
     /// Returns a snapshot when inspection is active. `None` keeps streaming.
     fn plan(&self) -> Option<Self::Plan>;
 
@@ -120,6 +125,11 @@ pub trait RequestForwardingControl: Send + Sync {
         plan: Self::Plan,
         request: RequestView<'_>,
     ) -> impl Future<Output = Result<super::RequestForwardingResult, LocalRejection>> + Send;
+}
+
+/// Unextended controls retain the observation decoder's hard cap.
+pub(super) fn inspection_limit<C: RequestForwardingControl>(capture: usize) -> usize {
+    C::HTTP_INSPECTION_BYTES.unwrap_or_else(|| capture.min(super::DEFAULT_MAX_HTTP1_BODY_BYTES))
 }
 
 /// Decode both sides with the same bounded decoder as the observation worker.

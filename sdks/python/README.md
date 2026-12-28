@@ -19,6 +19,10 @@ plugin.run(lambda event: print(event.event_id))
 
 ## Request inspection
 
+Update the broker before installing request handlers from this SDK. They
+advertise `large_request_frames` for inspection contexts up to 256 MiB.
+Older brokers reject this capability during the handshake.
+
 A connected request handler enables `agent_request` inspection on the existing
 plugin connection. See the [request inspection example](examples/request_inspection.py). No broker
 inspector configuration is needed. Event observation is an independent capability.

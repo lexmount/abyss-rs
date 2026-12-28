@@ -833,7 +833,9 @@ impl<'a> RequestRelay<'a> {
         control: &C,
         plan: C::Plan,
     ) -> Result<(), LocalRejection> {
-        let (wire, capture) = self.retain_body(client).await?;
+        self.max_body_bytes = super::forwarding::inspection_limit::<C>(self.max_body_bytes);
+        let (wire, mut capture) = self.retain_body(client).await?;
+        capture.body = capture.body.with_inspection_limit(self.max_body_bytes);
         let capture = self.decode_body(capture).await?;
         let result = control
             .before_forward(

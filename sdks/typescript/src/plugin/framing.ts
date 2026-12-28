@@ -6,6 +6,7 @@ import { BrokerPluginError } from "./errors.js";
 
 const FRAME_HEADER_BYTES = 4;
 const MAX_JSON_FRAME_BYTES = 64 * 1024 * 1024;
+const MAX_REQUEST_FRAME_BYTES = 256 * 1024 * 1024;
 
 export async function writeJsonFrame(
   socket: Socket,
@@ -30,28 +31,43 @@ export async function writeJsonFrame(
   });
 }
 
-export async function* readJsonFrames(socket: Socket): AsyncGenerator<unknown> {
-  let buffered: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+export async function* readJsonFrames(
+  socket: Socket,
+  largeRequests = false,
+): AsyncGenerator<unknown> {
+  const maximum = largeRequests
+    ? MAX_REQUEST_FRAME_BYTES
+    : MAX_JSON_FRAME_BYTES;
+  // Fill each frame once. Concatenating the growing prefix for every socket
+  // chunk can exhaust the inspection deadline before a large callback runs.
+  const header = Buffer.allocUnsafe(FRAME_HEADER_BYTES);
+  let target = header;
+  let filled = 0;
   for await (const rawChunk of socket) {
     const chunk = Buffer.isBuffer(rawChunk)
       ? rawChunk
       : Buffer.from(rawChunk as Uint8Array);
-    buffered = buffered.length === 0 ? chunk : Buffer.concat([buffered, chunk]);
-    while (buffered.length >= FRAME_HEADER_BYTES) {
-      const payloadLength = buffered.readUInt32BE(0);
-      if (payloadLength > MAX_JSON_FRAME_BYTES) {
-        throw new BrokerPluginError(
-          `plugin frame payload length ${payloadLength} exceeds maximum ${MAX_JSON_FRAME_BYTES}`,
-        );
+    let offset = 0;
+    while (offset < chunk.length) {
+      const copied = chunk.copy(target, filled, offset);
+      offset += copied;
+      filled += copied;
+      if (filled < target.length) continue;
+      filled = 0;
+      if (target === header) {
+        const length = header.readUInt32BE(0);
+        if (length > maximum) {
+          throw new BrokerPluginError(
+            `plugin frame payload length ${length} exceeds maximum ${maximum}`,
+          );
+        }
+        target = Buffer.allocUnsafe(length);
+        if (length > 0) continue;
       }
-      const frameLength = FRAME_HEADER_BYTES + payloadLength;
-      if (buffered.length < frameLength) {
-        break;
-      }
-      const payload = buffered.subarray(FRAME_HEADER_BYTES, frameLength);
-      buffered = buffered.subarray(frameLength);
       try {
-        yield JSON.parse(payload.toString("utf8")) as unknown;
+        const frame: unknown = JSON.parse(target.toString("utf8"));
+        target = header;
+        yield frame;
       } catch (error) {
         throw new BrokerPluginError("decode broker plugin JSON frame", {
           cause: error,
@@ -59,7 +75,7 @@ export async function* readJsonFrames(socket: Socket): AsyncGenerator<unknown> {
       }
     }
   }
-  if (buffered.length !== 0) {
+  if (target !== header || filled !== 0) {
     throw new BrokerPluginError("broker plugin stream ended within a frame");
   }
 }

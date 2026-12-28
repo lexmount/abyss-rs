@@ -733,6 +733,42 @@ async fn rejects_cross_authority_stream_without_reusing_its_policy() {
     fixture.close().await;
 }
 
+struct ExtendedInspection;
+impl RequestForwardingControl for ExtendedInspection {
+    type Plan = ();
+    const HTTP_INSPECTION_BYTES: Option<usize> = Some(64);
+
+    fn plan(&self) -> Option<()> {
+        Some(())
+    }
+
+    fn before_forward(
+        &self,
+        (): (),
+        request: RequestView<'_>,
+    ) -> impl Future<Output = Result<RequestForwardingResult, LocalRejection>> + Send {
+        assert_eq!(request.body.bytes(), &[b'x'; 64]);
+        future::ready(Ok(RequestForwardingResult::default()))
+    }
+}
+
+#[tokio::test]
+async fn inspection_budget_is_independent_of_http2_response_capture() {
+    let fixture = Fixture::start(ExtendedInspection, 32).await;
+    let bytes = Bytes::from_static(&[b'x'; 64]);
+    let response = fixture.call("/echo", bytes.clone()).await;
+    assert_eq!(response.0, StatusCode::OK);
+    assert_eq!(response.1, bytes);
+    let captured = fixture.captured(1).await;
+    assert_eq!(captured[0].request.body().bytes(), bytes);
+    assert_eq!(captured[0].response.body().bytes().len(), 32);
+    assert!(captured[0].response.body().truncated());
+    let rejected = fixture.call("/over", Bytes::from_static(&[b'x'; 65])).await;
+    assert_eq!(rejected.0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(fixture.requests.lock().len(), 1);
+    fixture.close().await;
+}
+
 #[tokio::test]
 async fn limits_inspected_bodies_before_forwarding() {
     let fixture = Fixture::start(Inspect, 32).await;

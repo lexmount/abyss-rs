@@ -13,7 +13,7 @@ fn context() -> Arc<InspectionRequest> {
     let abyss_plugin_protocol::message::BrokerMessage::InspectRequest { context } = message else {
         panic!("inspection fixture");
     };
-    Arc::new(InspectionRequest::new(context.into()).unwrap())
+    Arc::new(InspectionRequest::new(context.into(), &[PluginCapability::AgentRequest]).unwrap())
 }
 
 #[tokio::test(start_paused = true)]

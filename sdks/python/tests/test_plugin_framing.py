@@ -28,3 +28,11 @@ class PluginFramingTests(unittest.TestCase):
             sender.sendall(struct.pack(">I", 64 * 1024 * 1024 + 1))
             with self.assertRaisesRegex(BrokerPluginError, "exceeds maximum 67108864"):
                 read_json_frame(SocketTransport(receiver))
+
+    def test_request_inspector_rejects_above_256_mib_before_reading_body(self) -> None:
+        sender, receiver = socket.socketpair()
+        with sender, receiver:
+            receiver.settimeout(2)
+            sender.sendall(struct.pack(">I", 256 * 1024 * 1024 + 1))
+            with self.assertRaisesRegex(BrokerPluginError, "exceeds maximum 268435456"):
+                read_json_frame(SocketTransport(receiver), large_requests=True)

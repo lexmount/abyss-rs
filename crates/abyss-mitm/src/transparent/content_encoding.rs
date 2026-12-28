@@ -21,7 +21,7 @@ use http::{
 };
 
 use self::brotli::BrotliReader;
-use super::{BodyDecodingStatus, CapturedBody, HttpExchange, engine::DEFAULT_MAX_HTTP1_BODY_BYTES};
+use super::{BodyDecodingStatus, CapturedBody, HttpExchange};
 use reader::{BudgetReader, ZlibReader};
 pub(super) use stream::StreamDecoder;
 
@@ -108,8 +108,8 @@ impl ContentDecoder {
                 body.decoding_status(),
                 BodyDecodingStatus::Complete | BodyDecodingStatus::Truncated
             )
-            && body.raw_bytes().len() <= body.decode_limit.min(DEFAULT_MAX_HTTP1_BODY_BYTES)
-            && body.bytes().len() <= body.decode_limit.min(DEFAULT_MAX_HTTP1_BODY_BYTES)
+            && body.raw_bytes().len() <= body.decode_limit
+            && body.bytes().len() <= body.decode_limit
     }
 
     pub(super) fn decode_exchange(mut exchange: HttpExchange) -> HttpExchange {
@@ -136,7 +136,7 @@ impl ContentDecoder {
             deadline: Instant::now()
                 .checked_add(DECODE_TIME_BUDGET)
                 .expect("two-second deadline fits monotonic clock"),
-            limit: body.decode_limit.min(DEFAULT_MAX_HTTP1_BODY_BYTES),
+            limit: body.decode_limit,
         };
         match decoder.decode(headers, body.encoded_bytes(), body.raw_truncated()) {
             Ok((bytes, status)) => body.set_decoded(bytes, status),

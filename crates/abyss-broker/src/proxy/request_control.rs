@@ -54,6 +54,10 @@ fn flow_actions(list: Box<[ModifyAction]>, configured_upstream: bool) -> Box<[Mo
 impl RequestForwardingControl for RequestControl {
     type Plan = InspectionPlan;
 
+    // A compressed conversation and its decoded form must each fit before
+    // any participant can decide. Observation alone keeps its smaller budget.
+    const HTTP_INSPECTION_BYTES: Option<usize> = Some(64 * 1024 * 1024);
+
     fn plan(&self) -> Option<Self::Plan> {
         self.plugins.inspection_plan()
     }

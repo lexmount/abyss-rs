@@ -1,0 +1,46 @@
+# Large Codex requests under synchronous inspection
+
+## Why two limits matter
+
+A short follow-up can resend a full conversation. A representative Responses
+request is about 39 MB decoded and 28 MB on the wire with zstd. HTTP used the
+16 MiB observation budget to retain the wire body and again to decode it. Either
+check can reject the request before any inspector sees it. A separate limit
+applies to serialized inspection JSON. It contains the decoded body, parsed
+JSON and a normalized projection. Even the first two copies can exceed the
+64 MiB plugin frame budget. Reassembled WebSocket messages can reach this second
+check without passing through HTTP body retention.
+
+## Transport and policy
+
+Give inspected HTTP/1 and HTTP/2 requests a bounded 64 MiB budget for wire
+retention, intermediate decoding and plaintext. Keep the existing 16 MiB
+observation default for streaming traffic and responses. Preserve codec window,
+body timeout and plugin decision deadlines. Retain one complete capture for
+inspection and reuse it for observation. Only explicit edits replace wire bytes.
+A block still returns 403 before forwarding. Invalid encoding, incomplete
+inspection and unavailable plugins still fail closed.
+
+Allow up to 256 MiB for an inspect_request sent to a request inspector that
+advertises large_request_frames. This accommodates three copies of a typical
+64 MiB JSON document and escaping overhead. Highly expanding payloads can still
+exceed the limit. Stop encoding at the selected session's bound before writing
+any bytes. Preserve the 64 MiB ceiling for unextended clients, other messages
+and plugin input to the broker. This prevents a large request from evicting an
+older inspector and silently changing policy on subsequent requests.
+
+The Rust, TypeScript and Python request clients advertise the extension.
+The TypeScript reader assembles fragments in linear time. Deploy the broker
+before updating request inspectors because older brokers reject unknown
+capabilities. Ship the model routing worker and broker together in the next
+endpoint release. Packaged hosts adopt the published release separately.
+No event schema, storage, routing or authentication changes are required.
+
+## Verification
+
+Use [the blocking suite](../scripts/blackbox_request_blocking.py) with a local
+provider, the actual broker and a connected inspection plugin. Compare wire
+bytes and decoded content, including consecutive follow-ups, a control request,
+a blocked request and the old and new frame boundaries. Exercise both SDK
+framing and MITM decoding limits in unit tests. The pull request records the
+macOS baseline, candidate results and live Codex and dsh delivery checks.

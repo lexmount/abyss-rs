@@ -10,7 +10,7 @@ use super::super::{
     BodyDecodingStatus, CapturedBody, FlowContext, LocalRejection, RequestForwardingControl,
     RequestTransport, RequestView, TransparentFlowError, content_encoding::ContentDecoder,
 };
-use super::{body::BodyCapture, error};
+use super::error;
 
 pub(super) struct RetainedRequest {
     pub(super) bytes: Bytes,
@@ -108,12 +108,14 @@ impl<'a> Http2Request<'a> {
         control: &C,
         plan: C::Plan,
     ) -> Result<RetainedRequest, LocalRejection> {
-        let (mut bytes, mut trailers) = self.retain(source).await?;
+        let limit = super::super::forwarding::inspection_limit::<C>(self.limit);
+        let (mut bytes, mut trailers) = self.retain(source, limit).await?;
         let headers = head.headers().clone();
-        let mut capture = BodyCapture::new(self.limit);
-        capture.append(&bytes);
-        let mut capture = capture.finish(&headers);
-        capture = tokio::task::spawn_blocking(move || {
+        // Share the retained DATA buffer with inspection. Decode and parse off
+        // the stream driver so sibling requests can keep making progress.
+        let retained = bytes.clone();
+        let mut capture = tokio::task::spawn_blocking(move || {
+            let mut capture = CapturedBody::from_bytes(retained).with_inspection_limit(limit);
             ContentDecoder::decode_body(&headers, &mut capture, false);
             capture
         })
@@ -180,6 +182,7 @@ impl<'a> Http2Request<'a> {
     async fn retain(
         &self,
         mut source: RecvStream,
+        limit: usize,
     ) -> Result<(Bytes, Option<HeaderMap>), LocalRejection> {
         let read = async {
             let mut bytes = Vec::new();
@@ -191,7 +194,7 @@ impl<'a> Http2Request<'a> {
                         "Incomplete or invalid request body",
                     )
                 })?;
-                if chunk.len() > self.limit.saturating_sub(bytes.len()) {
+                if chunk.len() > limit.saturating_sub(bytes.len()) {
                     return Err(self.reject(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "inspection_body_too_large",

@@ -157,7 +157,14 @@ impl CapturedBody {
         self.status
     }
 
-    pub(super) const fn with_decode_limit(mut self, limit: usize) -> Self {
+    pub(super) fn with_decode_limit(mut self, limit: usize) -> Self {
+        self.decode_limit = limit.min(super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES);
+        self
+    }
+
+    /// Selected requests must keep their complete decoded view and parser
+    /// annotations when the observation worker later sees the same capture.
+    pub(super) const fn with_inspection_limit(mut self, limit: usize) -> Self {
         self.decode_limit = limit;
         self
     }

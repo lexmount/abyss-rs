@@ -8,7 +8,14 @@ builds are rejected. There is no legacy decoder or negotiation fallback.
 ## Transport and framing
 
 Each frame is a four-byte unsigned big-endian length followed by UTF-8 JSON.
-The maximum JSON length is 64 MiB. Every frame has a `type` discriminator.
+Every frame has a `type` discriminator. The maximum JSON length is 64 MiB
+except for `inspect_request` frames sent to a connection advertising both
+`agent_request` and `large_request_frames`, which can carry up to 256 MiB.
+This extension covers the decoded body, parsed JSON and normalized projection.
+It never enlarges the broker's input limit or the event and response limits.
+An extension without `agent_request` is an invalid handshake. Update the broker
+first, then request inspectors. Older brokers reject unknown capabilities.
+Current Rust, TypeScript and Python request handlers advertise both automatically.
 `messages.schema.json` defines frames; `agent-event.schema.json` defines the
 observation payload, and `inspection.schema.json` defines request context.
 
@@ -123,8 +130,10 @@ exhaustion or five-second decision deadline rejects the current request with
 There are no retries or replay. Later requests select the currently connected
 sessions; with none connected, the normal streaming relay remains active.
 
-HTTP inspection retains the complete original wire body within the existing 16 MiB
-default HTTP body limit and applies existing content-decoding limits. A client
+HTTP/1 and HTTP/2 request inspection retain the complete original wire body.
+The broker limits the wire representation, each decoding layer and the decoded
+request to 64 MiB each. The existing 16 MiB default still applies to response
+capture and ordinary streaming observation. A client
 must finish its inspected HTTP body within 30 seconds, or receives 408
 `inspection_body_timeout`. Rejected or
 uninspectable requests send no HTTP request head/body bytes to the provider.
@@ -143,8 +152,9 @@ or binary message type. Invalid edits close with 1011. Rejection closes with 100
 inspection failure with 1011. Control frames are not inspected. Reassembly keeps
 the relay's existing 64 MiB message and 16 MiB frame limits; exceeding them with
 an inspector connected closes with 1009. These transport limits also apply when
-no inspector is connected. A context exceeding the 64 MiB JSON frame limit is
-rejected locally before any inspection RPC, without disconnecting the plugin.
+no inspector is connected. On HTTP or WebSocket, a context that exceeds a
+selected inspector's negotiated frame limit is rejected locally before writing
+to that inspector. The connection stays active for subsequent decisions.
 
 Network `Block` is separate: `mitm.tls_decryption` chooses Intercept, Passthrough or
 Block using OS/network selectors. Block terminates the flow before any inspection;

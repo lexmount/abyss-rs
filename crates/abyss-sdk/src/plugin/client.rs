@@ -9,6 +9,7 @@ use std::{
 };
 
 use abyss_plugin_protocol::{
+    MAX_JSON_FRAME_BYTES, MAX_REQUEST_FRAME_BYTES,
     event::AgentEvent,
     inspection::{
         AgentRequestContext, AgentResponseContext, PluginCapability, RequestDecision,
@@ -337,7 +338,7 @@ impl AgentEventStream {
             if state.terminated {
                 return None;
             }
-            match read_stream_message(state.stream.as_mut().get_mut()).await {
+            match read_stream_message(state.stream.as_mut().get_mut(), MAX_JSON_FRAME_BYTES).await {
                 Ok(BrokerMessage::AgentEvent { event }) => Some((
                     Ok(Arc::try_unwrap(event).expect("decoded event has one owner")),
                     state,
@@ -384,11 +385,14 @@ impl Stream for AgentEventStream {
     }
 }
 
-async fn read_stream_message<S>(stream: &mut S) -> Result<BrokerMessage, BrokerPluginError>
+async fn read_stream_message<S>(
+    stream: &mut S,
+    maximum: u32,
+) -> Result<BrokerMessage, BrokerPluginError>
 where
     S: AsyncRead + Unpin + ?Sized,
 {
-    let payload = codec::read_payload(stream)
+    let payload = codec::read_bounded_payload(stream, maximum)
         .await?
         .ok_or(BrokerPluginError::UnexpectedEof)?;
     serde_json::from_slice(&payload).map_err(|source| BrokerPluginError::Decode {
@@ -466,6 +470,12 @@ where
         D: std::fmt::Display,
     {
         let mut capabilities = vec![self.capability];
+        let maximum = if self.capability == PluginCapability::AgentRequest {
+            capabilities.push(PluginCapability::LargeRequestFrames);
+            MAX_REQUEST_FRAME_BYTES
+        } else {
+            MAX_JSON_FRAME_BYTES
+        };
         if events.is_some() {
             capabilities.push(PluginCapability::AgentEvents);
         }
@@ -475,7 +485,7 @@ where
         ready();
         loop {
             // Keep one framed read alive while completed callbacks write their replies.
-            let incoming = read_stream_message(&mut reader);
+            let incoming = read_stream_message(&mut reader, maximum);
             tokio::pin!(incoming);
             let message = loop {
                 tokio::select! {
@@ -571,7 +581,10 @@ mod tests {
             };
             assert_eq!(
                 hello.capabilities,
-                vec![abyss_plugin_protocol::inspection::PluginCapability::AgentRequest]
+                vec![
+                    abyss_plugin_protocol::inspection::PluginCapability::AgentRequest,
+                    abyss_plugin_protocol::inspection::PluginCapability::LargeRequestFrames
+                ]
             );
             write_json(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()))
                 .await
