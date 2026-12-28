@@ -39,7 +39,8 @@ indicate supported edits. See the [model override example](examples/request_modi
 Request handlers can read `auth_token`; event subscribers cannot.
 See the [v1 wire contract](https://github.com/lexmount/abyss-rs/tree/main/specs/broker-plugin-protocol/v1).
 Broker and SDKs share the updated v1 contract. A selected
-plugin that fails or does not respond within five seconds fails that request.
+plugin's failure or timeout fails the request. The broker allows five seconds
+per decision, or fifteen when the request's text or Base64 content exceeds 16 MiB.
 Disconnecting the last inspection plugin restores normal streaming for future
 requests. Network policy Block and opaque TLS Passthrough never invoke this callback.
 

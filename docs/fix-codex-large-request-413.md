@@ -15,11 +15,18 @@ check without passing through HTTP body retention.
 
 Give inspected HTTP/1 and HTTP/2 requests a bounded 64 MiB budget for wire
 retention, intermediate decoding and plaintext. Keep the existing 16 MiB
-observation default for streaming traffic and responses. Preserve codec window,
-body timeout and plugin decision deadlines. Retain one complete capture for
+observation default for streaming traffic and responses. Preserve the codec
+window and body timeout. Retain one complete capture for
 inspection and reuse it for observation. Only explicit edits replace wire bytes.
 A block still returns 403 before forwarding. Invalid encoding, incomplete
 inspection and unavailable plugins still fail closed.
+
+The per-plugin deadline includes queueing, encoding, local transport, SDK
+parsing and the reply. A 36 MiB history can generate over 108 MiB of JSON,
+exhausting five seconds on slower hosts before the callback runs. Allow
+fifteen seconds for requests with more than 16 MiB of UTF-8 or Base64 body
+content. Smaller requests and all responses keep five seconds. The broker
+still rejects a missed decision and never retries it.
 
 Allow up to 256 MiB for an inspect_request sent to a request inspector that
 advertises large_request_frames. This accommodates three copies of a typical

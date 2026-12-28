@@ -188,7 +188,8 @@ class Provider(socketserver.BaseRequestHandler):
 
 
 def request(broker, body, headers=b"", path="/v1/responses", chunked=False):
-    with socket.create_connection(broker.address, timeout=12) as stream:
+    # Leave room for body decoding and the large-request decision deadline.
+    with socket.create_connection(broker.address, timeout=25) as stream:
         framing = (
             b"Transfer-Encoding: chunked\r\n"
             if chunked

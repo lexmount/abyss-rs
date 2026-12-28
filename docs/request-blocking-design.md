@@ -770,8 +770,9 @@ through a bounded session channel instead of the best-effort event broadcast.
 Associate each pending request with a oneshot reply and its session. This permits
 concurrent request IDs without holding a mutex across I/O or a decision await.
 
-The internal five-second deadline per selected session covers queueing,
-transmission, and the reply. Server command queueing consumes the first session's
+Each selected session has five seconds for queueing, encoding, transmission
+and the reply. A request with more than 16 MiB of UTF-8 or Base64 content
+gets fifteen seconds per session. Server command queueing consumes that same
 budget. Dropping the caller's reply receiver cancels the server inspection task;
 server shutdown drops queued replies and stops active tasks before closing sessions. A
 selected session's full queue, disconnect, timeout, malformed reply, or handler

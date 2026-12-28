@@ -125,8 +125,11 @@ The broker snapshots connected inspection sessions in registration order per HTT
 request or complete client WebSocket data message. Plugins run sequentially; each sees prior accepted edits.
 The first rejection stops evaluation. Replies are correlated on the same session.
 Late replies are ignored. A selected session's disconnect, handler failure, queue
-exhaustion or five-second decision deadline rejects the current request with
-`inspection_unavailable`. Waiters are removed on cancellation and disconnect.
+exhaustion or expired decision deadline rejects the current request with
+`inspection_unavailable`. Each session gets five seconds, or fifteen for requests
+whose UTF-8 or Base64 body content exceeds 16 MiB. This includes queueing,
+encoding, transfer and reply. Response inspection retains five seconds.
+Waiters are removed on cancellation and disconnect.
 There are no retries or replay. Later requests select the currently connected
 sessions; with none connected, the normal streaming relay remains active.
 
