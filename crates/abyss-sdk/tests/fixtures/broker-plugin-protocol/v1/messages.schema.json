@@ -57,10 +57,13 @@
             "enum": [
               "agent_events",
               "agent_request",
+              "large_request_frames",
               "agent_response"
             ]
           },
-          "minItems": 1
+          "minItems": 1,
+          "if": { "contains": { "const": "large_request_frames" } },
+          "then": { "contains": { "const": "agent_request" } }
         }
       }
     },

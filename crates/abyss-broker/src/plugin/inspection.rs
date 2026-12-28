@@ -37,7 +37,10 @@ pub(super) struct InspectionRequest {
 }
 
 impl InspectionRequest {
-    fn new(context: InspectionContext) -> Result<Self, super::codec::PluginFrameError> {
+    fn new(
+        context: InspectionContext,
+        capabilities: &[PluginCapability],
+    ) -> Result<Self, super::codec::PluginFrameError> {
         let (request_id, message) = match context {
             InspectionContext::Request(context) => (
                 context.request_id.clone(),
@@ -48,7 +51,16 @@ impl InspectionRequest {
                 BrokerMessage::InspectAgentResponse { context },
             ),
         };
-        let frame = super::codec::EncodedFrame::new(&message)?;
+        // Never send an extended frame to an older participant. Disconnecting
+        // it here would also remove its policy from subsequent requests.
+        let maximum = if matches!(message, BrokerMessage::InspectRequest { .. })
+            && capabilities.contains(&PluginCapability::LargeRequestFrames)
+        {
+            abyss_plugin_protocol::MAX_REQUEST_FRAME_BYTES
+        } else {
+            abyss_plugin_protocol::MAX_JSON_FRAME_BYTES
+        };
+        let frame = super::codec::EncodedFrame::new(&message, maximum)?;
         Ok(Self { request_id, frame })
     }
 }
@@ -258,12 +270,14 @@ impl InspectionTask {
     ) -> Result<InspectionDecision, InspectionError> {
         let session = session?;
         let request = Arc::new(
-            InspectionRequest::new(context).map_err(|error| match error {
-                super::codec::PluginFrameError::PayloadTooLarge { .. } => {
-                    InspectionError::PayloadTooLarge
-                }
-                _ => InspectionError::Encoding,
-            })?,
+            InspectionRequest::new(context, &session.capabilities).map_err(
+                |error| match error {
+                    super::codec::PluginFrameError::PayloadTooLarge { .. } => {
+                        InspectionError::PayloadTooLarge
+                    }
+                    _ => InspectionError::Encoding,
+                },
+            )?,
         );
         let response = session
             .inspect(request, deadline)

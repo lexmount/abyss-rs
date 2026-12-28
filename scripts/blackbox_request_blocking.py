@@ -188,7 +188,8 @@ class Provider(socketserver.BaseRequestHandler):
 
 
 def request(broker, body, headers=b"", path="/v1/responses", chunked=False):
-    with socket.create_connection(broker.address, timeout=12) as stream:
+    # Leave room for body decoding and the large-request decision deadline.
+    with socket.create_connection(broker.address, timeout=25) as stream:
         framing = (
             b"Transfer-Encoding: chunked\r\n"
             if chunked
@@ -313,12 +314,12 @@ def checks(broker, origin, endpoint):
         calls = len(plugin.contexts)
         with socket.create_connection(broker.address, timeout=5) as stream:
             stream.sendall(
-                b"POST http://plain.invalid:80/v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nContent-Length: 16777217\r\n\r\n"
+                b"POST http://plain.invalid:80/v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nContent-Length: 67108865\r\n\r\n"
             )
             assert read_all(stream).startswith(b"HTTP/1.1 413"), (
                 "known oversized bodies must be rejected before waiting for content"
             )
-        oversized_decoded = gzip.compress(b"x" * 16777217)
+        oversized_decoded = gzip.compress(b"x" * (64 * 1024 * 1024 + 1), compresslevel=1)
         assert request(
             broker, oversized_decoded, b"Content-Encoding: gzip\r\n"
         ).startswith(b"HTTP/1.1 413")
@@ -331,6 +332,7 @@ def checks(broker, origin, endpoint):
         # Reject locally and keep the inspector connected for the next request.
         response = request(broker, b"\0" * (12 * 1024 * 1024), path="/unknown")
         assert response.startswith(b"HTTP/1.1 413") and len(plugin.contexts) == calls
+        assert b"Request context exceeds the plugin frame limit" in response
         assert request(broker, private).startswith(b"HTTP/1.1 403"), (
             "oversized context must not disconnect the inspection plugin"
         )
@@ -488,6 +490,8 @@ def checks(broker, origin, endpoint):
 
     def sdk_decision(context):
         seen.append(context)
+        if context.json.get("input") == "allow":
+            return RequestDecision.allow()
         return RequestDecision.block("SDK policy")
 
     sdk_stream = BrokerPlugin(
@@ -497,8 +501,37 @@ def checks(broker, origin, endpoint):
         receiving = pool.submit(next, sdk_stream, None)
         assert request(broker, private).startswith(b"HTTP/1.1 403")
         assert seen[0].agent.model == "test-model"
-        broker.close()
+        try:
+            large_followups(broker, origin, seen)
+        finally:
+            broker.close()
         receiving.result(timeout=5)
+
+
+def large_followups(broker, origin, seen):
+    # Even two copies of this incompressible history (raw + parsed JSON)
+    # exceed 64 MiB. The inspector must also receive its normalized text.
+    history = base64.b64encode(os.urandom(27 * 1024 * 1024)).decode()
+    path = "/backend-api/codex/responses"
+    for prompt, compressed in (("allow", False), ("allow", True), ("block", True)):
+        data = {"model": "test-model", "instructions": history, "input": prompt}
+        body = json.dumps(data).encode()
+        wire = gzip.compress(body, compresslevel=1) if compressed else body
+        headers = b"Session_id: synthetic-followups\r\n"
+        if compressed:
+            headers += b"Content-Encoding: gzip\r\n"
+        seen.clear()
+        before = len(origin.requests)
+        response = request(broker, wire, headers, path=path)
+        assert len(seen) == 1, response[:200]
+        assert seen[0].body.content.encode() == body and seen[0].json == data
+        assert seen[0].agent.conversation.entries[0].text == history
+        if prompt == "block":
+            assert response.startswith(b"HTTP/1.1 403") and b"SDK policy" in response
+            assert len(origin.requests) == before
+        else:
+            assert response.startswith(b"HTTP/1.1 200") and response.endswith(b"ok")
+            assert len(origin.requests) == before + 1 and origin.bodies.pop() == wire
 
 
 def main():
@@ -530,7 +563,7 @@ def main():
                 print((directory / "broker.log").read_text()[-12000:])
                 raise
         print(
-            "PASS: network policy, full-body decisions, raw-byte allow, compressed/chunked bodies, unknown requests, concurrent plugin decisions, connection snapshots, disconnect, timeout, fragmented WebSocket and Python SDK"
+            "PASS: network policy, full-body decisions, raw-byte allow, compressed/chunked bodies, unknown requests, concurrent plugin decisions, connection snapshots, disconnect, timeout, fragmented WebSocket, large Codex follow-ups and Python SDK"
         )
     finally:
         if broker and not broker.log.closed:

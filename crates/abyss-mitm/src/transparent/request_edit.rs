@@ -208,7 +208,9 @@ impl<'a> RequestEditor<'a> {
             headers.remove(header::TRAILER);
             headers.insert(header::CONTENT_LENGTH, bytes.len().into());
         }
-        self.body = Some(CapturedBody::from_bytes(bytes));
+        self.body = Some(
+            CapturedBody::from_bytes(bytes).with_inspection_limit(self.original.body.decode_limit),
+        );
     }
 
     /// Releases accepted replacements with typed data for later observation.

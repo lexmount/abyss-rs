@@ -336,7 +336,8 @@ ordering mechanism; do not add priorities or a dependency graph. Fixed compositi
 can live inside one plugin, or a deployment can coordinate handshake order,
 without treating connection order as a permanent policy guarantee.
 
-Retain the five-second budget per plugin, including invocation queueing time,
+Use the request inspection budget per plugin (five seconds, or fifteen for
+more than 16 MiB of UTF-8 or Base64 content), including invocation queueing time,
 and avoid automatic retries or a new configurable whole-chain deadline. Rejection
 does not roll back plugin side effects such as credential leases; their cleanup
 belongs to the plugin.

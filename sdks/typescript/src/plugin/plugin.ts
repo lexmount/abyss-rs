@@ -153,14 +153,18 @@ export class BrokerPlugin {
   async connect(): Promise<PluginConnection> {
     const endpoint = await resolvePluginEndpoint(this.#endpoint);
     const socket = await connectPluginStream(endpoint);
-    const frames = readJsonFrames(socket)[Symbol.asyncIterator]();
+    const frames = readJsonFrames(socket, this.#inspect !== undefined)[
+      Symbol.asyncIterator
+    ]();
     try {
       await writeJsonFrame(socket, {
         type: "plugin_hello",
         capabilities: [
           ...(this.#response ? ["agent_response"] : []),
           ...(this.#events ? ["agent_events"] : []),
-          ...(this.#inspect === undefined ? [] : ["agent_request"]),
+          ...(this.#inspect === undefined
+            ? []
+            : ["agent_request", "large_request_frames"]),
         ],
         protocol_version: 1,
         plugin_id: this.#consumerId,

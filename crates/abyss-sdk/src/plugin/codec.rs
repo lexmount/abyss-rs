@@ -32,10 +32,20 @@ pub(super) async fn read_payload<R>(reader: &mut R) -> Result<Option<Vec<u8>>, P
 where
     R: AsyncRead + Unpin + ?Sized,
 {
+    read_bounded_payload(reader, MAX_JSON_FRAME_BYTES).await
+}
+
+pub(super) async fn read_bounded_payload<R>(
+    reader: &mut R,
+    maximum: u32,
+) -> Result<Option<Vec<u8>>, PluginFrameError>
+where
+    R: AsyncRead + Unpin + ?Sized,
+{
     let Some(header) = read_header(reader).await? else {
         return Ok(None);
     };
-    let payload_length = payload_length(header)?;
+    let payload_length = payload_length(header, maximum)?;
     let mut payload = vec![0_u8; payload_length];
     reader
         .read_exact(&mut payload)
@@ -55,7 +65,7 @@ where
             length: u32::MAX,
             maximum: MAX_JSON_FRAME_BYTES,
         })?;
-    validate_payload_length(payload_length)?;
+    validate_payload_length(payload_length, MAX_JSON_FRAME_BYTES)?;
     writer
         .write_all(&header_bytes(payload_length))
         .await
@@ -100,12 +110,15 @@ where
     clippy::big_endian_bytes,
     reason = "the published plugin protocol defines a big-endian u32 length"
 )]
-fn payload_length(header: [u8; FRAME_HEADER_BYTES]) -> Result<usize, PluginFrameError> {
+fn payload_length(
+    header: [u8; FRAME_HEADER_BYTES],
+    maximum: u32,
+) -> Result<usize, PluginFrameError> {
     let payload_length = u32::from_be_bytes(header);
-    validate_payload_length(payload_length)?;
+    validate_payload_length(payload_length, maximum)?;
     usize::try_from(payload_length).map_err(|_error| PluginFrameError::PayloadTooLarge {
         length: payload_length,
-        maximum: MAX_JSON_FRAME_BYTES,
+        maximum,
     })
 }
 
@@ -117,11 +130,14 @@ const fn header_bytes(payload_length: u32) -> [u8; FRAME_HEADER_BYTES] {
     payload_length.to_be_bytes()
 }
 
-const fn validate_payload_length(payload_length: u32) -> Result<(), PluginFrameError> {
-    if payload_length > MAX_JSON_FRAME_BYTES {
+const fn validate_payload_length(
+    payload_length: u32,
+    maximum: u32,
+) -> Result<(), PluginFrameError> {
+    if payload_length > maximum {
         return Err(PluginFrameError::PayloadTooLarge {
             length: payload_length,
-            maximum: MAX_JSON_FRAME_BYTES,
+            maximum,
         });
     }
     Ok(())
@@ -135,4 +151,22 @@ fn map_read_error(part: &'static str, source: io::Error) -> PluginFrameError {
         operation: "read plugin frame",
         source,
     }
+}
+
+#[test]
+fn extended_inspector_accepts_large_frames_only_up_to_the_declared_ceiling() {
+    use abyss_plugin_protocol::MAX_REQUEST_FRAME_BYTES;
+    let header = header_bytes(MAX_REQUEST_FRAME_BYTES);
+    assert_eq!(
+        payload_length(header, MAX_REQUEST_FRAME_BYTES).unwrap(),
+        usize::try_from(MAX_REQUEST_FRAME_BYTES).unwrap()
+    );
+    assert!(payload_length(header, MAX_JSON_FRAME_BYTES).is_err());
+    assert!(
+        payload_length(
+            header_bytes(MAX_REQUEST_FRAME_BYTES + 1),
+            MAX_REQUEST_FRAME_BYTES
+        )
+        .is_err()
+    );
 }

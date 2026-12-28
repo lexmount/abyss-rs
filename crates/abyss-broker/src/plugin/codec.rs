@@ -68,19 +68,54 @@ pub(super) struct EncodedFrame {
     payload: Vec<u8>,
 }
 
+/// Stop before allocating an entire over-limit context. Escaped strings can
+/// expand sixfold even before structured fields are included.
+struct FrameBuffer {
+    bytes: Vec<u8>,
+    length: u32,
+    maximum: u32,
+}
+
+impl io::Write for FrameBuffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.length = self
+            .length
+            .saturating_add(u32::try_from(bytes.len()).unwrap_or(u32::MAX));
+        if self.length > self.maximum {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 impl EncodedFrame {
-    pub(super) fn new<T: Serialize + ?Sized>(value: &T) -> Result<Self, PluginFrameError> {
-        let payload =
-            serde_json::to_vec(value).map_err(|source| PluginFrameError::Json { source })?;
-        let length =
-            u32::try_from(payload.len()).map_err(|_| PluginFrameError::PayloadTooLarge {
-                length: u32::MAX,
-                maximum: MAX_JSON_FRAME_BYTES,
-            })?;
-        validate_payload_length(length)?;
+    pub(super) fn new<T: Serialize + ?Sized>(
+        value: &T,
+        maximum: u32,
+    ) -> Result<Self, PluginFrameError> {
+        let mut buffer = FrameBuffer {
+            bytes: Vec::new(),
+            length: 0,
+            maximum,
+        };
+        serde_json::to_writer(&mut buffer, value).map_err(|source| {
+            if source.io_error_kind() == Some(io::ErrorKind::FileTooLarge) {
+                PluginFrameError::PayloadTooLarge {
+                    length: buffer.length,
+                    maximum,
+                }
+            } else {
+                PluginFrameError::Json { source }
+            }
+        })?;
         Ok(Self {
-            header: header_bytes(length),
-            payload,
+            header: header_bytes(buffer.length),
+            payload: buffer.bytes,
         })
     }
 
@@ -111,7 +146,9 @@ where
     W: AsyncWrite + Send + Unpin,
     T: Serialize + Sync + ?Sized,
 {
-    EncodedFrame::new(value)?.write(writer).await
+    EncodedFrame::new(value, MAX_JSON_FRAME_BYTES)?
+        .write(writer)
+        .await
 }
 
 async fn read_header<R>(
@@ -185,6 +222,19 @@ mod tests {
     use tokio::io::{AsyncWriteExt as _, duplex};
 
     use super::{PluginFrameError, header_bytes, read_payload, write_json};
+
+    #[test]
+    fn bounds_encoded_json_including_escapes_before_writing() {
+        let value = "\0";
+        assert_eq!(
+            super::EncodedFrame::new(value, 8).unwrap().payload,
+            br#""\u0000""#
+        );
+        assert!(matches!(
+            super::EncodedFrame::new(value, 7),
+            Err(PluginFrameError::PayloadTooLarge { maximum: 7, .. })
+        ));
+    }
 
     #[tokio::test]
     async fn round_trips_one_length_prefixed_json_payload() {

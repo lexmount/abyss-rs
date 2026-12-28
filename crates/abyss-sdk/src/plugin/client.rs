@@ -9,6 +9,7 @@ use std::{
 };
 
 use abyss_plugin_protocol::{
+    MAX_JSON_FRAME_BYTES, MAX_REQUEST_FRAME_BYTES,
     event::AgentEvent,
     inspection::{
         AgentRequestContext, AgentResponseContext, PluginCapability, RequestDecision,
@@ -337,7 +338,7 @@ impl AgentEventStream {
             if state.terminated {
                 return None;
             }
-            match read_stream_message(state.stream.as_mut().get_mut()).await {
+            match read_stream_message(state.stream.as_mut().get_mut(), MAX_JSON_FRAME_BYTES).await {
                 Ok(BrokerMessage::AgentEvent { event }) => Some((
                     Ok(Arc::try_unwrap(event).expect("decoded event has one owner")),
                     state,
@@ -384,17 +385,29 @@ impl Stream for AgentEventStream {
     }
 }
 
-async fn read_stream_message<S>(stream: &mut S) -> Result<BrokerMessage, BrokerPluginError>
+async fn read_stream_message<S>(
+    stream: &mut S,
+    maximum: u32,
+) -> Result<BrokerMessage, BrokerPluginError>
 where
     S: AsyncRead + Unpin + ?Sized,
 {
-    let payload = codec::read_payload(stream)
+    let payload = codec::read_bounded_payload(stream, maximum)
         .await?
         .ok_or(BrokerPluginError::UnexpectedEof)?;
-    serde_json::from_slice(&payload).map_err(|source| BrokerPluginError::Decode {
+    let message = serde_json::from_slice(&payload).map_err(|source| BrokerPluginError::Decode {
         phase: "event stream frame",
         source,
-    })
+    })?;
+    // A mixed subscription still uses the ordinary limit for events and replies.
+    if u32::try_from(payload.len()).unwrap_or(u32::MAX) > MAX_JSON_FRAME_BYTES
+        && !matches!(message, BrokerMessage::InspectRequest { .. })
+    {
+        return Err(BrokerPluginError::Frame(
+            "only inspect_request may exceed the default frame limit".to_owned(),
+        ));
+    }
+    Ok(message)
 }
 
 /// Plugin with a typed request handler, using the existing local connection.
@@ -466,6 +479,12 @@ where
         D: std::fmt::Display,
     {
         let mut capabilities = vec![self.capability];
+        let maximum = if self.capability == PluginCapability::AgentRequest {
+            capabilities.push(PluginCapability::LargeRequestFrames);
+            MAX_REQUEST_FRAME_BYTES
+        } else {
+            MAX_JSON_FRAME_BYTES
+        };
         if events.is_some() {
             capabilities.push(PluginCapability::AgentEvents);
         }
@@ -475,7 +494,7 @@ where
         ready();
         loop {
             // Keep one framed read alive while completed callbacks write their replies.
-            let incoming = read_stream_message(&mut reader);
+            let incoming = read_stream_message(&mut reader, maximum);
             tokio::pin!(incoming);
             let message = loop {
                 tokio::select! {
@@ -537,6 +556,25 @@ mod tests {
     use super::BrokerPlugin;
     use crate::plugin::codec::{read_payload, write_json};
 
+    #[tokio::test]
+    #[expect(
+        clippy::big_endian_bytes,
+        reason = "Plugin frames carry big-endian lengths"
+    )]
+    async fn mixed_session_rejects_oversized_events_before_dispatch() {
+        let size = abyss_plugin_protocol::MAX_JSON_FRAME_BYTES + 1;
+        let mut frame = size.to_be_bytes().to_vec();
+        frame.extend_from_slice(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/broker-plugin-protocol/v1/fixtures/agent-event-frame.json"
+        )));
+        // Valid JSON with trailing whitespace exercises the actual wire length.
+        frame.resize(usize::try_from(size).unwrap().saturating_add(4), b' ');
+        let result =
+            super::read_stream_message(&mut frame.as_slice(), super::MAX_REQUEST_FRAME_BYTES).await;
+        assert!(matches!(result, Err(super::BrokerPluginError::Frame(_))));
+    }
+
     #[cfg(unix)]
     fn handler_decisions() -> [crate::plugin::RequestDecision; 3] {
         use crate::plugin::{AuthTokenScheme, ModifyAction, RequestDecision};
@@ -571,7 +609,10 @@ mod tests {
             };
             assert_eq!(
                 hello.capabilities,
-                vec![abyss_plugin_protocol::inspection::PluginCapability::AgentRequest]
+                vec![
+                    abyss_plugin_protocol::inspection::PluginCapability::AgentRequest,
+                    abyss_plugin_protocol::inspection::PluginCapability::LargeRequestFrames
+                ]
             );
             write_json(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()))
                 .await

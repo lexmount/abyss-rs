@@ -16,6 +16,8 @@ pub enum PluginCapability {
     AgentEvents,
     /// Decide on complete plaintext requests before forwarding.
     AgentRequest,
+    /// Accept expanded `inspect_request` frames alongside `AgentRequest`.
+    LargeRequestFrames,
     /// Decide on parsed Agent responses before delivery.
     AgentResponse,
 }

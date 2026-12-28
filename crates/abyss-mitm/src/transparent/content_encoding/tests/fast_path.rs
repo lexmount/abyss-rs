@@ -4,7 +4,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use super::super::*;
 use super::PAYLOAD;
-use crate::{FlowContext, OriginalDestination, TransparentProtocol};
+use crate::{DEFAULT_MAX_HTTP1_BODY_BYTES, FlowContext, OriginalDestination, TransparentProtocol};
 
 #[test]
 fn identity_captures_reuse_the_existing_json_view() {
@@ -147,6 +147,28 @@ fn identity_fast_path_preserves_truncation_and_enforces_smaller_limits() {
 }
 
 #[test]
+fn only_extended_inspection_gets_more_decode_time() {
+    let capture = CapturedBody::from_bytes(Bytes::from_static(PAYLOAD));
+    let observation = capture.clone().with_decode_limit(usize::MAX);
+    let ordinary = capture
+        .clone()
+        .with_inspection_limit(DEFAULT_MAX_HTTP1_BODY_BYTES);
+    let extended = capture.with_inspection_limit(64 * 1024 * 1024);
+    assert_eq!(
+        ContentDecoder::time_budget(&observation),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        ContentDecoder::time_budget(&ordinary),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        ContentDecoder::time_budget(&extended),
+        Duration::from_secs(8)
+    );
+}
+
+#[test]
 fn custom_capture_limit_cannot_bypass_the_observation_hard_cap() {
     let mut exchange = exchange();
     *exchange.response.body_mut() =
@@ -162,6 +184,28 @@ fn custom_capture_limit_cannot_bypass_the_observation_hard_cap() {
         decoded.response.body().decoding_status(),
         BodyDecodingStatus::Truncated
     );
+}
+
+#[test]
+fn inspected_large_decoded_request_remains_complete_for_observation() {
+    let mut exchange = exchange();
+    let size = DEFAULT_MAX_HTTP1_BODY_BYTES.saturating_add(1);
+    let encoded = super::encode("zstd", &vec![b'x'; size]);
+    exchange
+        .request
+        .headers_mut()
+        .insert(CONTENT_ENCODING, "zstd".parse().unwrap());
+    *exchange.request.body_mut() =
+        CapturedBody::from_bytes(encoded.into()).with_inspection_limit(size);
+    let (head, mut body) = exchange.request.into_parts();
+    ContentDecoder::decode_body(&head.headers, &mut body, false);
+    assert_eq!(body.decoding_status(), BodyDecodingStatus::Complete);
+    assert_eq!(body.bytes().len(), size);
+    body.extensions_mut().insert(42_u32);
+    exchange.request = http::Request::from_parts(head, body);
+    assert!(!ContentDecoder::requires_processing(&exchange));
+    let observed = ContentDecoder::decode_exchange(exchange);
+    assert_eq!(observed.request.body().extensions().get::<u32>(), Some(&42));
 }
 
 fn exchange() -> HttpExchange {

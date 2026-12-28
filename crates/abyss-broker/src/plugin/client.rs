@@ -61,20 +61,21 @@ impl PluginClient {
     /// Submits already parsed context to one selected participant.
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "five seconds per live local session cannot exhaust Instant's range"
+        reason = "at most fifteen seconds per live local session cannot exhaust Instant's range"
     )]
     pub(crate) async fn inspect(
         &self,
         participant: InspectionParticipant,
         context: impl Into<InspectionContext>,
     ) -> Result<InspectionDecision, InspectionError> {
-        let first_deadline = Instant::now() + DECISION_TIMEOUT;
+        let context = context.into();
+        let first_deadline = Instant::now() + decision_timeout(&context);
         let (reply, response) = oneshot::channel();
         timeout_at(first_deadline, async {
             self.commands
                 .send(PluginCommand::InspectRequest {
                     participant,
-                    context: context.into(),
+                    context,
                     first_deadline,
                     reply,
                 })
@@ -85,6 +86,21 @@ impl PluginClient {
         .await
         .map_err(|_| InspectionError::Unavailable)?
     }
+}
+
+/// Encoding the decoded body and its projections, sending them and parsing
+/// them in the SDK all consume this same deadline. Only large request content
+/// gets extra time. Response decisions retain their existing deadline.
+fn decision_timeout(context: &InspectionContext) -> std::time::Duration {
+    use abyss_plugin_protocol::inspection::DecodedContent;
+
+    if let InspectionContext::Request(request) = context
+        && let DecodedContent::Utf8(content) | DecodedContent::Base64(content) = &request.body
+        && content.len() > abyss_mitm::DEFAULT_MAX_HTTP1_BODY_BYTES
+    {
+        return std::time::Duration::from_secs(15);
+    }
+    DECISION_TIMEOUT
 }
 
 impl AgentEventSink for PluginClient {
@@ -104,6 +120,55 @@ impl AgentEventSink for PluginClient {
 mod tests {
     use super::*;
 
+    fn request_context() -> Arc<abyss_plugin_protocol::inspection::AgentRequestContext> {
+        let message = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../specs/broker-plugin-protocol/v1/fixtures/inspect-request.json"
+        )))
+        .unwrap();
+        let abyss_plugin_protocol::message::BrokerMessage::InspectRequest { context } = message
+        else {
+            panic!("fixture");
+        };
+        context
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn large_request_deadline_is_finite_and_includes_queueing() {
+        let (commands, mut receiver) = mpsc::channel(1);
+        let (_participants, snapshot) = watch::channel(Arc::from([Uuid::new_v4()]));
+        let client = PluginClient::new(
+            commands,
+            snapshot.clone(),
+            snapshot,
+            crate::traffic::ObservedAgents::default(),
+        );
+        let mut context = request_context();
+        for (size, seconds) in [(16 * 1024 * 1024, 5), (16 * 1024 * 1024 + 1, 15)] {
+            Arc::get_mut(&mut context).unwrap().body =
+                abyss_plugin_protocol::inspection::DecodedContent::Utf8("x".repeat(size));
+            let participant = client
+                .inspection_plan()
+                .unwrap()
+                .participants()
+                .next()
+                .unwrap();
+            let started = Instant::now();
+            assert_eq!(
+                client.inspect(participant, context.clone()).await,
+                Err(InspectionError::Unavailable)
+            );
+            assert_eq!(
+                Instant::now() - started,
+                std::time::Duration::from_secs(seconds)
+            );
+            let PluginCommand::InspectRequest { reply, .. } = receiver.try_recv().unwrap() else {
+                panic!("inspection");
+            };
+            assert!(reply.is_closed());
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn event_publication_is_best_effort_and_inspection_queueing_has_a_deadline() {
         let (commands, mut receiver) = mpsc::channel(1);
@@ -117,15 +182,7 @@ mod tests {
             client.publish(event).await.unwrap();
         }
         assert_eq!(&*observed.names(), &["hermes", "codex"]);
-        let message = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../specs/broker-plugin-protocol/v1/fixtures/inspect-request.json"
-        )))
-        .unwrap();
-        let abyss_plugin_protocol::message::BrokerMessage::InspectRequest { context } = message
-        else {
-            panic!("fixture");
-        };
+        let context = request_context();
         let started = Instant::now();
         assert_eq!(
             client

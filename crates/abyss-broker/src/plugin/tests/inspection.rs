@@ -170,6 +170,45 @@ async fn waiting_inspections_do_not_block_events_new_connections_or_other_decisi
 }
 
 #[tokio::test]
+async fn oversized_observation_keeps_the_inspector_connected_for_the_next_block() {
+    let server = Server::start().await;
+    let mut plugin = connect_capabilities(
+        &server.endpoint,
+        "both",
+        vec![
+            PluginCapability::AgentRequest,
+            PluginCapability::LargeRequestFrames,
+            PluginCapability::AgentEvents,
+        ],
+    )
+    .await;
+    let event = || {
+        serde_json::from_str::<abyss_plugin_protocol::event::AgentEvent>(include_str!(
+            "../fixtures/agent-event.json"
+        ))
+        .unwrap()
+    };
+    let mut oversized = event();
+    let limit = usize::try_from(abyss_plugin_protocol::MAX_JSON_FRAME_BYTES).unwrap();
+    oversized.conversation.as_mut().unwrap().entries[0].text = "x".repeat(limit);
+    server.client.publish(oversized).await.unwrap();
+
+    // A subsequent event on the same stream is an ordering barrier. It also
+    // proves that the skipped event did not leave a partial frame behind.
+    server.client.publish(event()).await.unwrap();
+    let received: serde_json::Value = read_json(&mut plugin).await;
+    assert_eq!(received["event_id"], "evt-123");
+    let next = server.inspect("after-oversize");
+    let request = receive_request(&mut plugin).await;
+    reply(&mut plugin, &request.request_id, false).await;
+    assert_eq!(
+        next.await.unwrap(),
+        Ok(InspectionDecision::Block("Test policy".to_owned()))
+    );
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn reconnect_cannot_replace_a_selected_session_and_shutdown_wakes_callers() {
     let server = Server::start().await;
     let plugin = connect_capabilities(

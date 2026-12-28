@@ -52,7 +52,7 @@ class AgentEventStream(Iterator[AgentEvent]):
             raise StopIteration
         try:
             while True:
-                frame = read_json_frame(self._transport)
+                frame = read_json_frame(self._transport, large_requests=self._inspect is not None)
                 if frame is None:
                     if self._callback_error is not None:
                         raise self._callback_error
@@ -68,7 +68,7 @@ class AgentEventStream(Iterator[AgentEvent]):
                     raise BrokerPluginError("broker session frame must be an object")
                 if frame.get("type") == "agent_event":
                     return AgentEvent.from_dict(frame["event"])
-                if frame.get("type") == "inspect_request" and self._inspect:
+                if frame.get("type") == "inspect_request" and self._inspect is not None:
                     context = AgentRequestContext.from_dict(frame["context"])
                     self._reply(context.request_id, self._inspect(context))
                 elif frame.get("type") == "inspect_agent_response" and self._workers:
@@ -150,7 +150,11 @@ class BrokerPlugin:
                     "protocol_version": 1,
                     "plugin_id": self._plugin_id,
                     "capabilities": (["agent_events"] if self._events else [])
-                    + (["agent_request"] if self._inspect else [])
+                    + (
+                        ["agent_request", "large_request_frames"]
+                        if self._inspect is not None
+                        else []
+                    )
                     + (["agent_response"] if self._response else []),
                 },
             )

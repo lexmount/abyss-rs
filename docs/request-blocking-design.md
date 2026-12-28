@@ -273,7 +273,7 @@ the complete available context and implement their own model, Harness, content,
 or contextual applicability logic. Unknown Harnesses/protocols still reach
 selected inspection plugins with explicit parsing status.
 
-Reuse existing body/decode and plugin frame limits as the initial bounds. Full
+Use the [inspected request and plugin frame budgets](fix-codex-large-request-413.md). Full
 content must fit; an observation prefix is not a valid inspection payload.
 The serialized context and request projection must also fit the existing IPC
 frame limit; do not omit content to make a decision request fit.
@@ -770,8 +770,9 @@ through a bounded session channel instead of the best-effort event broadcast.
 Associate each pending request with a oneshot reply and its session. This permits
 concurrent request IDs without holding a mutex across I/O or a decision await.
 
-The internal five-second deadline per selected session covers queueing,
-transmission, and the reply. Server command queueing consumes the first session's
+Each selected session has five seconds for queueing, encoding, transmission
+and the reply. A request with more than 16 MiB of UTF-8 or Base64 content
+gets fifteen seconds per session. Server command queueing consumes that same
 budget. Dropping the caller's reply receiver cancels the server inspection task;
 server shutdown drops queued replies and stops active tasks before closing sessions. A
 selected session's full queue, disconnect, timeout, malformed reply, or handler
@@ -942,7 +943,7 @@ An Agent plugin rejection uses request correlation and a separate error code:
 
 Within the Agent path, distinguish a policy rejection from inability to inspect.
 Failure of a selected plugin call returns broker-origin `503` with `inspection_unavailable`;
-an oversized inspected request returns `413` with `inspection_limit_exceeded`.
+an oversized inspected request returns `413` with `inspection_body_too_large`.
 Invalid framing/content encoding uses an appropriate `400`/`415` error with the
 same broker identity and request correlation. None of these outcomes forwards
 the protected request.

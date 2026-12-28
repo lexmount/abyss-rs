@@ -9,5 +9,8 @@ pub mod message;
 pub mod process;
 pub mod upstream_proxy;
 
-/// Maximum UTF-8 JSON payload accepted in one version 1 frame.
+/// Default UTF-8 JSON payload limit for version 1 frames.
 pub const MAX_JSON_FRAME_BYTES: u32 = 64 * 1024 * 1024;
+
+/// Opt-in broker-to-inspector limit for the full body, JSON and projection.
+pub const MAX_REQUEST_FRAME_BYTES: u32 = 256 * 1024 * 1024;
