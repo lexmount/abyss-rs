@@ -100,15 +100,16 @@ where
         prefetch: Vec<u8>,
         role: Role,
         direction: WebSocketDirection,
+        limit: Option<usize>,
     ) -> Self {
+        let mut config = WebSocketConfig::default();
+        if let Some(bytes) = limit {
+            config.max_frame_size = Some(bytes);
+            config.max_message_size = Some(bytes);
+        }
         Self {
-            stream: WebSocketStream::from_partially_read(
-                stream,
-                prefetch,
-                role,
-                Some(WebSocketConfig::default()),
-            )
-            .await,
+            stream: WebSocketStream::from_partially_read(stream, prefetch, role, Some(config))
+                .await,
             direction,
         }
     }
@@ -267,6 +268,7 @@ where
         client_prefetch,
         Role::Server,
         WebSocketDirection::ClientToServer,
+        control.websocket_request_bytes(&upgrade.request),
     )
     .await;
     let mut upstream_ws = DecodedWebSocketStream::from_partially_read(
@@ -274,6 +276,7 @@ where
         upstream_prefetch,
         Role::Client,
         WebSocketDirection::ServerToClient,
+        None,
     )
     .await;
     let outcome = run_websocket_select_loop(

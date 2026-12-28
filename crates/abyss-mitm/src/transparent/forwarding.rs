@@ -95,6 +95,18 @@ pub trait RequestForwardingControl: Send + Sync {
     /// Only applies when a plan is selected, never to streaming or responses.
     const HTTP_INSPECTION_BYTES: Option<usize> = None;
 
+    /// Choose the wire and decode bound using the original request head.
+    /// Called only for selected HTTP requests, before any plugin edits.
+    fn http_inspection_bytes(&self, _head: &Request<()>) -> Option<usize> {
+        Self::HTTP_INSPECTION_BYTES
+    }
+
+    /// Optional limit for client frames and reassembled data on this upgrade.
+    /// Server messages and ordinary upgrades keep the transport defaults.
+    fn websocket_request_bytes(&self, _head: &Request<()>) -> Option<usize> {
+        None
+    }
+
     /// Returns a snapshot when inspection is active. `None` keeps streaming.
     fn plan(&self) -> Option<Self::Plan>;
 
@@ -128,8 +140,14 @@ pub trait RequestForwardingControl: Send + Sync {
 }
 
 /// Unextended controls retain the observation decoder's hard cap.
-pub(super) fn inspection_limit<C: RequestForwardingControl>(capture: usize) -> usize {
-    C::HTTP_INSPECTION_BYTES.unwrap_or_else(|| capture.min(super::DEFAULT_MAX_HTTP1_BODY_BYTES))
+pub(super) fn inspection_limit<C: RequestForwardingControl>(
+    control: &C,
+    head: &Request<()>,
+    capture: usize,
+) -> usize {
+    control
+        .http_inspection_bytes(head)
+        .unwrap_or_else(|| capture.min(super::DEFAULT_MAX_HTTP1_BODY_BYTES))
 }
 
 /// Decode both sides with the same bounded decoder as the observation worker.

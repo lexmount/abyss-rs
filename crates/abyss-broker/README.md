@@ -109,8 +109,9 @@ upstream connection after inspection, using the host selected for that request.
 When the client offers HTTP/2, TLS protocol negotiation can open the default
 upstream connection earlier. All selected plugins must allow. A block returns `403 agent_request_blocked`,
 and a selected plugin's failure or timeout returns `503 inspection_unavailable`.
-Each decision gets five seconds, or fifteen for requests with more than 16 MiB
-of UTF-8 or Base64 content.
+Each decision gets five seconds, fifteen above 16 MiB and sixty above
+64 MiB of UTF-8 or Base64 request content. See the
+[route limits and upgrade order](../../docs/provider-request-limits.md).
 WebSocket decisions close with 1008 or 1011 respectively. Without connected inspectors,
 the existing streaming path is used. Network passthrough remains opaque and never
 enters Agent inspection.

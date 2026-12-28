@@ -164,7 +164,7 @@ export class BrokerPlugin {
           ...(this.#events ? ["agent_events"] : []),
           ...(this.#inspect === undefined
             ? []
-            : ["agent_request", "large_request_frames"]),
+            : ["agent_request", "large_request_frames", "request_body_stream"]),
         ],
         protocol_version: 1,
         plugin_id: this.#consumerId,

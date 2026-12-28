@@ -131,7 +131,7 @@ where
                     request = requests.recv(), if registration_ref.is_some() => {
                         let Some(context) = request else { break; };
                         if registration_ref.is_some_and(|registration| registration.session.is_pending(&context.request_id)) {
-                            context.frame.write(&mut writer).await?;
+                            context.write(&mut writer).await?;
                         }
                     }
                     event = events.recv(), if hello.capabilities.contains(&PluginCapability::AgentEvents) => {
@@ -223,6 +223,20 @@ where
             self.reject(
                 BrokerErrorCode::InvalidHandshake,
                 "large_request_frames requires agent_request",
+            )
+            .await?;
+            return Ok(None);
+        }
+        if hello
+            .capabilities
+            .contains(&PluginCapability::RequestBodyStream)
+            && !hello
+                .capabilities
+                .contains(&PluginCapability::LargeRequestFrames)
+        {
+            self.reject(
+                BrokerErrorCode::InvalidHandshake,
+                "request_body_stream requires large_request_frames",
             )
             .await?;
             return Ok(None);

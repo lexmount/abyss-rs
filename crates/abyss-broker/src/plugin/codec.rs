@@ -123,21 +123,30 @@ impl EncodedFrame {
         &self,
         writer: &mut W,
     ) -> Result<(), PluginFrameError> {
-        writer
-            .write_all(&self.header)
-            .await
-            .map_err(|source| PluginFrameError::Io {
-                operation: "write plugin frame header",
-                source,
-            })?;
-        writer
-            .write_all(&self.payload)
-            .await
-            .map_err(|source| PluginFrameError::Io {
-                operation: "write plugin frame payload",
-                source,
-            })
+        write_section(writer, &self.header, &self.payload).await
     }
+}
+
+/// Write a prevalidated section without copying a large body into a JSON string.
+pub(super) async fn write_section<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    header: &[u8; FRAME_HEADER_BYTES],
+    bytes: &[u8],
+) -> Result<(), PluginFrameError> {
+    writer
+        .write_all(header)
+        .await
+        .map_err(|source| PluginFrameError::Io {
+            operation: "write plugin frame header",
+            source,
+        })?;
+    writer
+        .write_all(bytes)
+        .await
+        .map_err(|source| PluginFrameError::Io {
+            operation: "write plugin frame payload",
+            source,
+        })
 }
 
 /// Serializes and writes one protocol payload.
@@ -192,7 +201,7 @@ fn payload_length(header: [u8; FRAME_HEADER_BYTES]) -> Result<usize, PluginFrame
     clippy::big_endian_bytes,
     reason = "the published plugin protocol defines a big-endian u32 length"
 )]
-const fn header_bytes(payload_length: u32) -> [u8; FRAME_HEADER_BYTES] {
+pub(super) const fn header_bytes(payload_length: u32) -> [u8; FRAME_HEADER_BYTES] {
     payload_length.to_be_bytes()
 }
 

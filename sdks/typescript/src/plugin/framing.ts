@@ -7,6 +7,8 @@ import { BrokerPluginError } from "./errors.js";
 const FRAME_HEADER_BYTES = 4;
 const MAX_JSON_FRAME_BYTES = 64 * 1024 * 1024;
 const MAX_REQUEST_FRAME_BYTES = 256 * 1024 * 1024;
+const MAX_STREAM_BODY_BYTES = 512_000_000;
+const MAX_STREAM_PROJECTION_BYTES = 528_000_000;
 
 export async function writeJsonFrame(
   socket: Socket,
@@ -35,8 +37,103 @@ export async function* readJsonFrames(
   socket: Socket,
   largeRequests = false,
 ): AsyncGenerator<unknown> {
-  // The first frame is always a handshake. The extension applies only once
-  // the client accepts it and resumes this iterator for the session.
+  const parts = readSections(socket);
+  let maximum = MAX_JSON_FRAME_BYTES;
+  try {
+    while (true) {
+      const next = await parts.next(maximum);
+      if (next.done) return;
+      const frame = decodeJson(decodeText(next.value));
+      const kind = isObject(frame) ? frame.type : undefined;
+      if (
+        next.value.length > MAX_JSON_FRAME_BYTES &&
+        kind !== "inspect_request"
+      ) {
+        throw new BrokerPluginError(
+          "only inspect_request may exceed the default frame limit",
+        );
+      }
+      if (isObject(frame) && kind === "inspect_request_stream") {
+        if (maximum !== MAX_REQUEST_FRAME_BYTES) {
+          throw new BrokerPluginError("unexpected request stream");
+        }
+        yield await readRequestParts(parts, frame);
+      } else {
+        yield frame;
+      }
+      // Only extend the limit after the caller accepts the handshake.
+      if (largeRequests) maximum = MAX_REQUEST_FRAME_BYTES;
+    }
+  } finally {
+    await parts.return();
+  }
+}
+
+type Sections = AsyncGenerator<Buffer, void, number>;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeText(section: Buffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      section,
+    );
+  } catch {
+    throw new BrokerPluginError("invalid UTF-8 plugin payload");
+  }
+}
+
+function decodeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new BrokerPluginError("decode broker plugin JSON frame");
+  }
+}
+
+async function readPart(parts: Sections, maximum: number): Promise<string> {
+  const next = await parts.next(maximum);
+  if (next.done) throw new BrokerPluginError("incomplete request stream");
+  return decodeText(next.value);
+}
+
+async function readRequestParts(
+  parts: Sections,
+  frame: Record<string, unknown>,
+) {
+  const context = frame.context;
+  if (
+    !isObject(context) ||
+    !isObject(context.body) ||
+    context.body.encoding !== "utf8" ||
+    context.body.content !== "" ||
+    context.json !== null ||
+    context.agent !== null ||
+    typeof frame.parse_json !== "boolean"
+  )
+    throw new BrokerPluginError("invalid request stream metadata");
+  const body = await readPart(parts, MAX_STREAM_BODY_BYTES);
+  context.body.content = body;
+  if (frame.parse_json) {
+    const value = decodeJson(body.trim());
+    if (value === null || typeof value !== "object") {
+      throw new BrokerPluginError("expected a JSON object or array");
+    }
+    context.json = value;
+  }
+  const projection = decodeJson(
+    await readPart(parts, MAX_STREAM_PROJECTION_BYTES),
+  );
+  if (projection !== null && !isObject(projection)) {
+    throw new BrokerPluginError("invalid request projection");
+  }
+  context.agent = projection;
+  return { type: "inspect_request", context };
+}
+
+async function* readSections(socket: Socket): Sections {
   let maximum = MAX_JSON_FRAME_BYTES;
   // Fill each frame once. Concatenating the growing prefix for every socket
   // chunk can exhaust the inspection deadline before a large callback runs.
@@ -64,28 +161,8 @@ export async function* readJsonFrames(
         target = Buffer.allocUnsafe(length);
         if (length > 0) continue;
       }
-      let frame: unknown;
-      try {
-        frame = JSON.parse(target.toString("utf8"));
-      } catch (error) {
-        throw new BrokerPluginError("decode broker plugin JSON frame", {
-          cause: error,
-        });
-      }
-      if (
-        target.length > MAX_JSON_FRAME_BYTES &&
-        (typeof frame !== "object" ||
-          frame === null ||
-          !("type" in frame) ||
-          frame.type !== "inspect_request")
-      ) {
-        throw new BrokerPluginError(
-          "only inspect_request may exceed the default frame limit",
-        );
-      }
+      maximum = yield target;
       target = header;
-      yield frame;
-      if (largeRequests) maximum = MAX_REQUEST_FRAME_BYTES;
     }
   }
   if (target !== header || filled !== 0) {

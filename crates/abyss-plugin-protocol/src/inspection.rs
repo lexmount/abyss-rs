@@ -18,6 +18,8 @@ pub enum PluginCapability {
     AgentRequest,
     /// Accept expanded `inspect_request` frames alongside `AgentRequest`.
     LargeRequestFrames,
+    /// Accept a request metadata frame followed by content and projection.
+    RequestBodyStream,
     /// Decide on parsed Agent responses before delivery.
     AgentResponse,
 }

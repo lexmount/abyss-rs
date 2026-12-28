@@ -20,7 +20,7 @@ use tokio::{
 };
 
 pub use client::PluginClient;
-pub use message::{InspectionDecision, InspectionError, InspectionPlan};
+pub use message::{InspectionContext, InspectionDecision, InspectionError, InspectionPlan};
 
 use self::{
     inspection::InspectionTask,

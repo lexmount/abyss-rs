@@ -407,7 +407,72 @@ where
             "only inspect_request may exceed the default frame limit".to_owned(),
         ));
     }
+    if let BrokerMessage::InspectRequestStream {
+        context,
+        parse_json,
+    } = message
+    {
+        if maximum != MAX_REQUEST_FRAME_BYTES {
+            return Err(BrokerPluginError::Frame(
+                "unexpected request stream".to_owned(),
+            ));
+        }
+        return read_request_parts(stream, context, parse_json).await;
+    }
     Ok(message)
+}
+
+/// Reconstruct the ordinary callback only after every part has arrived.
+async fn read_request_parts<S: AsyncRead + Unpin + ?Sized>(
+    stream: &mut S,
+    context: Arc<AgentRequestContext>,
+    parse_json: bool,
+) -> Result<BrokerMessage, BrokerPluginError> {
+    use abyss_plugin_protocol::{
+        MAX_STREAM_BODY_BYTES, MAX_STREAM_PROJECTION_BYTES, inspection::DecodedContent,
+    };
+
+    let mut context = Arc::try_unwrap(context).expect("decoded metadata has one owner");
+    if !matches!(&context.body, DecodedContent::Utf8(text) if text.is_empty())
+        || context.json.is_some()
+        || context.agent.is_some()
+    {
+        return Err(BrokerPluginError::Frame(
+            "invalid request stream metadata".to_owned(),
+        ));
+    }
+    let bytes = codec::read_bounded_payload(stream, MAX_STREAM_BODY_BYTES)
+        .await?
+        .ok_or(BrokerPluginError::UnexpectedEof)?;
+    let body = String::from_utf8(bytes)
+        .map_err(|_| BrokerPluginError::Frame("invalid UTF-8 request body".to_owned()))?;
+    if parse_json {
+        let value: serde_json::Value =
+            serde_json::from_str(body.trim_ascii()).map_err(|source| {
+                BrokerPluginError::Decode {
+                    phase: "request body",
+                    source,
+                }
+            })?;
+        if !value.is_array() && !value.is_object() {
+            return Err(BrokerPluginError::Frame(
+                "expected a JSON object or array".to_owned(),
+            ));
+        }
+        context.json = Some(value);
+    }
+    context.body = DecodedContent::Utf8(body);
+    let projection = codec::read_bounded_payload(stream, MAX_STREAM_PROJECTION_BYTES)
+        .await?
+        .ok_or(BrokerPluginError::UnexpectedEof)?;
+    context.agent =
+        serde_json::from_slice(&projection).map_err(|source| BrokerPluginError::Decode {
+            phase: "request projection",
+            source,
+        })?;
+    Ok(BrokerMessage::InspectRequest {
+        context: Arc::new(context),
+    })
 }
 
 /// Plugin with a typed request handler, using the existing local connection.
@@ -481,6 +546,7 @@ where
         let mut capabilities = vec![self.capability];
         let maximum = if self.capability == PluginCapability::AgentRequest {
             capabilities.push(PluginCapability::LargeRequestFrames);
+            capabilities.push(PluginCapability::RequestBodyStream);
             MAX_REQUEST_FRAME_BYTES
         } else {
             MAX_JSON_FRAME_BYTES
@@ -575,6 +641,65 @@ mod tests {
         assert!(matches!(result, Err(super::BrokerPluginError::Frame(_))));
     }
 
+    #[tokio::test]
+    #[expect(
+        clippy::big_endian_bytes,
+        reason = "Plugin sections carry big-endian lengths"
+    )]
+    async fn request_stream_round_trip_requires_all_parts_and_negotiation() {
+        let request: BrokerMessage = serde_json::from_str(include_str!(
+            "../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-request.json"
+        ))
+        .unwrap();
+        let BrokerMessage::InspectRequest { ref context } = request else {
+            panic!("unexpected fixture")
+        };
+        let metadata = BrokerMessage::InspectRequestStream {
+            context: {
+                let mut header = serde_json::to_value(context).unwrap();
+                header["body"]["content"] = serde_json::json!("");
+                header["agent"] = serde_json::Value::Null;
+                header["json"] = serde_json::Value::Null;
+                std::sync::Arc::new(serde_json::from_value(header).unwrap())
+            },
+            parse_json: true,
+        };
+        let mut bytes = Vec::new();
+        write_json(&mut bytes, &metadata).await.unwrap();
+        let body = serde_json::to_vec(&context.json).unwrap();
+        bytes.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
+        bytes.extend_from_slice(&body);
+        let limit = super::MAX_REQUEST_FRAME_BYTES;
+        assert!(
+            super::read_stream_message(&mut bytes.as_slice(), limit)
+                .await
+                .is_err()
+        );
+        write_json(&mut bytes, &context.agent).await.unwrap();
+        assert!(
+            super::read_stream_message(
+                &mut bytes.as_slice(),
+                abyss_plugin_protocol::MAX_JSON_FRAME_BYTES
+            )
+            .await
+            .is_err()
+        );
+        let message = super::read_stream_message(&mut bytes.as_slice(), limit)
+            .await
+            .unwrap();
+        let BrokerMessage::InspectRequest { context: received } = message else {
+            panic!("unexpected message")
+        };
+        assert_eq!(received.json, context.json);
+        assert_eq!(
+            received.agent.as_ref().unwrap().model.as_deref(),
+            Some("gpt-test")
+        );
+        assert!(
+            matches!(&received.body, abyss_plugin_protocol::inspection::DecodedContent::Utf8(text) if text.as_bytes() == body)
+        );
+    }
+
     #[cfg(unix)]
     fn handler_decisions() -> [crate::plugin::RequestDecision; 3] {
         use crate::plugin::{AuthTokenScheme, ModifyAction, RequestDecision};
@@ -611,7 +736,8 @@ mod tests {
                 hello.capabilities,
                 vec![
                     abyss_plugin_protocol::inspection::PluginCapability::AgentRequest,
-                    abyss_plugin_protocol::inspection::PluginCapability::LargeRequestFrames
+                    abyss_plugin_protocol::inspection::PluginCapability::LargeRequestFrames,
+                    abyss_plugin_protocol::inspection::PluginCapability::RequestBodyStream
                 ]
             );
             write_json(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()))

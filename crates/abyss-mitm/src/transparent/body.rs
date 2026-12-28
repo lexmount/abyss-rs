@@ -1,6 +1,8 @@
 //! Raw HTTP capture and the separately decoded observation view.
 //! Original headers describe raw bytes; content decoding never changes wire traffic.
 
+use std::sync::Arc;
+
 use bytes::Bytes;
 use serde_json::Value;
 
@@ -49,7 +51,7 @@ pub struct CapturedBody {
     ///
     /// Non-JSON payloads stay available through `bytes`; hooks should treat this
     /// as optional enrichment rather than a replacement for the raw body.
-    json: Option<Value>,
+    json: Option<Arc<Value>>,
 }
 
 impl CapturedBody {
@@ -118,8 +120,8 @@ impl CapturedBody {
 
     /// Parsed JSON body when the payload is a JSON object or array.
     #[must_use]
-    pub const fn json(&self) -> Option<&Value> {
-        self.json.as_ref()
+    pub fn json(&self) -> Option<&Value> {
+        self.json.as_deref()
     }
 
     /// Consumer annotations retained with this decoded body for later observation.
@@ -194,12 +196,12 @@ impl CapturedBody {
     }
 }
 
-fn parse_json_body(bytes: &[u8]) -> Option<Value> {
+fn parse_json_body(bytes: &[u8]) -> Option<Arc<Value>> {
     let trimmed = trim_ascii_whitespace(bytes);
     if !matches!(trimmed.first(), Some(b'{' | b'[')) {
         return None;
     }
-    serde_json::from_slice(trimmed).ok()
+    serde_json::from_slice(trimmed).ok().map(Arc::new)
 }
 
 fn trim_ascii_whitespace(bytes: &[u8]) -> &[u8] {

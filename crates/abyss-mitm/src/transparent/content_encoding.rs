@@ -62,11 +62,12 @@ pub(super) struct ContentDecoder {
 }
 
 impl ContentDecoder {
-    /// The broker can inspect four times the default output. Give that work
-    /// a larger fixed bound, shared across all layers. Compressed length is
-    /// not a reliable estimate of the amount of data a codec must produce.
+    /// Bound all layers together. Compressed length does not predict the
+    /// amount of data a codec must produce for large inference requests.
     const fn time_budget(body: &CapturedBody) -> Duration {
-        if body.decode_limit > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES {
+        if body.decode_limit > 64 * 1024 * 1024 {
+            Duration::from_secs(60)
+        } else if body.decode_limit > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES {
             Duration::from_secs(8)
         } else {
             Duration::from_secs(2)

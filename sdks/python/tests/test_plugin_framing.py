@@ -46,3 +46,51 @@ class PluginFramingTests(unittest.TestCase):
                 sender.sendall(struct.pack(">I", len(payload)) + payload)
                 with self.assertRaisesRegex(BrokerPluginError, "only inspect_request"):
                     read_json_frame(SocketTransport(receiver), large_requests=True)
+
+    def test_request_stream_survives_adjacent_frames(self) -> None:
+        sender, receiver = socket.socketpair()
+        with sender, receiver:
+            self._request_metadata(sender)
+            body = b' {"input":"hello"}\n'
+            sender.sendall(struct.pack(">I", len(body)) + body)
+            write_json_frame(SocketTransport(sender), {"model": "test-model"})
+            write_json_frame(SocketTransport(sender), {"type": "broker_close"})
+            stream = SocketTransport(receiver)
+            message = read_json_frame(stream, large_requests=True)
+            self.assertEqual(message["type"], "inspect_request")
+            context = message["context"]
+            self.assertEqual(context["body"]["content"].encode(), body)
+            self.assertEqual(context["json"], {"input": "hello"})
+            self.assertEqual(context["agent"], {"model": "test-model"})
+            self.assertEqual(read_json_frame(stream), {"type": "broker_close"})
+
+    def test_invalid_request_parts(self) -> None:
+        for parts, enabled in (
+            (b"", False),
+            (struct.pack(">I", 512_000_001), True),
+            (struct.pack(">I", 2) + b"{}" + struct.pack(">I", 528_000_001), True),
+            (struct.pack(">I", 2) + b"{}", True),
+            (struct.pack(">I", 1) + b"\xff", True),
+        ):
+            sender, receiver = socket.socketpair()
+            with sender, receiver:
+                self._request_metadata(sender)
+                sender.sendall(parts)
+                sender.shutdown(socket.SHUT_WR)
+                with self.assertRaises(BrokerPluginError):
+                    read_json_frame(SocketTransport(receiver), large_requests=enabled)
+
+    @staticmethod
+    def _request_metadata(sender: socket.socket) -> None:
+        write_json_frame(
+            SocketTransport(sender),
+            {
+                "type": "inspect_request_stream",
+                "parse_json": True,
+                "context": {
+                    "body": {"encoding": "utf8", "content": ""},
+                    "json": None,
+                    "agent": None,
+                },
+            },
+        )

@@ -737,7 +737,7 @@ struct RequestRelay<'a> {
     max_body_bytes: usize,
     handle_expect_continue: bool,
     edited_head: bool,
-    retained: Option<(RetainedBody, BodyCapture)>,
+    retained: Option<(Bytes, BodyCapture)>,
 }
 
 impl<'a> RequestRelay<'a> {
@@ -833,7 +833,8 @@ impl<'a> RequestRelay<'a> {
         control: &C,
         plan: C::Plan,
     ) -> Result<(), LocalRejection> {
-        self.max_body_bytes = super::forwarding::inspection_limit::<C>(self.max_body_bytes);
+        self.max_body_bytes =
+            super::forwarding::inspection_limit(control, self.request, self.max_body_bytes);
         let (wire, mut capture) = self.retain_body(client).await?;
         capture.body = capture.body.with_inspection_limit(self.max_body_bytes);
         let capture = self.decode_body(capture).await?;
@@ -856,7 +857,7 @@ impl<'a> RequestRelay<'a> {
     fn apply(
         &mut self,
         result: RequestForwardingResult,
-        mut wire: RetainedBody,
+        mut wire: Bytes,
         mut capture: BodyCapture,
     ) {
         if let Some(head) = result.head {
@@ -864,7 +865,7 @@ impl<'a> RequestRelay<'a> {
             self.edited_head = true;
         }
         if let Some(body) = result.body {
-            wire.bytes = body.bytes().to_vec();
+            wire = body.bytes_ref().clone();
             capture.body = body;
         }
         capture.body.extensions_mut().extend(result.annotations);
@@ -927,9 +928,9 @@ impl<'a> RequestRelay<'a> {
         upstream: &mut W,
     ) -> Result<BodyCapture, TransparentFlowError> {
         if let Some((wire, mut capture)) = self.retained {
-            capture.forwarded_bytes = usize_to_u64(wire.bytes.len())?;
+            capture.forwarded_bytes = usize_to_u64(wire.len())?;
             upstream
-                .write_all(&wire.bytes)
+                .write_all(&wire)
                 .await
                 .map_err(|source| TransparentFlowError::Io {
                     operation: FlowOperation::WriteProviderRequestBody,
@@ -989,7 +990,7 @@ impl<'a> RequestRelay<'a> {
     async fn retain_body<R: AsyncRead + Unpin>(
         &self,
         client: &mut R,
-    ) -> Result<(RetainedBody, BodyCapture), LocalRejection> {
+    ) -> Result<(Bytes, BodyCapture), LocalRejection> {
         if matches!(self.framing, BodyFraming::ContentLength(length) if length > self.max_body_bytes)
         {
             return Err(self.reject(
@@ -998,10 +999,19 @@ impl<'a> RequestRelay<'a> {
                 "Request exceeds inspection limit",
             ));
         }
-        let mut wire = RetainedBody::new(self.max_body_bytes);
+        // Fixed-length bytes are already retained by the capture. Preserve a
+        // second wire representation only when it contains chunk framing.
+        let chunked = matches!(self.framing, BodyFraming::Chunked);
+        let mut wire = RetainedBody::new(
+            self.max_body_bytes
+                .saturating_add(self.max_body_bytes.div_ceil(64).max(MAX_HTTP1_HEADER_BYTES)),
+        );
+        let mut sink = tokio::io::sink();
+        let mut output: &mut (dyn AsyncWrite + Send + Unpin) =
+            if chunked { &mut wire } else { &mut sink };
         let read = forward_body(
             client,
-            &mut wire,
+            &mut output,
             self.framing,
             self.buffered_body,
             self.max_body_bytes,
@@ -1024,7 +1034,19 @@ impl<'a> RequestRelay<'a> {
                 self.reject(StatusCode::BAD_REQUEST, "invalid_request_body", "Incomplete or invalid request body")
             }
         })?;
-        Ok((wire, capture))
+        if capture.body.raw_truncated() {
+            return Err(self.reject(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "inspection_body_too_large",
+                "Request exceeds inspection limit",
+            ));
+        }
+        let bytes = if chunked {
+            Bytes::from(wire.bytes)
+        } else {
+            capture.body.encoded_bytes()
+        };
+        Ok((bytes, capture))
     }
 
     fn reject(

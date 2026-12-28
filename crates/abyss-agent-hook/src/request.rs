@@ -74,6 +74,24 @@ impl AgentRequestParser {
         config: &HarnessUsageConfig,
         request_id: String,
     ) -> AgentRequestContext {
+        let mut context = Self::project_prepared(parsed, request, config, request_id);
+        context.body = std::str::from_utf8(request.body.bytes()).map_or_else(
+            |_| DecodedContent::Base64(STANDARD.encode(request.body.bytes())),
+            |text| DecodedContent::Utf8(text.to_owned()),
+        );
+        context.json = request.body.json().cloned();
+        context
+    }
+
+    /// Build metadata and the normalized projection for a separately supplied
+    /// body. The caller must provide the original bytes before inspection.
+    #[must_use]
+    pub fn project_prepared(
+        parsed: &ParsedAgentRequest,
+        request: &RequestView<'_>,
+        config: &HarnessUsageConfig,
+        request_id: String,
+    ) -> AgentRequestContext {
         let json = request.body.json();
         let (sequence, message_type) = match request.transport {
             RequestTransport::Http => (1, None),
@@ -151,11 +169,8 @@ impl AgentRequestParser {
             sequence,
             message_type,
             headers: Self::headers(request),
-            body: std::str::from_utf8(request.body.bytes()).map_or_else(
-                |_| DecodedContent::Base64(STANDARD.encode(request.body.bytes())),
-                |text| DecodedContent::Utf8(text.to_owned()),
-            ),
-            json: json.cloned(),
+            body: DecodedContent::Utf8(String::new()),
+            json: None,
             parsing_status,
             harness,
             auth_token: None,

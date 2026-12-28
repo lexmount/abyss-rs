@@ -72,3 +72,61 @@ test("mixed subscribers reject large handshake and non-request frames", async ()
   stream.end(event);
   await assert.rejects(frames.next(), /only inspect_request/);
 });
+
+const metadata = {
+  type: "inspect_request_stream",
+  parse_json: true,
+  context: { body: { encoding: "utf8", content: "" }, json: null, agent: null },
+};
+
+function prefix(size) {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32BE(size);
+  return bytes;
+}
+
+test("request parts tolerate split headers and adjacent frames", async () => {
+  const stream = new PassThrough();
+  const frames = readJsonFrames(stream, true);
+  await writeJsonFrame(stream, { type: "broker_hello" });
+  await frames.next();
+  await writeJsonFrame(stream, metadata);
+  const next = frames.next();
+  const body = Buffer.from(' {"input":"hello"}\n');
+  stream.write(prefix(body.length).subarray(0, 2));
+  await new Promise((resolve) => setImmediate(resolve));
+  stream.write(prefix(body.length).subarray(2));
+  stream.write(body);
+  await writeJsonFrame(stream, { model: "test-model" });
+  await writeJsonFrame(stream, { type: "broker_close" });
+  stream.end();
+  assert.deepEqual((await next).value, {
+    type: "inspect_request",
+    context: {
+      body: { encoding: "utf8", content: body.toString() },
+      json: { input: "hello" },
+      agent: { model: "test-model" },
+    },
+  });
+  assert.deepEqual((await frames.next()).value, { type: "broker_close" });
+  assert.ok((await frames.next()).done);
+});
+
+test("request sections require negotiation, valid text and bounded lengths", async () => {
+  const body = Buffer.concat([prefix(2), Buffer.from("{}")]);
+  for (const [parts, enabled, error] of [
+    [[], false, /unexpected request stream/],
+    [[prefix(512_000_001)], true, /exceeds maximum 512000000/],
+    [[body, prefix(528_000_001)], true, /exceeds maximum 528000000/],
+    [[body], true, /incomplete request stream/],
+    [[prefix(1), Buffer.from([255])], true, /invalid UTF-8/],
+  ]) {
+    const stream = new PassThrough();
+    const frames = readJsonFrames(stream, enabled);
+    await writeJsonFrame(stream, { type: "broker_hello" });
+    await frames.next();
+    await writeJsonFrame(stream, metadata);
+    stream.end(Buffer.concat(parts));
+    await assert.rejects(frames.next(), error);
+  }
+});

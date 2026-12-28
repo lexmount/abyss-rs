@@ -110,6 +110,14 @@ pub enum BrokerMessage {
         /// Correlation metadata and normalized events.
         context: std::sync::Arc<crate::inspection::AgentResponseContext>,
     },
+    /// First of three contiguous sections on a `request_body_stream` connection.
+    /// The next sections are raw UTF-8 and a JSON request projection or null.
+    InspectRequestStream {
+        /// Metadata only. SDKs fill the empty body, JSON and agent fields.
+        context: std::sync::Arc<crate::inspection::AgentRequestContext>,
+        /// Rebuild the JSON view only if the broker parsed an object or array.
+        parse_json: bool,
+    },
     /// Full request awaiting a decision before forwarding.
     InspectRequest {
         /// Parsed and raw request context.

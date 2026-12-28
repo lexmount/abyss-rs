@@ -312,16 +312,23 @@ def checks(broker, origin, endpoint):
         assert plugin.contexts[-1]["harness"] is None
         assert plugin.contexts[-1]["source_process"] is None
         calls = len(plugin.contexts)
-        with socket.create_connection(broker.address, timeout=5) as stream:
-            stream.sendall(
-                b"POST http://plain.invalid:80/v1/responses HTTP/1.1\r\nHost: plain.invalid\r\nContent-Length: 67108865\r\n\r\n"
-            )
-            assert read_all(stream).startswith(b"HTTP/1.1 413"), (
-                "known oversized bodies must be rejected before waiting for content"
-            )
+        for path, limit in (
+            ("/v1/responses", 512_000_000),
+            ("/v1/messages", 128 * 1024 * 1024),
+            ("/v1beta/models/test:generateContent", 100 * 1024 * 1024),
+            ("/unknown", 64 * 1024 * 1024),
+        ):
+            with socket.create_connection(broker.address, timeout=5) as stream:
+                stream.sendall(
+                    f"POST http://plain.invalid:80{path} HTTP/1.1\r\n"
+                    f"Host: plain.invalid\r\nContent-Length: {limit + 1}\r\n\r\n".encode()
+                )
+                assert read_all(stream).startswith(b"HTTP/1.1 413"), (
+                    "reject known oversized bodies before waiting for content"
+                )
         oversized_decoded = gzip.compress(b"x" * (64 * 1024 * 1024 + 1), compresslevel=1)
         assert request(
-            broker, oversized_decoded, b"Content-Encoding: gzip\r\n"
+            broker, oversized_decoded, b"Content-Encoding: gzip\r\n", path="/unknown"
         ).startswith(b"HTTP/1.1 413")
         assert len(plugin.contexts) == calls and len(origin.requests) == initial
         response = request(broker, private, b"Content-Encoding: unsupported\r\n")
@@ -490,7 +497,7 @@ def checks(broker, origin, endpoint):
 
     def sdk_decision(context):
         seen.append(context)
-        if context.json.get("input") == "allow":
+        if context.method == "GET" and not context.websocket or context.json.get("input") == "allow":
             return RequestDecision.allow()
         return RequestDecision.block("SDK policy")
 
@@ -503,6 +510,10 @@ def checks(broker, origin, endpoint):
         assert seen[0].agent.model == "test-model"
         try:
             large_followups(broker, origin, seen)
+            if os.environ.get("ABYSS_TEST_PROVIDER_LIMITS") == "1":
+                mixed_readers(broker, origin, endpoint, seen)
+                large_websocket(broker, seen)
+                provider_limits(broker, origin, seen)
         finally:
             broker.close()
         receiving.result(timeout=5)
@@ -532,6 +543,89 @@ def large_followups(broker, origin, seen):
         else:
             assert response.startswith(b"HTTP/1.1 200") and response.endswith(b"ok")
             assert len(origin.requests) == before + 1 and origin.bodies.pop() == wire
+
+
+def mixed_readers(broker, origin, endpoint, seen):
+    legacy = Plugin(
+        endpoint,
+        lambda _: False,
+        capabilities=["agent_request", "large_request_frames"],
+    )
+    try:
+        before = len(origin.requests)
+        seen.clear()
+        data = {"instructions": "x" * (17 * 1024 * 1024), "input": "allow"}
+        body = json.dumps(data).encode()
+        assert request(broker, body).startswith(b"HTTP/1.1 403")
+        assert seen[0].json == legacy.contexts[0]["json"] == data
+        assert seen[0].request_id == legacy.contexts[0]["request_id"]
+        assert len(origin.requests) == before
+        print("PASS: mixed request readers, legacy denial", flush=True)
+    finally:
+        legacy.close()
+
+
+def large_websocket(broker, seen):
+    # A single masked client frame above the transport's old 16 MiB limit.
+    seen.clear()
+    with broker.connect("plain.invalid:80") as stream:
+        stream.settimeout(25)
+        stream.sendall(
+            b"GET /v1/responses HTTP/1.1\r\nHost: plain.invalid\r\n"
+            b"Upgrade: websocket\r\nConnection: Upgrade\r\n"
+            b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        )
+        assert b"101" in read_head(stream)
+        assert websocket_read(stream) == (1, b"reverse")
+        data = {"instructions": "x" * (17 * 1024 * 1024), "input": "block"}
+        body = json.dumps(data).encode()
+        stream.sendall(b"\x81\xff" + struct.pack(">Q", len(body)) + bytes(4) + body)
+        opcode, reason = websocket_read(stream)
+        assert opcode == 8 and struct.unpack(">H", reason[:2])[0] == 1008
+        assert seen[-1].websocket and seen[-1].json == data
+        print("PASS: large Responses WebSocket denied by policy", flush=True)
+
+
+def provider_limits(broker, origin, seen):
+    # Exercise full-size payloads on demand. Keep the wire representation
+    # small and connect directly to the local origin, without NextHop's 5s idle
+    # timeout. An inspector must see every byte, including the final decision.
+    broker.request("PUT", "/v1/network/config", {"upstream": None})
+    authority = f"127.0.0.1:{origin.server_address[1]}"
+    for path, size, prompt, status in (
+        ("/v1/messages", 128 * 1024 * 1024, "allow", 200),
+        ("/v1beta/models/test:generateContent", 100 * 1024 * 1024, "allow", 200),
+        ("/backend-api/codex/responses", 512_000_000, "allow", 200),
+        ("/v1/responses", 512_000_001, "allow", 413),
+        ("/v1/responses", 90 * 1024 * 1024, "block", 403),
+        ("/v1/responses", 256, "allow", 200),
+    ):
+        seen.clear()
+        before = len(origin.requests)
+        prefix = b'{"model":"test-model","instructions":"'
+        suffix = f'","input":"{prompt}"}}'.encode()
+        length = size - len(prefix) - len(suffix)
+        wire = gzip.compress(prefix + b"x" * length + suffix, compresslevel=1)
+        with socket.create_connection(broker.address, timeout=160) as stream:
+            stream.sendall(
+                f"POST http://{authority}{path} HTTP/1.1\r\nHost: {authority}\r\n"
+                f"Content-Encoding: gzip\r\nContent-Length: {len(wire)}\r\n\r\n".encode()
+                + wire
+            )
+            response = read_all(stream)
+        assert response.startswith(f"HTTP/1.1 {status}".encode()), response[:120]
+        if status == 413:
+            assert not seen
+        else:
+            assert len(seen) == 1 and len(seen[0].body.content) == size
+            assert len(seen[0].json["instructions"]) == length
+            if path.endswith("/responses"):
+                assert len(seen[0].agent.conversation.entries[0].text) == length
+        if status == 200:
+            assert len(origin.requests) == before + 1 and origin.bodies.pop() == wire
+        else:
+            assert len(origin.requests) == before
+        print(f"PASS: {path} {size} decoded bytes -> {status}", flush=True)
 
 
 def main():
