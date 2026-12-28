@@ -15,8 +15,11 @@ check without passing through HTTP body retention.
 
 Give inspected HTTP/1 and HTTP/2 requests a bounded 64 MiB budget for wire
 retention, intermediate decoding and plaintext. Keep the existing 16 MiB
-observation default for streaming traffic and responses. Preserve the codec
-window and body timeout. Retain one complete capture for
+observation default for streaming traffic and responses. The fourfold increase
+in inspected output also requires a larger decoding budget. All layers of an
+inspected request with the extended budget share eight seconds. Responses and
+streaming observation keep two seconds. Preserve the codec window and the
+HTTP body read timeout. Retain one complete capture for
 inspection and reuse it for observation. Only explicit edits replace wire bytes.
 A block still returns 403 before forwarding. Invalid encoding, incomplete
 inspection and unavailable plugins still fail closed.

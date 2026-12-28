@@ -136,7 +136,9 @@ sessions; with none connected, the normal streaming relay remains active.
 HTTP/1 and HTTP/2 request inspection retain the complete original wire body.
 The broker limits the wire representation, each decoding layer and the decoded
 request to 64 MiB each. The existing 16 MiB default still applies to response
-capture and ordinary streaming observation. A client
+capture and ordinary streaming observation. The extended inspection budget
+allows eight seconds for all decoding layers combined. Responses and ordinary
+observation keep two seconds. A client
 must finish its inspected HTTP body within 30 seconds, or receives 408
 `inspection_body_timeout`. Rejected or
 uninspectable requests send no HTTP request head/body bytes to the provider.

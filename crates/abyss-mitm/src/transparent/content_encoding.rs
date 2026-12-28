@@ -26,7 +26,6 @@ use reader::{BudgetReader, ZlibReader};
 pub(super) use stream::StreamDecoder;
 
 const MAX_CODINGS: usize = 4;
-const DECODE_TIME_BUDGET: Duration = Duration::from_secs(2);
 const CHUNK_BYTES: usize = 16 * 1024;
 const MAX_WINDOW_LOG: u32 = 24;
 
@@ -63,6 +62,17 @@ pub(super) struct ContentDecoder {
 }
 
 impl ContentDecoder {
+    /// The broker can inspect four times the default output. Give that work
+    /// a larger fixed bound, shared across all layers. Compressed length is
+    /// not a reliable estimate of the amount of data a codec must produce.
+    const fn time_budget(body: &CapturedBody) -> Duration {
+        if body.decode_limit > super::engine::DEFAULT_MAX_HTTP1_BODY_BYTES {
+            Duration::from_secs(8)
+        } else {
+            Duration::from_secs(2)
+        }
+    }
+
     /// Keeps identity captures and inspected decoded captures ready for observation.
     pub(super) fn prepare_body(headers: &HeaderMap, body: &mut CapturedBody) {
         if !body.content_decoded() && !Self::identity_only(headers) {
@@ -134,8 +144,8 @@ impl ContentDecoder {
         }
         let decoder = Self {
             deadline: Instant::now()
-                .checked_add(DECODE_TIME_BUDGET)
-                .expect("two-second deadline fits monotonic clock"),
+                .checked_add(Self::time_budget(body))
+                .expect("bounded decode deadline fits monotonic clock"),
             limit: body.decode_limit,
         };
         match decoder.decode(headers, body.encoded_bytes(), body.raw_truncated()) {

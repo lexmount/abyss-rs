@@ -147,6 +147,28 @@ fn identity_fast_path_preserves_truncation_and_enforces_smaller_limits() {
 }
 
 #[test]
+fn only_extended_inspection_gets_more_decode_time() {
+    let capture = CapturedBody::from_bytes(Bytes::from_static(PAYLOAD));
+    let observation = capture.clone().with_decode_limit(usize::MAX);
+    let ordinary = capture
+        .clone()
+        .with_inspection_limit(DEFAULT_MAX_HTTP1_BODY_BYTES);
+    let extended = capture.with_inspection_limit(64 * 1024 * 1024);
+    assert_eq!(
+        ContentDecoder::time_budget(&observation),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        ContentDecoder::time_budget(&ordinary),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        ContentDecoder::time_budget(&extended),
+        Duration::from_secs(8)
+    );
+}
+
+#[test]
 fn custom_capture_limit_cannot_bypass_the_observation_hard_cap() {
     let mut exchange = exchange();
     *exchange.response.body_mut() =

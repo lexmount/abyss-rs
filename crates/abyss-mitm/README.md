@@ -39,8 +39,9 @@ a separate `HTTP_INSPECTION_BYTES` limit for complete HTTP/1 and HTTP/2
 requests. The broker uses 64 MiB for both wire and decoded requests under
 inspection. Hooks reuse that capture. Responses keep their existing budget.
 Decoding accepts at most four codings, bounds codec windows to
-16 MiB, and checks a two-second processing budget per body between bounded codec
-steps. A capture/output limit retains a decoded prefix. Invalid or unsupported
+16 MiB, and checks the processing budget between bounded codec steps.
+All layers share two seconds per body, or eight seconds for inspected requests
+with an output budget above 16 MiB. A capture/output limit retains a decoded prefix. Invalid or unsupported
 encodings expose an empty observation view with explicit status. Failures and
 hook queue pressure never change forwarded traffic. Transfer compression other
 than chunk framing is reported as unsupported. WebSocket extension negotiation
