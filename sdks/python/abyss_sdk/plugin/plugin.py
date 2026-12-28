@@ -68,7 +68,7 @@ class AgentEventStream(Iterator[AgentEvent]):
                     raise BrokerPluginError("broker session frame must be an object")
                 if frame.get("type") == "agent_event":
                     return AgentEvent.from_dict(frame["event"])
-                if frame.get("type") == "inspect_request" and self._inspect:
+                if frame.get("type") == "inspect_request" and self._inspect is not None:
                     context = AgentRequestContext.from_dict(frame["context"])
                     self._reply(context.request_id, self._inspect(context))
                 elif frame.get("type") == "inspect_agent_response" and self._workers:

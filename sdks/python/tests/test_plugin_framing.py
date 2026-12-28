@@ -4,6 +4,7 @@ import socket
 import struct
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 from abyss_sdk.plugin import BrokerPluginError
 from abyss_sdk.plugin.framing import read_json_frame, write_json_frame
@@ -36,3 +37,12 @@ class PluginFramingTests(unittest.TestCase):
             sender.sendall(struct.pack(">I", 256 * 1024 * 1024 + 1))
             with self.assertRaisesRegex(BrokerPluginError, "exceeds maximum 268435456"):
                 read_json_frame(SocketTransport(receiver), large_requests=True)
+
+    def test_mixed_subscriptions_only_extend_request_frames(self) -> None:
+        sender, receiver = socket.socketpair()
+        with sender, receiver, patch("abyss_sdk.plugin.framing.MAX_JSON_FRAME_BYTES", 16):
+            for kind in ("agent_event", "inspect_agent_response", "broker_close"):
+                payload = ('{"type":"' + kind + '"}').encode()
+                sender.sendall(struct.pack(">I", len(payload)) + payload)
+                with self.assertRaisesRegex(BrokerPluginError, "only inspect_request"):
+                    read_json_frame(SocketTransport(receiver), large_requests=True)

@@ -33,9 +33,14 @@ def read_json_frame(stream: PluginTransport, *, large_requests: bool = False) ->
     payload = _read_exact(stream, payload_length, allow_initial_eof=False)
     assert payload is not None
     try:
-        return json.loads(payload)
+        frame = json.loads(payload)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise BrokerPluginError("decode broker plugin JSON frame") from error
+    if payload_length > MAX_JSON_FRAME_BYTES and (
+        not isinstance(frame, dict) or frame.get("type") != "inspect_request"
+    ):
+        raise BrokerPluginError("only inspect_request may exceed the default frame limit")
+    return frame
 
 
 def _read_exact(stream: PluginTransport, size: int, *, allow_initial_eof: bool) -> Optional[bytes]:

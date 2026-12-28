@@ -35,9 +35,9 @@ export async function* readJsonFrames(
   socket: Socket,
   largeRequests = false,
 ): AsyncGenerator<unknown> {
-  const maximum = largeRequests
-    ? MAX_REQUEST_FRAME_BYTES
-    : MAX_JSON_FRAME_BYTES;
+  // The first frame is always a handshake. The extension applies only once
+  // the client accepts it and resumes this iterator for the session.
+  let maximum = MAX_JSON_FRAME_BYTES;
   // Fill each frame once. Concatenating the growing prefix for every socket
   // chunk can exhaust the inspection deadline before a large callback runs.
   const header = Buffer.allocUnsafe(FRAME_HEADER_BYTES);
@@ -64,15 +64,28 @@ export async function* readJsonFrames(
         target = Buffer.allocUnsafe(length);
         if (length > 0) continue;
       }
+      let frame: unknown;
       try {
-        const frame: unknown = JSON.parse(target.toString("utf8"));
-        target = header;
-        yield frame;
+        frame = JSON.parse(target.toString("utf8"));
       } catch (error) {
         throw new BrokerPluginError("decode broker plugin JSON frame", {
           cause: error,
         });
       }
+      if (
+        target.length > MAX_JSON_FRAME_BYTES &&
+        (typeof frame !== "object" ||
+          frame === null ||
+          !("type" in frame) ||
+          frame.type !== "inspect_request")
+      ) {
+        throw new BrokerPluginError(
+          "only inspect_request may exceed the default frame limit",
+        );
+      }
+      target = header;
+      yield frame;
+      if (largeRequests) maximum = MAX_REQUEST_FRAME_BYTES;
     }
   }
   if (target !== header || filled !== 0) {

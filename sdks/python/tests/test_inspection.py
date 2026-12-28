@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 import struct
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +12,7 @@ from pathlib import Path
 from threading import Event
 
 from abyss_sdk.plugin import (
+    AgentEventStream,
     AgentRequestContext,
     BrokerPlugin,
     ModifyAction,
@@ -57,6 +59,27 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(
             RequestDecision.block("policy").to_dict(), {"action": "block", "reason": "policy"}
         )
+
+    def test_falsey_callable_still_decides_requests(self) -> None:
+        from abyss_sdk.plugin.framing import read_json_frame, write_json_frame
+        from abyss_sdk.plugin.transport import SocketTransport
+
+        class Policy:
+            def __bool__(self):
+                return False
+
+            def __call__(self, context):
+                return RequestDecision.block("policy")
+
+        sender, receiver = socket.socketpair()
+        with sender, receiver:
+            sender.settimeout(2)
+            peer = SocketTransport(sender)
+            stream = AgentEventStream(SocketTransport(receiver), inspect=Policy())
+            write_json_frame(peer, json.loads((FIXTURES / "inspect-request.json").read_text()))
+            write_json_frame(peer, {"type": "broker_close", "code": 100, "reason": "done"})
+            self.assertIsNone(next(stream, None))
+            self.assertEqual(read_json_frame(peer)["decision"]["action"], "block")
 
     def test_context_exposes_token_without_including_it_in_repr(self) -> None:
         value = json.loads((FIXTURES / "inspect-request.json").read_text())["context"]

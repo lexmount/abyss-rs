@@ -136,7 +136,15 @@ where
                     }
                     event = events.recv(), if hello.capabilities.contains(&PluginCapability::AgentEvents) => {
                         if let Ok(event) = event {
-                            write_json(&mut writer, &BrokerMessage::AgentEvent { event }).await?;
+                            // Encoding finishes before the first byte is written. An
+                            // oversized audit event must not evict a policy handler
+                            // sharing this session. A partial write is still fatal.
+                            match write_json(&mut writer, &BrokerMessage::AgentEvent { event }).await {
+                                Err(PluginFrameError::PayloadTooLarge { maximum, .. }) => {
+                                    tracing::warn!(maximum, "dropped oversized plugin observation");
+                                }
+                                result => result?,
+                            }
                         } else {
                             write_json(&mut writer, &BrokerMessage::BrokerClose(BrokerClose::new(BrokerCloseCode::EventStreamTooSlow, "plugin event stream is too slow"))).await?;
                             break;

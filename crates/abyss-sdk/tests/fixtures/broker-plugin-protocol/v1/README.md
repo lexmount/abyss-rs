@@ -495,8 +495,10 @@ top-level `event_type` (`request` or `response`). It stores the purpose as
 trajectories consume these fields without decoding provider bodies. Other plugins may translate the event for their own destinations.
 
 Rust, Python, and TypeScript SDKs all request protocol version 1 and consume this
-same event shape with the same 64 MiB JSON frame limit. The broker forwards the
-structured event unchanged.
+same event shape with the same 64 MiB JSON frame limit. The broker forwards each
+event unchanged if it fits. It skips an oversized observation and logs a warning
+without its contents before writing any frame bytes. The connection remains
+available for subsequent events and inspection decisions.
 
 The complete event schema is in
 [`agent-event.schema.json`](agent-event.schema.json).

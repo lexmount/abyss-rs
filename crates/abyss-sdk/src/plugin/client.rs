@@ -395,10 +395,19 @@ where
     let payload = codec::read_bounded_payload(stream, maximum)
         .await?
         .ok_or(BrokerPluginError::UnexpectedEof)?;
-    serde_json::from_slice(&payload).map_err(|source| BrokerPluginError::Decode {
+    let message = serde_json::from_slice(&payload).map_err(|source| BrokerPluginError::Decode {
         phase: "event stream frame",
         source,
-    })
+    })?;
+    // A mixed subscription still uses the ordinary limit for events and replies.
+    if u32::try_from(payload.len()).unwrap_or(u32::MAX) > MAX_JSON_FRAME_BYTES
+        && !matches!(message, BrokerMessage::InspectRequest { .. })
+    {
+        return Err(BrokerPluginError::Frame(
+            "only inspect_request may exceed the default frame limit".to_owned(),
+        ));
+    }
+    Ok(message)
 }
 
 /// Plugin with a typed request handler, using the existing local connection.
@@ -546,6 +555,25 @@ mod tests {
 
     use super::BrokerPlugin;
     use crate::plugin::codec::{read_payload, write_json};
+
+    #[tokio::test]
+    #[expect(
+        clippy::big_endian_bytes,
+        reason = "Plugin frames carry big-endian lengths"
+    )]
+    async fn mixed_session_rejects_oversized_events_before_dispatch() {
+        let size = abyss_plugin_protocol::MAX_JSON_FRAME_BYTES + 1;
+        let mut frame = size.to_be_bytes().to_vec();
+        frame.extend_from_slice(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/broker-plugin-protocol/v1/fixtures/agent-event-frame.json"
+        )));
+        // Valid JSON with trailing whitespace exercises the actual wire length.
+        frame.resize(usize::try_from(size).unwrap().saturating_add(4), b' ');
+        let result =
+            super::read_stream_message(&mut frame.as_slice(), super::MAX_REQUEST_FRAME_BYTES).await;
+        assert!(matches!(result, Err(super::BrokerPluginError::Frame(_))));
+    }
 
     #[cfg(unix)]
     fn handler_decisions() -> [crate::plugin::RequestDecision; 3] {

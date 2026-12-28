@@ -29,6 +29,12 @@ any bytes. Preserve the 64 MiB ceiling for unextended clients, other messages
 and plugin input to the broker. This prevents a large request from evicting an
 older inspector and silently changing policy on subsequent requests.
 
+A large accepted request can produce an observation slightly larger than
+64 MiB once metadata is included. Skip only an oversized best-effort event
+before writing a header, and warn without recording its contents. This keeps
+combined event and inspection connections active. Transport failures remain
+fatal because the stream may contain a partial frame.
+
 The Rust, TypeScript and Python request clients advertise the extension.
 The TypeScript reader assembles fragments in linear time. Deploy the broker
 before updating request inspectors because older brokers reject unknown
