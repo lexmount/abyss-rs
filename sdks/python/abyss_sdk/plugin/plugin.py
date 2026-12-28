@@ -69,7 +69,10 @@ class AgentEventStream(Iterator[AgentEvent]):
                 if frame.get("type") == "agent_event":
                     return AgentEvent.from_dict(frame["event"])
                 if frame.get("type") == "inspect_request" and self._inspect is not None:
-                    context = AgentRequestContext.from_dict(frame["context"])
+                    try:
+                        context = AgentRequestContext.from_dict(frame["context"])
+                    except (KeyError, ValueError, TypeError):
+                        raise BrokerPluginError("invalid request context") from None
                     self._reply(context.request_id, self._inspect(context))
                     # Release the last large request before blocking for the next frame.
                     del context, frame

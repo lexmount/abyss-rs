@@ -15,6 +15,7 @@ from abyss_sdk.plugin import (
     AgentEventStream,
     AgentRequestContext,
     BrokerPlugin,
+    BrokerPluginError,
     ModifyAction,
     RequestDecision,
     ResponseDecision,
@@ -80,6 +81,47 @@ class InspectionTests(unittest.TestCase):
             write_json_frame(peer, {"type": "broker_close", "code": 100, "reason": "done"})
             self.assertIsNone(next(stream, None))
             self.assertEqual(read_json_frame(peer)["decision"]["action"], "block")
+
+    def test_invalid_request_parts_never_trigger_a_decision(self) -> None:
+        from abyss_sdk.plugin.framing import write_json_frame
+        from abyss_sdk.plugin.transport import SocketTransport
+
+        calls = []
+
+        def decide(context):
+            calls.append(context.request_id)
+            return RequestDecision.allow()
+
+        for invalid in ("request_id", "numeric_id", "utf16", "protocol", "attachments", "model"):
+            value = json.loads((FIXTURES / "inspect-request.json").read_text())["context"]
+            body = value["body"]["content"].encode()
+            value["body"]["content"] = ""
+            value["json"] = None
+            agent, value["agent"] = value["agent"], None
+            if invalid == "request_id":
+                del value["request_id"]
+            elif invalid == "numeric_id":
+                value["request_id"] = 23
+            elif invalid == "protocol":
+                agent["protocol"] = None
+            elif invalid == "attachments":
+                agent["attachments"] = {}
+            elif invalid == "model":
+                agent["model"] = 5
+            projection = json.dumps(agent).encode("utf-16" if invalid == "utf16" else "utf-8")
+            sender, receiver = socket.socketpair()
+            with sender, receiver:
+                receiver.settimeout(2)
+                stream = AgentEventStream(SocketTransport(receiver), inspect=decide)
+                write_json_frame(
+                    SocketTransport(sender),
+                    {"type": "inspect_request_stream", "parse_json": True, "context": value},
+                )
+                for part in (body, projection):
+                    sender.sendall(struct.pack(">I", len(part)) + part)
+                with self.assertRaises(BrokerPluginError):
+                    next(stream)
+                self.assertFalse(calls)
 
     def test_context_exposes_token_without_including_it_in_repr(self) -> None:
         value = json.loads((FIXTURES / "inspect-request.json").read_text())["context"]

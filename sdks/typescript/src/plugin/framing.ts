@@ -107,6 +107,7 @@ async function readRequestParts(
   const context = frame.context;
   if (
     !isObject(context) ||
+    typeof context.request_id !== "string" ||
     !isObject(context.body) ||
     context.body.encoding !== "utf8" ||
     context.body.content !== "" ||

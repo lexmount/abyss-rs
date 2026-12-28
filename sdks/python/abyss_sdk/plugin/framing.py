@@ -42,6 +42,7 @@ def _read_request_parts(stream: PluginTransport, frame: dict) -> dict:
     context = frame.get("context")
     if (
         not isinstance(context, dict)
+        or not isinstance(context.get("request_id"), str)
         or context.get("body") != {"encoding": "utf8", "content": ""}
         or "json" not in context
         or context["json"] is not None
@@ -74,6 +75,10 @@ def _read_request_parts(stream: PluginTransport, frame: dict) -> dict:
 
 def _decode_json(payload: Any) -> Any:
     try:
+        # json.loads accepts UTF-16 and UTF-32 bytes automatically. The
+        # protocol requires UTF-8 for every section, including projections.
+        if isinstance(payload, bytearray):
+            payload = payload.decode("utf-8")
         return json.loads(payload)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise BrokerPluginError("decode broker plugin JSON frame") from None

@@ -87,7 +87,12 @@ const projection = {
 const metadata = {
   type: "inspect_request_stream",
   parse_json: true,
-  context: { body: { encoding: "utf8", content: "" }, json: null, agent: null },
+  context: {
+    request_id: "request-123",
+    body: { encoding: "utf8", content: "" },
+    json: null,
+    agent: null,
+  },
 };
 
 function prefix(size) {
@@ -114,6 +119,7 @@ test("request parts tolerate split headers and adjacent frames", async () => {
   assert.deepEqual((await next).value, {
     type: "inspect_request",
     context: {
+      request_id: "request-123",
       body: { encoding: "utf8", content: body.toString() },
       json: { input: "hello" },
       agent: projection,
@@ -142,11 +148,20 @@ test("request sections require negotiation, valid text and bounded lengths", asy
   }
 });
 
-test("a control frame cannot complete a request or trigger the handler", async () => {
-  for (const invalid of [
-    { type: "broker_close", code: 100, reason: "done" },
-    { type: "agent_event" },
-    { ...projection, conversation: {} },
+test("invalid metadata or projection never triggers the handler", async () => {
+  for (const [header, part] of [
+    [
+      { ...metadata, context: { ...metadata.context, request_id: undefined } },
+      projection,
+    ],
+    [
+      { ...metadata, context: { ...metadata.context, request_id: 23 } },
+      projection,
+    ],
+    [metadata, { type: "broker_close", code: 100, reason: "done" }],
+    [metadata, { type: "agent_event" }],
+    [metadata, { ...projection, conversation: {} }],
+    [metadata, { ...projection, protocol: null }],
   ]) {
     const stream = new PassThrough();
     const frames = readJsonFrames(stream, true);
@@ -157,11 +172,14 @@ test("a control frame cannot complete a request or trigger the handler", async (
       calls++;
       return { action: "allow" };
     });
-    await writeJsonFrame(stream, metadata);
+    await writeJsonFrame(stream, header);
     await writeJsonFrame(stream, { input: "test" });
-    await writeJsonFrame(stream, invalid);
+    await writeJsonFrame(stream, part);
     stream.end();
-    await assert.rejects(connection.nextEvent(), /invalid request projection/);
+    await assert.rejects(
+      connection.nextEvent(),
+      /invalid request (projection|stream metadata)/,
+    );
     assert.equal(calls, 0);
   }
 });

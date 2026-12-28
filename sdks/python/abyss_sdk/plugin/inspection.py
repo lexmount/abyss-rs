@@ -11,6 +11,9 @@ from ..event import (
     ImageAttachment,
     _attachment,
     _conversation,
+    _list,
+    _optional_string,
+    _string,
 )
 from ..process import ProcessEntry
 
@@ -145,8 +148,14 @@ class AgentRequestProjection:
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AgentRequestProjection":
         fields = dict(value)
+        for name in ("protocol", "provider"):
+            _string(fields, name)
+        for name in ("model", "previous_response_id"):
+            _optional_string(fields, name)
         fields["conversation"] = _conversation(fields["conversation"])
-        fields["attachments"] = tuple(_attachment(item) for item in fields["attachments"])
+        fields["attachments"] = tuple(
+            _attachment(item) for item in _list(fields["attachments"], "attachments")
+        )
         return cls(**fields)
 
 

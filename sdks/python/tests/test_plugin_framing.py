@@ -92,6 +92,7 @@ class PluginFramingTests(unittest.TestCase):
                 "type": "inspect_request_stream",
                 "parse_json": True,
                 "context": {
+                    "request_id": "request-123",
                     "body": {"encoding": "utf8", "content": ""},
                     "json": None,
                     "agent": None,
