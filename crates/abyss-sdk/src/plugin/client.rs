@@ -722,6 +722,62 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn stream_rejects_missing_nullable_fields_and_unknown_metadata() {
+        async fn read(
+            header: &serde_json::Value,
+            body: &serde_json::Value,
+            projection: &serde_json::Value,
+        ) -> Result<BrokerMessage, super::BrokerPluginError> {
+            let mut bytes = Vec::new();
+            for part in [header, body, projection] {
+                write_json(&mut bytes, part).await.unwrap();
+            }
+            super::read_stream_message(&mut bytes.as_slice(), super::MAX_REQUEST_FRAME_BYTES).await
+        }
+
+        let mut header: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-request.json"
+        ))
+        .unwrap();
+        let mut projection = header["context"]["agent"].take();
+        let body = header["context"]["json"].take();
+        header["context"]["body"]["content"] = serde_json::json!("");
+        header["type"] = serde_json::json!("inspect_request_stream");
+        header["parse_json"] = serde_json::json!(true);
+
+        assert!(read(&header, &body, &projection).await.is_ok());
+        for name in [
+            "json",
+            "agent",
+            "auth_token",
+            "destination_host",
+            "source_process",
+        ] {
+            let mut bad = header.clone();
+            bad["context"].as_object_mut().unwrap().remove(name);
+            assert!(read(&bad, &body, &projection).await.is_err(), "{name}");
+        }
+        for (pointer, value) in [
+            ("/context/source_process", serde_json::json!({"pid":1_u32})),
+            ("/context/harness", serde_json::json!({"id":"codex"})),
+            ("/context/headers", serde_json::json!(4_u32)),
+            ("/context/websocket", serde_json::json!("false")),
+            ("/context/path", serde_json::Value::Null),
+        ] {
+            let mut bad = header.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            assert!(read(&bad, &body, &projection).await.is_err(), "{pointer}");
+        }
+        for pointer in ["", "/context", "/context/body"] {
+            let mut bad = header.clone();
+            bad.pointer_mut(pointer).unwrap()["extra"] = serde_json::json!(true);
+            assert!(read(&bad, &body, &projection).await.is_err(), "{pointer}");
+        }
+        projection.as_object_mut().unwrap().remove("tools");
+        assert!(read(&header, &body, &projection).await.is_err());
+    }
+
     #[cfg(unix)]
     fn handler_decisions() -> [crate::plugin::RequestDecision; 3] {
         use crate::plugin::{AuthTokenScheme, ModifyAction, RequestDecision};

@@ -91,7 +91,7 @@ pub enum PluginMessage {
 
 /// Current broker-to-plugin messages on the shared connection.
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum BrokerMessage {
     /// Accepted session handshake.

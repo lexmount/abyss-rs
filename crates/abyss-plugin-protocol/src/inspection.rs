@@ -72,7 +72,12 @@ impl From<ResponseDecision> for RequestDecision {
 
 /// Complete decoded bytes, without a lossy UTF-8 conversion.
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "encoding", content = "content", rename_all = "snake_case")]
+#[serde(
+    tag = "encoding",
+    content = "content",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 #[non_exhaustive]
 pub enum DecodedContent {
     /// UTF-8 text, including JSON and unknown text protocols.
@@ -103,23 +108,32 @@ pub enum RequestMessageType {
     Binary,
 }
 
+// Request fields in the v1 schema can be nullable but are still required.
+// An explicit Option deserializer distinguishes null from a missing key.
 /// OS-attributed source metadata, including identifiable loopback explicit-proxy clients.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestSourceProcess {
     /// OS process identifier.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub pid: Option<u32>,
     /// OS process incarnation identifier.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub pid_version: Option<u32>,
     /// Process name.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub name: Option<String>,
     /// Executable path.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub executable_path: Option<String>,
     /// Platform application identity.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub application_id: Option<String>,
     /// Script or runtime-qualified module entry.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub entry_point: Option<crate::process::ProcessEntry>,
     /// Working directory.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub working_directory: Option<String>,
 }
 
@@ -130,14 +144,19 @@ pub struct RequestHarness {
     /// Recognized Harness name.
     pub id: String,
     /// Recognized version.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub version: Option<String>,
     /// Root user turn declared by the client, including for subagent requests.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub turn_id: Option<String>,
     /// Subagent identity explicitly declared by this client.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub subagent_id: Option<String>,
     /// Subagent that spawned this one, if declared.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub parent_subagent_id: Option<String>,
     /// Declared request purpose.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub purpose: Option<EventPurpose>,
 }
 
@@ -150,14 +169,17 @@ pub struct AgentRequestProjection {
     /// Provider resolved from request routing.
     pub provider: LlmProvider,
     /// Model requested by the caller.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub model: Option<String>,
     /// Ordered protocol entries, including instructions, tool calls and results.
     pub conversation: Conversation,
     /// Embedded image content; referenced attachments remain in the original JSON.
     pub attachments: Vec<ImageAttachment>,
     /// Provider tool definitions, retaining provider-specific schemas.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub tools: Option<Value>,
     /// Response that this request continues, if declared.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub previous_response_id: Option<String>,
 }
 
@@ -172,16 +194,21 @@ pub struct AgentRequestContext {
     /// Transport ingress source label.
     pub ingress: String,
     /// Platform process identity, when available.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub source_process: Option<RequestSourceProcess>,
     /// Original destination address.
     pub destination: String,
     /// Destination host recovered by ingress.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub destination_host: Option<String>,
     /// TLS SNI, when present.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub server_name: Option<String>,
     /// Request authority.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub authority: Option<String>,
     /// Credential-free next-hop proxy authority.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub proxy_endpoint: Option<String>,
     /// HTTP request or upgrade method.
     pub method: String,
@@ -192,6 +219,7 @@ pub struct AgentRequestContext {
     /// HTTP request number (1) or client data-message number within this flow.
     pub sequence: u64,
     /// Original WebSocket type; null for HTTP, including upgrade requests.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub message_type: Option<RequestMessageType>,
     /// Headers as name/value pairs, preserving duplicates. Headers recognized by
     /// the MITM credential-header predicate are omitted.
@@ -199,18 +227,22 @@ pub struct AgentRequestContext {
     /// Complete decoded content.
     pub body: DecodedContent,
     /// Complete parsed JSON when present, including unrecognized fields.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub json: Option<Value>,
     /// Projection outcome, also supplied for unknown requests.
     pub parsing_status: RequestParsingStatus,
     /// Available request-side Harness identity and declarations.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub harness: Option<RequestHarness>,
     /// Selected model-service credential, without its authentication scheme prefix.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub auth_token: Option<String>,
     /// Whether token actions can be applied at this forwarding boundary.
     pub auth_token_writable: bool,
     /// Whether model actions have a supported protocol write-back location.
     pub model_writable: bool,
     /// Known Agent request projection.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub agent: Option<AgentRequestProjection>,
 }
 
