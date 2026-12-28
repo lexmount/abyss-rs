@@ -279,7 +279,9 @@ export function decodeAttachment(value: unknown): void {
     ["position", "media_type", "byte_size", "sha256", "content_base64"],
     "attachment",
   );
-  nonNegativeIntegerField(attachment, "position");
+  if (nonNegativeIntegerField(attachment, "position") > 0xffff_ffff) {
+    throw new TypeError("attachment position exceeds uint32");
+  }
   const mediaType = stringField(attachment, "media_type");
   if (
     !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType)

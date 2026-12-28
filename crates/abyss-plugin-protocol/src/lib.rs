@@ -6,6 +6,7 @@
 pub mod event;
 pub mod inspection;
 pub mod message;
+mod object;
 pub mod process;
 pub mod upstream_proxy;
 

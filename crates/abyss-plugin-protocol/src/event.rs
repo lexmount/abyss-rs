@@ -307,6 +307,11 @@ pub struct TokenUsage {
     pub total_tokens: u64,
 }
 
+// Optional projection strings may be absent. If present they must be strings.
+fn present_string<'de, D: Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
+}
+
 /// One policy-retained image attachment.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -320,7 +325,11 @@ pub struct ImageAttachment {
     /// Lowercase SHA-256 digest of the decoded image bytes.
     pub sha256: String,
     /// Image content when policy permits full image retention.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_string",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub content_base64: Option<String>,
 }
 

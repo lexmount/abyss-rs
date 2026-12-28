@@ -237,9 +237,9 @@ def _conversation_entry(value: Any) -> ConversationEntry:
     return ConversationEntry(
         role=cast(EntryRole, role),
         text=_string(item, "text"),
-        call_id=_optional_string(item, "call_id"),
-        name=_optional_string(item, "name"),
-        item_id=_optional_string(item, "item_id"),
+        call_id=_string(item, "call_id") if "call_id" in item else None,
+        name=_string(item, "name") if "name" in item else None,
+        item_id=_string(item, "item_id") if "item_id" in item else None,
     )
 
 
@@ -309,14 +309,14 @@ def _attachment(value: Any) -> ImageAttachment:
         raise ValueError(f"unsupported AgentEvent attachment media type {media_type}")
     position = _integer(item, "position")
     byte_size = _integer(item, "byte_size")
-    if position < 0 or byte_size < 0:
-        raise ValueError("AgentEvent attachment sizes and positions must not be negative")
+    if not 0 <= position <= 0xFFFF_FFFF or byte_size < 0:
+        raise ValueError("invalid attachment position or byte size")
     return ImageAttachment(
         position=position,
         media_type=media_type,
         byte_size=byte_size,
         sha256=_string(item, "sha256"),
-        content_base64=_optional_string(item, "content_base64"),
+        content_base64=_string(item, "content_base64") if "content_base64" in item else None,
     )
 
 

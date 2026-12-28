@@ -114,6 +114,7 @@ pub enum BrokerMessage {
     /// The next sections are raw UTF-8 and a JSON request projection or null.
     InspectRequestStream {
         /// Metadata only. SDKs fill the empty body, JSON and agent fields.
+        #[serde(deserialize_with = "crate::object::required")]
         context: std::sync::Arc<crate::inspection::AgentRequestContext>,
         /// Rebuild the JSON view only if the broker parsed an object or array.
         parse_json: bool,

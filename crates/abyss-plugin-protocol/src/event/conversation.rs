@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub struct Conversation {
     /// One entry per protocol block or item, in provider order, never merged
     /// or split.
+    #[serde(deserialize_with = "crate::object::list")]
     pub entries: Vec<ConversationEntry>,
     /// Whether the captured body could be completely decoded.
     pub completeness: ContentCompleteness,
@@ -23,16 +24,28 @@ pub struct ConversationEntry {
     /// output.
     pub text: String,
     /// Identifier pairing a tool call with its result; tool entries only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "super::present_string",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub call_id: Option<String>,
     /// Tool name; tool calls only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "super::present_string",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub name: Option<String>,
     /// Identity of the item the entry belongs to, as the traffic carries it.
     /// A model output keeps the identity its provider assigned when a later
     /// request sends it back as history, so the request entry and the
     /// response entry that produced it carry the same value.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "super::present_string",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub item_id: Option<String>,
 }
 

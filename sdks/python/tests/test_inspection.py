@@ -111,6 +111,11 @@ class InspectionTests(unittest.TestCase):
             "utf16",
             "protocol",
             "attachments",
+            "item_id",
+            "call_id",
+            "name",
+            "position",
+            "content_base64",
             "model",
             "extra",
             "number",
@@ -133,6 +138,17 @@ class InspectionTests(unittest.TestCase):
                 agent["extra"] = True
             elif invalid == "protocol":
                 agent["protocol"] = None
+            elif invalid in ("item_id", "name", "call_id"):
+                agent["conversation"]["entries"][0][invalid] = None
+            elif invalid in ("content_base64", "position"):
+                attachment = {
+                    "position": 0,
+                    "media_type": "image/png",
+                    "byte_size": 1,
+                    "sha256": "test",
+                }
+                attachment[invalid] = 2**32 if invalid == "position" else None
+                agent["attachments"] = [attachment]
             elif invalid == "attachments":
                 agent["attachments"] = {}
             elif invalid == "model":

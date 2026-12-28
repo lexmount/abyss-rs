@@ -429,7 +429,8 @@ async fn read_request_parts<S: AsyncRead + Unpin + ?Sized>(
     parse_json: bool,
 ) -> Result<BrokerMessage, BrokerPluginError> {
     use abyss_plugin_protocol::{
-        MAX_STREAM_BODY_BYTES, MAX_STREAM_PROJECTION_BYTES, inspection::DecodedContent,
+        MAX_STREAM_BODY_BYTES, MAX_STREAM_PROJECTION_BYTES,
+        inspection::{AgentRequestProjection, DecodedContent},
     };
 
     let mut context = Arc::try_unwrap(context).expect("decoded metadata has one owner");
@@ -478,11 +479,12 @@ async fn read_request_parts<S: AsyncRead + Unpin + ?Sized>(
     let projection = codec::read_bounded_payload(stream, MAX_STREAM_PROJECTION_BYTES)
         .await?
         .ok_or(BrokerPluginError::UnexpectedEof)?;
-    context.agent =
-        serde_json::from_slice(&projection).map_err(|source| BrokerPluginError::Decode {
+    context.agent = AgentRequestProjection::from_stream_section(&projection).map_err(|source| {
+        BrokerPluginError::Decode {
             phase: "request projection",
             source,
-        })?;
+        }
+    })?;
     Ok(BrokerMessage::InspectRequest {
         context: Arc::new(context),
     })
@@ -773,6 +775,48 @@ mod tests {
             let mut bad = header.clone();
             bad.pointer_mut(pointer).unwrap()["extra"] = serde_json::json!(true);
             assert!(read(&bad, &body, &projection).await.is_err(), "{pointer}");
+        }
+        let positional = serde_json::json!([
+            "openai_responses",
+            "openai",
+            null,
+            projection["conversation"],
+            [],
+            null,
+            null
+        ]);
+        assert!(read(&header, &body, &positional).await.is_err());
+        for (pointer, positional) in [
+            ("/conversation", serde_json::json!([[], "complete"])),
+            (
+                "/conversation/entries",
+                serde_json::json!([["user", "hello"]]),
+            ),
+            (
+                "/attachments",
+                serde_json::json!([[0_u32, "image/png", 1_u64, "test"]]),
+            ),
+        ] {
+            let mut bad = projection.clone();
+            *bad.pointer_mut(pointer).unwrap() = positional;
+            assert!(read(&header, &body, &bad).await.is_err(), "{pointer}");
+        }
+        for key in ["item_id", "name", "call_id"] {
+            let mut bad = projection.clone();
+            bad["conversation"]["entries"][0][key] = serde_json::Value::Null;
+            assert!(read(&header, &body, &bad).await.is_err(), "{key}");
+        }
+        projection["attachments"] = serde_json::json!([{
+            "position": u32::MAX, "media_type": "image/png", "byte_size": 1_u64, "sha256": "test"
+        }]);
+        assert!(read(&header, &body, &projection).await.is_ok());
+        for (key, value) in [
+            ("position", serde_json::json!(u64::from(u32::MAX) + 1)),
+            ("content_base64", serde_json::Value::Null),
+        ] {
+            let mut bad = projection.clone();
+            bad["attachments"][0][key] = value;
+            assert!(read(&header, &body, &bad).await.is_err(), "{key}");
         }
         projection.as_object_mut().unwrap().remove("tools");
         assert!(read(&header, &body, &projection).await.is_err());

@@ -150,6 +150,12 @@ test("request sections require negotiation, valid text and bounded lengths", asy
 });
 
 test("invalid metadata or projection never triggers the handler", async () => {
+  const attachment = {
+    position: 0,
+    media_type: "image/png",
+    byte_size: 1,
+    sha256: "test",
+  };
   for (const [header, part] of [
     [
       { ...metadata, context: { ...metadata.context, request_id: undefined } },
@@ -173,6 +179,20 @@ test("invalid metadata or projection never triggers the handler", async () => {
     ].map((patch) => [
       { ...metadata, context: { ...metadata.context, ...patch } },
       projection,
+    ]),
+    ...[{ position: 2 ** 32 }, { content_base64: null }].map((patch) => [
+      metadata,
+      { ...projection, attachments: [{ ...attachment, ...patch }] },
+    ]),
+    ...["item_id", "name", "call_id"].map((key) => [
+      metadata,
+      {
+        ...projection,
+        conversation: {
+          ...projection.conversation,
+          entries: [{ ...projection.conversation.entries[0], [key]: null }],
+        },
+      },
     ]),
     [metadata, { ...projection, unknown: true }],
     [metadata, { type: "broker_close", code: 100, reason: "done" }],

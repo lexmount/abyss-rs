@@ -130,7 +130,7 @@ pub struct RequestSourceProcess {
     #[serde(deserialize_with = "Option::deserialize")]
     pub application_id: Option<String>,
     /// Script or runtime-qualified module entry.
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(deserialize_with = "crate::object::nullable")]
     pub entry_point: Option<crate::process::ProcessEntry>,
     /// Working directory.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -172,8 +172,10 @@ pub struct AgentRequestProjection {
     #[serde(deserialize_with = "Option::deserialize")]
     pub model: Option<String>,
     /// Ordered protocol entries, including instructions, tool calls and results.
+    #[serde(deserialize_with = "crate::object::required")]
     pub conversation: Conversation,
     /// Embedded image content; referenced attachments remain in the original JSON.
+    #[serde(deserialize_with = "crate::object::list")]
     pub attachments: Vec<ImageAttachment>,
     /// Provider tool definitions, retaining provider-specific schemas.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -181,6 +183,19 @@ pub struct AgentRequestProjection {
     /// Response that this request continues, if declared.
     #[serde(deserialize_with = "Option::deserialize")]
     pub previous_response_id: Option<String>,
+}
+
+impl AgentRequestProjection {
+    /// Decode the nullable projection section of a streamed inspection.
+    ///
+    /// # Errors
+    /// Returns an error if the section is neither an object of this type nor null.
+    pub fn from_stream_section(bytes: &[u8]) -> serde_json::Result<Option<Self>> {
+        let mut input = serde_json::Deserializer::from_slice(bytes);
+        let projection = crate::object::nullable(&mut input)?;
+        input.end()?;
+        Ok(projection)
+    }
 }
 
 /// Complete decision context for one HTTP request or client WebSocket data message.
@@ -194,7 +209,7 @@ pub struct AgentRequestContext {
     /// Transport ingress source label.
     pub ingress: String,
     /// Platform process identity, when available.
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(deserialize_with = "crate::object::nullable")]
     pub source_process: Option<RequestSourceProcess>,
     /// Original destination address.
     pub destination: String,
@@ -225,6 +240,7 @@ pub struct AgentRequestContext {
     /// the MITM credential-header predicate are omitted.
     pub headers: Vec<(String, String)>,
     /// Complete decoded content.
+    #[serde(deserialize_with = "crate::object::required")]
     pub body: DecodedContent,
     /// Complete parsed JSON when present, including unrecognized fields.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -232,7 +248,7 @@ pub struct AgentRequestContext {
     /// Projection outcome, also supplied for unknown requests.
     pub parsing_status: RequestParsingStatus,
     /// Available request-side Harness identity and declarations.
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(deserialize_with = "crate::object::nullable")]
     pub harness: Option<RequestHarness>,
     /// Selected model-service credential, without its authentication scheme prefix.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -242,7 +258,7 @@ pub struct AgentRequestContext {
     /// Whether model actions have a supported protocol write-back location.
     pub model_writable: bool,
     /// Known Agent request projection.
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(deserialize_with = "crate::object::nullable")]
     pub agent: Option<AgentRequestProjection>,
 }
 
