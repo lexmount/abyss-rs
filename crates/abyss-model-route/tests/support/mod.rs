@@ -106,9 +106,15 @@ impl Worker {
         .unwrap();
         request["context"]["ingress"] = json!(ingress);
         if let Some(pid) = source_pid {
-            request["context"]["source_process"] = json!({"pid": pid});
+            request["context"]["source_process"] = json!({
+                "pid": pid, "pid_version": null, "name": null, "executable_path": null,
+                "application_id": null, "entry_point": null, "working_directory": null
+            });
         }
-        request["context"]["harness"] = json!({"id":"codex"});
+        request["context"]["harness"] = json!({
+            "id": "codex", "version": null, "turn_id": null,
+            "subagent_id": null, "parent_subagent_id": null, "purpose": null
+        });
         let (tx, rx) = mpsc::channel();
         self.requests.send((request, tx)).unwrap();
         rx.recv_timeout(Duration::from_secs(5)).unwrap()
