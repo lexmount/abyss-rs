@@ -1,1 +1,1 @@
-docker.io/lexmount/abyss-backend@sha256:1213a1881ea128ad1b5bacce7bfbde5cec0240c5f5a851dd5865c11bbe0f373b
+docker.io/lexmount/abyss-backend@sha256:f1e5643655902e5dd29e320d31dba83ba653e9d5efd25976a28127c6ef61387f
