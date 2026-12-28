@@ -724,31 +724,78 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn stream_rejects_missing_nullable_fields_and_unknown_metadata() {
-        async fn read(
-            header: &serde_json::Value,
-            body: &serde_json::Value,
-            projection: &serde_json::Value,
-        ) -> Result<BrokerMessage, super::BrokerPluginError> {
-            let mut bytes = Vec::new();
-            for part in [header, body, projection] {
-                write_json(&mut bytes, part).await.unwrap();
-            }
-            super::read_stream_message(&mut bytes.as_slice(), super::MAX_REQUEST_FRAME_BYTES).await
+    async fn read_parts(
+        header: &serde_json::Value,
+        body: &serde_json::Value,
+        projection: &serde_json::Value,
+    ) -> Result<BrokerMessage, super::BrokerPluginError> {
+        let mut bytes = Vec::new();
+        for part in [header, body, projection] {
+            write_json(&mut bytes, part).await.unwrap();
         }
+        super::read_stream_message(&mut bytes.as_slice(), super::MAX_REQUEST_FRAME_BYTES).await
+    }
 
+    fn request_parts() -> (serde_json::Value, serde_json::Value, serde_json::Value) {
         let mut header: serde_json::Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-request.json"
         ))
         .unwrap();
-        let mut projection = header["context"]["agent"].take();
+        let projection = header["context"]["agent"].take();
         let body = header["context"]["json"].take();
         header["context"]["body"]["content"] = serde_json::json!("");
         header["type"] = serde_json::json!("inspect_request_stream");
         header["parse_json"] = serde_json::json!(true);
 
-        assert!(read(&header, &body, &projection).await.is_ok());
+        (header, body, projection)
+    }
+
+    #[tokio::test]
+    async fn stream_requires_string_enum_names() {
+        let (mut header, body, mut projection) = request_parts();
+        header["context"]["message_type"] = serde_json::json!("text");
+        header["context"]["harness"] = serde_json::json!({
+            "id":"codex", "version":null, "purpose":"prewarm", "turn_id":null,
+            "subagent_id":null, "parent_subagent_id":null
+        });
+        header["context"]["source_process"] = serde_json::json!({
+            "pid":null, "pid_version":null, "name":null, "executable_path":null,
+            "application_id":null, "working_directory":null,
+            "entry_point":{"kind":"module", "runtime":"python", "name":"agent.main"}
+        });
+        projection["attachments"] = serde_json::json!([{
+            "position":0_u32, "media_type":"image/png", "byte_size":1_u64, "sha256":"test"
+        }]);
+        assert!(read_parts(&header, &body, &projection).await.is_ok());
+        for pointer in [
+            "/context/message_type",
+            "/context/parsing_status",
+            "/context/harness/purpose",
+            "/context/body/encoding",
+            "/context/source_process/entry_point/runtime",
+            "/context/source_process/entry_point/kind",
+            "/conversation/completeness",
+            "/conversation/entries/0/role",
+            "/attachments/0/media_type",
+        ] {
+            let mut head = header.clone();
+            let mut part = projection.clone();
+            let field = head
+                .pointer_mut(pointer)
+                .or_else(|| part.pointer_mut(pointer))
+                .unwrap();
+            let name = field.as_str().unwrap();
+            *field = serde_json::json!({(name):null});
+            assert!(read_parts(&head, &body, &part).await.is_err(), "{pointer}");
+        }
+        header["context"]["source_process"]["entry_point"]["kind"] = serde_json::json!(1_u32);
+        assert!(read_parts(&header, &body, &projection).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn stream_rejects_missing_nullable_fields_and_unknown_metadata() {
+        let (header, body, mut projection) = request_parts();
+        assert!(read_parts(&header, &body, &projection).await.is_ok());
         for name in [
             "json",
             "agent",
@@ -758,7 +805,10 @@ mod tests {
         ] {
             let mut bad = header.clone();
             bad["context"].as_object_mut().unwrap().remove(name);
-            assert!(read(&bad, &body, &projection).await.is_err(), "{name}");
+            assert!(
+                read_parts(&bad, &body, &projection).await.is_err(),
+                "{name}"
+            );
         }
         for (pointer, value) in [
             ("/context/source_process", serde_json::json!({"pid":1_u32})),
@@ -769,12 +819,18 @@ mod tests {
         ] {
             let mut bad = header.clone();
             *bad.pointer_mut(pointer).unwrap() = value;
-            assert!(read(&bad, &body, &projection).await.is_err(), "{pointer}");
+            assert!(
+                read_parts(&bad, &body, &projection).await.is_err(),
+                "{pointer}"
+            );
         }
         for pointer in ["", "/context", "/context/body"] {
             let mut bad = header.clone();
             bad.pointer_mut(pointer).unwrap()["extra"] = serde_json::json!(true);
-            assert!(read(&bad, &body, &projection).await.is_err(), "{pointer}");
+            assert!(
+                read_parts(&bad, &body, &projection).await.is_err(),
+                "{pointer}"
+            );
         }
         let positional = serde_json::json!([
             "openai_responses",
@@ -785,7 +841,7 @@ mod tests {
             null,
             null
         ]);
-        assert!(read(&header, &body, &positional).await.is_err());
+        assert!(read_parts(&header, &body, &positional).await.is_err());
         for (pointer, positional) in [
             ("/conversation", serde_json::json!([[], "complete"])),
             (
@@ -799,27 +855,27 @@ mod tests {
         ] {
             let mut bad = projection.clone();
             *bad.pointer_mut(pointer).unwrap() = positional;
-            assert!(read(&header, &body, &bad).await.is_err(), "{pointer}");
+            assert!(read_parts(&header, &body, &bad).await.is_err(), "{pointer}");
         }
         for key in ["item_id", "name", "call_id"] {
             let mut bad = projection.clone();
             bad["conversation"]["entries"][0][key] = serde_json::Value::Null;
-            assert!(read(&header, &body, &bad).await.is_err(), "{key}");
+            assert!(read_parts(&header, &body, &bad).await.is_err(), "{key}");
         }
         projection["attachments"] = serde_json::json!([{
             "position": u32::MAX, "media_type": "image/png", "byte_size": 1_u64, "sha256": "test"
         }]);
-        assert!(read(&header, &body, &projection).await.is_ok());
+        assert!(read_parts(&header, &body, &projection).await.is_ok());
         for (key, value) in [
             ("position", serde_json::json!(u64::from(u32::MAX) + 1)),
             ("content_base64", serde_json::Value::Null),
         ] {
             let mut bad = projection.clone();
             bad["attachments"][0][key] = value;
-            assert!(read(&header, &body, &bad).await.is_err(), "{key}");
+            assert!(read_parts(&header, &body, &bad).await.is_err(), "{key}");
         }
         projection.as_object_mut().unwrap().remove("tools");
-        assert!(read(&header, &body, &projection).await.is_err());
+        assert!(read_parts(&header, &body, &projection).await.is_err());
     }
 
     #[cfg(unix)]

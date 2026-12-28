@@ -11,6 +11,7 @@ pub struct Conversation {
     #[serde(deserialize_with = "crate::object::list")]
     pub entries: Vec<ConversationEntry>,
     /// Whether the captured body could be completely decoded.
+    #[serde(deserialize_with = "crate::label::required")]
     pub completeness: ContentCompleteness,
 }
 
@@ -19,6 +20,7 @@ pub struct Conversation {
 #[serde(deny_unknown_fields)]
 pub struct ConversationEntry {
     /// What the block is, by the protocol block-to-role table.
+    #[serde(deserialize_with = "crate::label::required")]
     pub role: EntryRole,
     /// Visible text; a tool call's arguments or input as sent, a tool result's
     /// output.

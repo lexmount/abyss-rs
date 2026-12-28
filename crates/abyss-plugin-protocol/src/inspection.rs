@@ -130,7 +130,7 @@ pub struct RequestSourceProcess {
     #[serde(deserialize_with = "Option::deserialize")]
     pub application_id: Option<String>,
     /// Script or runtime-qualified module entry.
-    #[serde(deserialize_with = "crate::object::nullable")]
+    #[serde(deserialize_with = "crate::object::nullable_strings")]
     pub entry_point: Option<crate::process::ProcessEntry>,
     /// Working directory.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -156,7 +156,7 @@ pub struct RequestHarness {
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent_subagent_id: Option<String>,
     /// Declared request purpose.
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(deserialize_with = "crate::label::nullable")]
     pub purpose: Option<EventPurpose>,
 }
 
@@ -234,18 +234,19 @@ pub struct AgentRequestContext {
     /// HTTP request number (1) or client data-message number within this flow.
     pub sequence: u64,
     /// Original WebSocket type; null for HTTP, including upgrade requests.
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(deserialize_with = "crate::label::nullable")]
     pub message_type: Option<RequestMessageType>,
     /// Headers as name/value pairs, preserving duplicates. Headers recognized by
     /// the MITM credential-header predicate are omitted.
     pub headers: Vec<(String, String)>,
     /// Complete decoded content.
-    #[serde(deserialize_with = "crate::object::required")]
+    #[serde(deserialize_with = "crate::object::strings")]
     pub body: DecodedContent,
     /// Complete parsed JSON when present, including unrecognized fields.
     #[serde(deserialize_with = "Option::deserialize")]
     pub json: Option<Value>,
     /// Projection outcome, also supplied for unknown requests.
+    #[serde(deserialize_with = "crate::label::required")]
     pub parsing_status: RequestParsingStatus,
     /// Available request-side Harness identity and declarations.
     #[serde(deserialize_with = "crate::object::nullable")]

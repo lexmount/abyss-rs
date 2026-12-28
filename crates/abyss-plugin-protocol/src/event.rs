@@ -319,6 +319,7 @@ pub struct ImageAttachment {
     /// Stable zero-based presentation position within the event.
     pub position: u32,
     /// Validated image media type.
+    #[serde(deserialize_with = "crate::label::required")]
     pub media_type: ImageMediaType,
     /// Decoded byte count before base64 transport encoding.
     pub byte_size: u64,

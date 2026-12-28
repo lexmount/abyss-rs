@@ -5,6 +5,7 @@
 
 pub mod event;
 pub mod inspection;
+mod label;
 pub mod message;
 mod object;
 pub mod process;
