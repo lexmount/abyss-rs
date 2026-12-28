@@ -2,6 +2,7 @@
 
 import type { Socket } from "node:net";
 
+import { decodeConversation, decodeAttachment } from "../event.js";
 import { BrokerPluginError } from "./errors.js";
 
 const FRAME_HEADER_BYTES = 4;
@@ -126,11 +127,33 @@ async function readRequestParts(
   const projection = decodeJson(
     await readPart(parts, MAX_STREAM_PROJECTION_BYTES),
   );
-  if (projection !== null && !isObject(projection)) {
-    throw new BrokerPluginError("invalid request projection");
-  }
+  if (projection !== null) validateProjection(projection);
   context.agent = projection;
   return { type: "inspect_request", context };
+}
+
+// A control or event frame must never complete an interrupted request.
+function validateProjection(value: unknown): void {
+  if (
+    !isObject(value) ||
+    "type" in value ||
+    typeof value.protocol !== "string" ||
+    typeof value.provider !== "string" ||
+    !(value.model === null || typeof value.model === "string") ||
+    !(
+      value.previous_response_id === null ||
+      typeof value.previous_response_id === "string"
+    ) ||
+    !("tools" in value) ||
+    !Array.isArray(value.attachments)
+  )
+    throw new BrokerPluginError("invalid request projection");
+  try {
+    decodeConversation(value.conversation);
+    value.attachments.forEach(decodeAttachment);
+  } catch {
+    throw new BrokerPluginError("invalid request projection");
+  }
 }
 
 async function* readSections(socket: Socket): Sections {

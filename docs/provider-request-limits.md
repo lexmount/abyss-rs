@@ -21,11 +21,14 @@ corresponding inference route. The provider decides what the model accepts.
   48 MiB. Never lower the previous 64 MiB inspection allowance. Apply the
   existing allowance to unrelated paths.
 
-Only selected requests need complete HTTP wire retention and decoding.
+Agent Hook classifies the original HTTP POST operation with its existing
+host normalization and protocol detector. The broker maps that operation
+to a byte budget. Only selected requests need complete HTTP wire retention
+and decoding.
 Preserve the response, streaming observation and codec window budgets. Share
 the original bytes with fixed-length forwarding. Keep finite time limits.
-Apply the same route allowance to client WebSocket data on upgraded model
-connections without expanding provider-to-client messages.
+For a Responses WebSocket, snapshot the client allowance before rewriting
+the upstream path. Other upgrades and server messages keep their defaults.
 
 ## Inspection transport
 
@@ -41,7 +44,10 @@ while staying within a single JavaScript string on 64-bit Node.js. Rebuild parse
 only when the broker found a JSON body. Deliver one complete ordinary SDK
 callback and wait for its decision before forwarding. Retain original wire
 bytes unless explicitly edited. Reject oversized, incomplete or invalid
-inspection. Never ignore an inspector for a large message.
+inspection. Never ignore an inspector for a large message. Only an event subscriber
+holds a broadcast receiver. This lets large observations drop after their
+last consumer reads them. At shutdown the writer can send a close only
+between messages, with a bounded grace period to finish a partial write.
 
 Install the broker before the SDKs and routing worker. Existing readers keep
 their negotiated 64 or 256 MiB ceiling and stay connected on rejection.

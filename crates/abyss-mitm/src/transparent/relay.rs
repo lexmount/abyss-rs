@@ -206,6 +206,13 @@ where
         F: FnOnce(super::redirect::ExchangeRoute) -> Fut,
         Fut: std::future::Future<Output = Result<U, TransparentFlowError>>,
     {
+        // Capture the client protocol before a plugin rewrites the upstream
+        // path. The rewritten head still belongs in later inspection contexts.
+        let message_limit = if is_websocket_upgrade_request(&self.first_request) {
+            control.websocket_request_bytes(&self.first_request)
+        } else {
+            None
+        };
         let mut relay = RequestRelay::new(
             &mut self.first_request,
             &self.request_head_buffer,
@@ -227,7 +234,7 @@ where
             && response.head.status() == StatusCode::SWITCHING_PROTOCOLS
         {
             return self
-                .relay_websocket_response(response, capture, hooks, control)
+                .relay_websocket_response(response, capture, hooks, control, message_limit)
                 .await;
         }
         Box::pin(self.forward_http_response_and_submit(
@@ -387,6 +394,7 @@ where
         request_capture: MessageCapture,
         hooks: &HookDispatcher,
         control: &C,
+        message_limit: Option<usize>,
     ) -> Result<RelayOutcome, TransparentFlowError>
     where
         U: AsyncRead + AsyncWrite + Unpin + Send,
@@ -412,6 +420,7 @@ where
             (upstream_stream, upstream_prefetch),
             context,
             WebSocketUpgrade {
+                message_limit,
                 request: request_head,
                 response: response_head,
             },

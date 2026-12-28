@@ -66,7 +66,8 @@ def _read_request_parts(stream: PluginTransport, frame: dict) -> dict:
     projection = _read_payload(stream, MAX_STREAM_PROJECTION_BYTES)
     assert projection is not None
     context["agent"] = _decode_json(projection)
-    if context["agent"] is not None and not isinstance(context["agent"], dict):
+    agent = context["agent"]
+    if agent is not None and (not isinstance(agent, dict) or "type" in agent):
         raise BrokerPluginError("invalid request projection")
     return {"type": "inspect_request", "context": context}
 

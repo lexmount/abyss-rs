@@ -148,6 +148,7 @@ mod tests {
         let (_participants, snapshot) = watch::channel(Arc::from([InspectionParticipant {
             id: Uuid::new_v4(),
             stream: false,
+            frame_bytes: abyss_plugin_protocol::MAX_JSON_FRAME_BYTES,
         }]));
         let client = PluginClient::new(
             commands,
@@ -191,6 +192,7 @@ mod tests {
         let (_participants, snapshot) = watch::channel(Arc::from([InspectionParticipant {
             id: Uuid::new_v4(),
             stream: false,
+            frame_bytes: abyss_plugin_protocol::MAX_JSON_FRAME_BYTES,
         }]));
         let observed = crate::traffic::ObservedAgents::default();
         let client = PluginClient::new(commands, snapshot.clone(), snapshot, observed.clone());

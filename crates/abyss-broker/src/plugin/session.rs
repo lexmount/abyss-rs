@@ -92,7 +92,12 @@ where
         let Some(hello) = self.handshake().await? else {
             return Ok(());
         };
-        let mut events = self.events.subscribe();
+        // Unread broadcast receivers retain every large observation until
+        // its ring slot is overwritten. Inspectors only need their own queue.
+        let mut events = hello
+            .capabilities
+            .contains(&PluginCapability::AgentEvents)
+            .then(|| self.events.subscribe());
         let (registration, mut requests) = if hello.capabilities.iter().any(|capability| {
             matches!(
                 capability,
@@ -125,16 +130,25 @@ where
             }
             Ok::<(), PluginSessionError>(())
         };
+        let mut writer_stop = self.shutdown.clone();
         let write = async {
             loop {
                 tokio::select! {
+                    _ = writer_stop.changed() => {
+                        if *writer_stop.borrow() {
+                            write_json(&mut writer, &BrokerMessage::BrokerClose(BrokerClose::new(
+                                BrokerCloseCode::BrokerShutdown, "broker is shutting down",
+                            ))).await?;
+                        }
+                        break;
+                    }
                     request = requests.recv(), if registration_ref.is_some() => {
                         let Some(context) = request else { break; };
                         if registration_ref.is_some_and(|registration| registration.session.is_pending(&context.request_id)) {
                             context.write(&mut writer).await?;
                         }
                     }
-                    event = events.recv(), if hello.capabilities.contains(&PluginCapability::AgentEvents) => {
+                    event = async { events.as_mut().expect("subscribed receiver").recv().await }, if events.is_some() => {
                         if let Ok(event) = event {
                             // Encoding finishes before the first byte is written. An
                             // oversized audit event must not evict a policy handler
@@ -156,25 +170,17 @@ where
         };
         // The frame reader remains alive while writes are pending, so a slow
         // plugin cannot prevent replies or disconnect cleanup from progressing.
-        let result = tokio::select! {
+        // Only the writer can send a close, at a message boundary. If the
+        // peer stops draining, abandon the entire socket after the grace period.
+        tokio::pin!(write);
+        tokio::select! {
             result = read => result,
-            result = write => result,
-            _ = self.shutdown.changed() => Ok(()),
-        };
-        if *self.shutdown.borrow() {
-            let _close = tokio::time::timeout(
-                super::inspection::DECISION_TIMEOUT,
-                write_json(
-                    &mut writer,
-                    &BrokerMessage::BrokerClose(BrokerClose::new(
-                        BrokerCloseCode::BrokerShutdown,
-                        "broker is shutting down",
-                    )),
-                ),
-            )
-            .await;
+            result = &mut write => result,
+            _ = self.shutdown.changed() => {
+                tokio::time::timeout(super::inspection::DECISION_TIMEOUT, write)
+                    .await.unwrap_or(Ok(()))
+            },
         }
-        result
     }
 
     async fn handshake(&mut self) -> Result<Option<RawPluginHello>, PluginSessionError> {
@@ -364,6 +370,54 @@ mod tests {
             .await
             .expect("session task should finish")
             .expect("session should close cleanly");
+    }
+
+    #[tokio::test]
+    async fn request_only_inspectors_do_not_pin_observations() {
+        let (mut client, server) = duplex(1024);
+        let (events, _) = broadcast::channel(64);
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let session = tokio::spawn(PluginSession::new(server, events.clone(), shutdown_rx).run());
+        let mut hello = PluginHello::new("only-inspection".to_owned());
+        hello.capabilities = vec![super::PluginCapability::AgentRequest];
+        write_json(&mut client, &PluginMessage::PluginHello(hello))
+            .await
+            .unwrap();
+        let _hello: BrokerHello = read_json(&mut client).await;
+        assert_eq!(events.receiver_count(), 0);
+        shutdown_tx.send(true).unwrap();
+        let close: BrokerClose = read_json(&mut client).await;
+        assert_eq!(close.code, 100);
+        session.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn shutdown_finishes_a_partial_write_before_close() {
+        use tokio::io::AsyncReadExt as _;
+        let (mut client, server) = duplex(128);
+        let (events, _) = broadcast::channel(8);
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let session = tokio::spawn(PluginSession::new(server, events.clone(), shutdown_rx).run());
+        write_json(
+            &mut client,
+            &PluginMessage::PluginHello(PluginHello::new("reader".to_owned())),
+        )
+        .await
+        .unwrap();
+        let _hello: BrokerHello = read_json(&mut client).await;
+        let event = serde_json::from_str(include_str!("fixtures/agent-event.json")).unwrap();
+        events.send(Arc::new(event)).unwrap();
+        let length = usize::try_from(client.read_u32().await.unwrap()).unwrap();
+        assert!(length > 128);
+        shutdown_tx.send(true).unwrap();
+        tokio::task::yield_now().await;
+        let mut payload = vec![0; length];
+        client.read_exact(&mut payload).await.unwrap();
+        let message: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(message["type"], "agent_event");
+        let close: BrokerClose = read_json(&mut client).await;
+        assert_eq!(close.code, 100);
+        session.await.unwrap().unwrap();
     }
 
     #[tokio::test]

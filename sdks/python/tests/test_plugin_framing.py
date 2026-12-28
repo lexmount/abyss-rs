@@ -69,6 +69,10 @@ class PluginFramingTests(unittest.TestCase):
             (b"", False),
             (struct.pack(">I", 512_000_001), True),
             (struct.pack(">I", 2) + b"{}" + struct.pack(">I", 528_000_001), True),
+            (
+                struct.pack(">I", 2) + b"{}" + struct.pack(">I", 23) + b'{"type":"broker_close"}',
+                True,
+            ),
             (struct.pack(">I", 2) + b"{}", True),
             (struct.pack(">I", 1) + b"\xff", True),
         ):

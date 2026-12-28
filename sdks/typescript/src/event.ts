@@ -182,7 +182,7 @@ export function decodeAgentEvent(value: unknown): AgentEvent {
   return event as unknown as AgentEvent;
 }
 
-function decodeConversation(value: unknown): void {
+export function decodeConversation(value: unknown): void {
   const conversation = record(value, "AgentEvent.conversation");
   rejectUnknown(conversation, ["entries", "completeness"], "conversation");
   if (!Array.isArray(conversation.entries)) {
@@ -272,7 +272,7 @@ function decodeTokenUsage(value: unknown): void {
   }
 }
 
-function decodeAttachment(value: unknown): void {
+export function decodeAttachment(value: unknown): void {
   const attachment = record(value, "AgentEvent.attachments[]");
   rejectUnknown(
     attachment,

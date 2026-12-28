@@ -326,6 +326,11 @@ def checks(broker, origin, endpoint):
                 assert read_all(stream).startswith(b"HTTP/1.1 413"), (
                     "reject known oversized bodies before waiting for content"
                 )
+        # The route accepts this body but it cannot fit the legacy envelope.
+        over_frame = gzip.compress(b"x" * (64 * 1024 * 1024), compresslevel=1)
+        response = request(broker, over_frame, b"Content-Encoding: gzip\r\n")
+        assert response.startswith(b"HTTP/1.1 413")
+        assert b"Request context exceeds the plugin frame limit" in response
         oversized_decoded = gzip.compress(b"x" * (64 * 1024 * 1024 + 1), compresslevel=1)
         assert request(
             broker, oversized_decoded, b"Content-Encoding: gzip\r\n", path="/unknown"
@@ -491,13 +496,15 @@ def checks(broker, origin, endpoint):
 
     # Exercise the public Python callback API against this real broker.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks/python"))
-    from abyss_sdk.plugin import BrokerPlugin, RequestDecision
+    from abyss_sdk.plugin import BrokerPlugin, ModifyAction, RequestDecision
 
     seen = []
 
     def sdk_decision(context):
         seen.append(context)
-        if context.method == "GET" and not context.websocket or context.json.get("input") == "allow":
+        if context.method == "GET" and not context.websocket:
+            return RequestDecision.modify([ModifyAction.set_request_path("/custom")])
+        if context.json.get("input") == "allow":
             return RequestDecision.allow()
         return RequestDecision.block("SDK policy")
 
@@ -583,6 +590,7 @@ def large_websocket(broker, seen):
         opcode, reason = websocket_read(stream)
         assert opcode == 8 and struct.unpack(">H", reason[:2])[0] == 1008
         assert seen[-1].websocket and seen[-1].json == data
+        assert seen[-1].path == "/custom"
         print("PASS: large Responses WebSocket denied by policy", flush=True)
 
 

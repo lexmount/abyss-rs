@@ -154,7 +154,7 @@ sessions; with none connected, the normal streaming relay remains active.
 
 HTTP/1 and HTTP/2 request inspection retain the complete original wire body.
 The broker limits the wire representation, each decoding layer and the decoded
-request to 64 MiB each by default. Responses API and Chat Completions
+request to 64 MiB each by default. For POST requests, Responses API and Chat Completions
 routes allow 512,000,000 bytes, including Codex and compatible gateways.
 DeepSeek keeps 64 MiB. DashScope and Messages routes allow 128 MiB and
 Gemini generateContent, streamGenerateContent and Google Interactions
@@ -178,7 +178,8 @@ traffic can continue while a decision is pending. The final upgrade credential
 is readable but fixed on subsequent message contexts. Model edits preserve text
 or binary message type. Invalid edits close with 1011. Rejection closes with 1008 and
 inspection failure with 1011. Control frames are not inspected. Client frames
-and reassembled messages on extended model routes use the same route limit.
+and reassembled messages on Responses upgrades use the original route limit,
+even if an inspector rewrites the upstream path.
 Other traffic keeps 64 MiB per message and 16 MiB per frame. Exceeding limits with
 an inspector connected closes with 1009. These transport limits also apply when
 no inspector is connected. On HTTP or WebSocket, a context that exceeds a

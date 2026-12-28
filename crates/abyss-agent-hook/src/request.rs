@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod tests;
 
+mod routes;
+pub use routes::InferenceRoute;
 mod auth;
 mod edit;
 pub use edit::{RequestActionError, RequestActions};
@@ -74,7 +76,32 @@ impl AgentRequestParser {
         config: &HarnessUsageConfig,
         request_id: String,
     ) -> AgentRequestContext {
+        Self::for_inspection(
+            parsed,
+            request,
+            config,
+            request_id,
+            &RequestActions::new(request),
+            false,
+        )
+    }
+
+    /// Use the chain's original credential binding after edits. A reader
+    /// that accepts separate content receives the captured bytes directly.
+    #[must_use]
+    pub fn for_inspection(
+        parsed: &ParsedAgentRequest,
+        request: &RequestView<'_>,
+        config: &HarnessUsageConfig,
+        request_id: String,
+        actions: &RequestActions,
+        separate_body: bool,
+    ) -> AgentRequestContext {
         let mut context = Self::project_prepared(parsed, request, config, request_id);
+        actions.annotate(request, &mut context);
+        if separate_body {
+            return context;
+        }
         context.body = std::str::from_utf8(request.body.bytes()).map_or_else(
             |_| DecodedContent::Base64(STANDARD.encode(request.body.bytes())),
             |text| DecodedContent::Utf8(text.to_owned()),
@@ -86,7 +113,7 @@ impl AgentRequestParser {
     /// Build metadata and the normalized projection for a separately supplied
     /// body. The caller must provide the original bytes before inspection.
     #[must_use]
-    pub fn project_prepared(
+    fn project_prepared(
         parsed: &ParsedAgentRequest,
         request: &RequestView<'_>,
         config: &HarnessUsageConfig,
@@ -136,7 +163,7 @@ impl AgentRequestParser {
             parsed.projection.as_ref().map(|(protocol, _)| *protocol),
             client_metadata,
         );
-        let mut context = AgentRequestContext {
+        AgentRequestContext {
             flow_id: request.flow.flow_id.to_string(),
             request_id,
             ingress: request.flow.ingress.source_label().to_owned(),
@@ -177,9 +204,7 @@ impl AgentRequestParser {
             auth_token_writable: false,
             model_writable: false,
             agent,
-        };
-        RequestActions::new(request).annotate(request, &mut context);
-        context
+        }
     }
 
     fn headers(request: &RequestView<'_>) -> Vec<(String, String)> {

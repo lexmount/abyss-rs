@@ -38,6 +38,6 @@ pub use delivery::AgentEventSink;
 pub use event::AgentEventConversionError;
 pub use harness::{BuiltInHarness, HarnessId};
 pub use hook::{AgentResponseParser, HarnessUsageHook, ResponseScope, ResponseTurn};
-pub use request::{AgentRequestParser, RequestActionError, RequestActions};
+pub use request::{AgentRequestParser, InferenceRoute, RequestActionError, RequestActions};
 
 pub use protocol::model::request::ParsedAgentRequest;

@@ -118,6 +118,12 @@ impl ProtocolDetector {
                 ClaudeWebProtocol::ConversationCompletion,
             )));
         }
+        Self::generation_path(path, model_only)
+    }
+
+    /// Match exact generation operations or, during passive detection, their
+    /// wider route families. The caller supplies a path without trailing slashes.
+    pub(crate) fn generation_path(path: &str, model_only: bool) -> Option<LlmProtocol> {
         if path.ends_with("/responses")
             || path.ends_with("/responses/compact")
             || (!model_only

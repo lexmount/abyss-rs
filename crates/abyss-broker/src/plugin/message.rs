@@ -20,15 +20,25 @@ pub struct InspectionPlan {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InspectionParticipant {
     pub(super) id: Uuid,
+    pub(super) frame_bytes: u32,
     pub(super) stream: bool,
 }
 
 impl InspectionParticipant {
     /// Only a negotiated reader can reconstruct the JSON view from shared bytes.
-    pub(crate) const fn use_body_stream(&self, bytes: &[u8]) -> bool {
-        self.stream
+    pub(crate) fn use_body_stream(&self, bytes: &[u8]) -> Result<bool, InspectionError> {
+        if self.stream
             && bytes.len() > abyss_mitm::DEFAULT_MAX_HTTP1_BODY_BYTES
             && std::str::from_utf8(bytes).is_ok()
+        {
+            return Ok(true);
+        }
+        // The envelope cannot fit if its content alone fills the frame.
+        // Avoid building another full JSON tree for an older reader.
+        if u32::try_from(bytes.len()).unwrap_or(u32::MAX) >= self.frame_bytes {
+            return Err(InspectionError::PayloadTooLarge);
+        }
+        Ok(false)
     }
 }
 

@@ -38,6 +38,14 @@ pub(super) struct InspectionRequest {
     parts: Option<parts::RequestParts>,
 }
 
+fn request_frame_bytes(capabilities: &[PluginCapability]) -> u32 {
+    if capabilities.contains(&PluginCapability::LargeRequestFrames) {
+        abyss_plugin_protocol::MAX_REQUEST_FRAME_BYTES
+    } else {
+        abyss_plugin_protocol::MAX_JSON_FRAME_BYTES
+    }
+}
+
 impl InspectionRequest {
     fn new(
         context: InspectionContext,
@@ -76,10 +84,8 @@ impl InspectionRequest {
         };
         // Never send an extended frame to an older participant. Disconnecting
         // it here would also remove its policy from subsequent requests.
-        let maximum = if matches!(message, BrokerMessage::InspectRequest { .. })
-            && capabilities.contains(&PluginCapability::LargeRequestFrames)
-        {
-            abyss_plugin_protocol::MAX_REQUEST_FRAME_BYTES
+        let maximum = if matches!(message, BrokerMessage::InspectRequest { .. }) {
+            request_frame_bytes(capabilities)
         } else {
             abyss_plugin_protocol::MAX_JSON_FRAME_BYTES
         };
@@ -224,6 +230,7 @@ impl InspectionSession {
     fn participant(&self) -> InspectionParticipant {
         InspectionParticipant {
             id: self.id,
+            frame_bytes: request_frame_bytes(&self.capabilities),
             stream: self
                 .capabilities
                 .contains(&PluginCapability::RequestBodyStream),

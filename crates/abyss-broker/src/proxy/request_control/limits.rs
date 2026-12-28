@@ -1,58 +1,25 @@
 //! Inference request budgets for the original HTTP or upgrade route.
 //! Upstream services enforce their own model, account and input constraints.
 
-use axum::http::{Request, header};
+use abyss_agent_hook::InferenceRoute;
 
 const MIB: usize = 1024 * 1024;
 
-/// Match the API shape as well as the authority so a compatible gateway
-/// gets the same allowance. Do not enlarge unrelated traffic on these hosts.
-pub(super) fn inference_bytes(head: &Request<()>) -> Option<usize> {
-    let path = head.uri().path().trim_end_matches('/');
-    let host = head
-        .uri()
-        .host()
-        .or_else(|| {
-            head.headers()
-                .get(header::HOST)?
-                .to_str()
-                .ok()?
-                .split(':')
-                .next()
-        })
-        .unwrap_or_default()
-        .trim_end_matches('.');
-    let openai = path.ends_with("/responses")
-        || path.ends_with("/responses/compact")
-        || path.ends_with("/chat/completions");
-    let dashscope = path.ends_with("/services/aigc/multimodal-generation/generation")
-        || path.ends_with("/services/aigc/text-generation/generation");
-    if openai || dashscope {
-        // DeepSeek's 48 MiB and the shared DashScope endpoint's 16 MiB
-        // already fit. Never narrow a previously accepted request.
-        if host.eq_ignore_ascii_case("api.deepseek.com") {
-            return None;
+/// Keep the existing HTTP floor when published provider limits are lower.
+pub(super) fn inference_bytes(route: InferenceRoute) -> Option<usize> {
+    match route {
+        InferenceRoute::OpenAi => {
+            usize::try_from(abyss_plugin_protocol::MAX_STREAM_BODY_BYTES).ok()
         }
-        if dashscope || host.to_ascii_lowercase().ends_with(".aliyuncs.com") {
-            return Some(128 * MIB);
-        }
-        return usize::try_from(abyss_plugin_protocol::MAX_STREAM_BODY_BYTES).ok();
+        InferenceRoute::Anthropic | InferenceRoute::DashScope => Some(128 * MIB),
+        InferenceRoute::Gemini => Some(100 * MIB),
+        _ => None,
     }
-    if path.ends_with("/messages") || path.ends_with("/messages/count_tokens") {
-        return Some(128 * MIB);
-    }
-    if path.ends_with(":generateContent")
-        || path.ends_with(":streamGenerateContent")
-        || (host.eq_ignore_ascii_case("generativelanguage.googleapis.com")
-            && path.ends_with("/interactions"))
-    {
-        return Some(100 * MIB);
-    }
-    None
 }
 
 #[test]
 fn budgets_cover_provider_endpoints_and_leave_other_paths_alone() {
+    use axum::http::{Request, header};
     for (host, path, expected) in [
         (
             "chatgpt.com",
@@ -83,14 +50,45 @@ fn budgets_cover_provider_endpoints_and_leave_other_paths_alone() {
         ),
         ("example.com", "/interactions", None),
         ("API.DEEPSEEK.COM:443", "/chat/completions", None),
+        ("api.deepseek.com.", "/anthropic/v1/messages", None),
         ("api.openai.com", "/v1/files", None),
         ("example.com", "/other?target=/responses", None),
     ] {
         let head = Request::builder()
+            .method("POST")
             .uri(path)
             .header(header::HOST, host)
             .body(())
             .unwrap();
-        assert_eq!(inference_bytes(&head), expected, "{host}{path}");
+        assert_eq!(
+            InferenceRoute::http(&head).and_then(inference_bytes),
+            expected,
+            "{host}{path}"
+        );
     }
+}
+
+#[test]
+fn only_responses_upgrades_accept_large_websocket_messages() {
+    use axum::http::Request;
+    let delete = Request::builder()
+        .method("DELETE")
+        .uri("/v1/responses")
+        .body(())
+        .unwrap();
+    assert_eq!(InferenceRoute::http(&delete), None);
+    assert_eq!(InferenceRoute::websocket(&delete), None);
+    for path in ["/messages", "/v1/chat/completions", "/responses/compact"] {
+        let get = Request::builder().uri(path).body(()).unwrap();
+        assert_eq!(InferenceRoute::websocket(&get), None);
+    }
+    let upgrade = Request::builder()
+        .uri("/backend-api/codex/responses")
+        .body(())
+        .unwrap();
+    assert_eq!(InferenceRoute::http(&upgrade), None);
+    assert_eq!(
+        InferenceRoute::websocket(&upgrade),
+        Some(InferenceRoute::OpenAi)
+    );
 }

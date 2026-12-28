@@ -36,6 +36,8 @@ pub(super) struct WebSocketRelayOutcome {
 
 /// HTTP handshake that opened one WebSocket tunnel, attached to every message.
 pub(super) struct WebSocketUpgrade {
+    /// Client allowance selected before any upstream path edits.
+    pub(super) message_limit: Option<usize>,
     /// Agent request that asked for the upgrade.
     pub(super) request: Request<()>,
     /// Upstream `101 Switching Protocols` response that accepted it.
@@ -268,7 +270,7 @@ where
         client_prefetch,
         Role::Server,
         WebSocketDirection::ClientToServer,
-        control.websocket_request_bytes(&upgrade.request),
+        upgrade.message_limit,
     )
     .await;
     let mut upstream_ws = DecodedWebSocketStream::from_partially_read(
@@ -634,6 +636,7 @@ mod tests {
 
     fn test_upgrade() -> WebSocketUpgrade {
         WebSocketUpgrade {
+            message_limit: None,
             request: http::Request::builder()
                 .method("GET")
                 .uri("/backend-api/codex/responses")

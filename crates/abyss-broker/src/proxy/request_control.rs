@@ -5,7 +5,7 @@ mod limits;
 
 use std::sync::Arc;
 
-use abyss_agent_hook::{AgentRequestParser, HooksRuntimeConfig, RequestActions};
+use abyss_agent_hook::{AgentRequestParser, HooksRuntimeConfig, InferenceRoute, RequestActions};
 use abyss_mitm::{
     LocalRejection, RequestEditor, RequestForwardingControl, RequestForwardingResult, RequestView,
 };
@@ -78,12 +78,14 @@ impl Projection {
         {
             return context.clone();
         }
-        let project = if stream {
-            AgentRequestParser::project_prepared
-        } else {
-            AgentRequestParser::parse_prepared
-        };
-        let mut projected = project(parsed, view, config, request_id.to_owned());
+        let mut projected = AgentRequestParser::for_inspection(
+            parsed,
+            view,
+            config,
+            request_id.to_owned(),
+            actions,
+            stream,
+        );
         let peer_pid = self
             .peer_pid
             .get_or_init(|| async {
@@ -103,7 +105,6 @@ impl Projection {
         if let Some(pid) = *peer_pid {
             projected.source_process = Some(super::explicit_peer::source(pid));
         }
-        actions.annotate(view, &mut projected);
         let context = if stream {
             InspectionContext::Stream {
                 projection: projected.agent.take().map(Arc::new),
@@ -119,6 +120,18 @@ impl Projection {
     }
 }
 
+fn inspection_rejection(error: &InspectionError, request_id: &str) -> LocalRejection {
+    let (status, code) = match error {
+        InspectionError::PayloadTooLarge => {
+            (StatusCode::PAYLOAD_TOO_LARGE, "inspection_body_too_large")
+        }
+        InspectionError::Encoding | InspectionError::Unavailable => {
+            (StatusCode::SERVICE_UNAVAILABLE, "inspection_unavailable")
+        }
+    };
+    LocalRejection::new(status, code, error.to_string(), request_id.to_owned())
+}
+
 impl RequestForwardingControl for RequestControl {
     type Plan = InspectionPlan;
 
@@ -127,11 +140,13 @@ impl RequestForwardingControl for RequestControl {
     const HTTP_INSPECTION_BYTES: Option<usize> = Some(64 * 1024 * 1024);
 
     fn http_inspection_bytes(&self, head: &axum::http::Request<()>) -> Option<usize> {
-        limits::inference_bytes(head).or(Self::HTTP_INSPECTION_BYTES)
+        InferenceRoute::http(head)
+            .and_then(limits::inference_bytes)
+            .or(Self::HTTP_INSPECTION_BYTES)
     }
 
     fn websocket_request_bytes(&self, head: &axum::http::Request<()>) -> Option<usize> {
-        limits::inference_bytes(head)
+        InferenceRoute::websocket(head).and_then(limits::inference_bytes)
     }
 
     fn plan(&self) -> Option<Self::Plan> {
@@ -180,7 +195,9 @@ impl RequestForwardingControl for RequestControl {
             let view = request.view();
             let context = projection
                 .context(
-                    participant.use_body_stream(view.body.bytes()),
+                    participant
+                        .use_body_stream(view.body.bytes())
+                        .map_err(|error| inspection_rejection(&error, &request_id))?,
                     &view,
                     &parsed,
                     &config.harness_usage.config,
@@ -222,22 +239,7 @@ impl RequestForwardingControl for RequestControl {
                         request_id,
                     ));
                 }
-                Err(error) => {
-                    let (status, code) = match error {
-                        InspectionError::PayloadTooLarge => {
-                            (StatusCode::PAYLOAD_TOO_LARGE, "inspection_body_too_large")
-                        }
-                        InspectionError::Encoding | InspectionError::Unavailable => {
-                            (StatusCode::SERVICE_UNAVAILABLE, "inspection_unavailable")
-                        }
-                    };
-                    return Err(LocalRejection::new(
-                        status,
-                        code,
-                        error.to_string(),
-                        request_id,
-                    ));
-                }
+                Err(error) => return Err(inspection_rejection(&error, &request_id)),
             }
         }
         Ok(request

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 
+import { PluginConnection } from "../dist/plugin/index.js";
 import { readJsonFrames, writeJsonFrame } from "../dist/plugin/framing.js";
 
 test("v1 carries JSON frames above the former 16 MiB limit", async () => {
@@ -73,6 +74,16 @@ test("mixed subscribers reject large handshake and non-request frames", async ()
   await assert.rejects(frames.next(), /only inspect_request/);
 });
 
+const projection = {
+  protocol: "openai_responses",
+  provider: "openai",
+  model: "test-model",
+  conversation: { entries: [], completeness: "complete" },
+  attachments: [],
+  tools: null,
+  previous_response_id: null,
+};
+
 const metadata = {
   type: "inspect_request_stream",
   parse_json: true,
@@ -97,7 +108,7 @@ test("request parts tolerate split headers and adjacent frames", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   stream.write(prefix(body.length).subarray(2));
   stream.write(body);
-  await writeJsonFrame(stream, { model: "test-model" });
+  await writeJsonFrame(stream, projection);
   await writeJsonFrame(stream, { type: "broker_close" });
   stream.end();
   assert.deepEqual((await next).value, {
@@ -105,7 +116,7 @@ test("request parts tolerate split headers and adjacent frames", async () => {
     context: {
       body: { encoding: "utf8", content: body.toString() },
       json: { input: "hello" },
-      agent: { model: "test-model" },
+      agent: projection,
     },
   });
   assert.deepEqual((await frames.next()).value, { type: "broker_close" });
@@ -128,5 +139,29 @@ test("request sections require negotiation, valid text and bounded lengths", asy
     await writeJsonFrame(stream, metadata);
     stream.end(Buffer.concat(parts));
     await assert.rejects(frames.next(), error);
+  }
+});
+
+test("a control frame cannot complete a request or trigger the handler", async () => {
+  for (const invalid of [
+    { type: "broker_close", code: 100, reason: "done" },
+    { type: "agent_event" },
+    { ...projection, conversation: {} },
+  ]) {
+    const stream = new PassThrough();
+    const frames = readJsonFrames(stream, true);
+    await writeJsonFrame(stream, { type: "broker_hello" });
+    await frames.next();
+    let calls = 0;
+    const connection = new PluginConnection(stream, frames, () => {
+      calls++;
+      return { action: "allow" };
+    });
+    await writeJsonFrame(stream, metadata);
+    await writeJsonFrame(stream, { input: "test" });
+    await writeJsonFrame(stream, invalid);
+    stream.end();
+    await assert.rejects(connection.nextEvent(), /invalid request projection/);
+    assert.equal(calls, 0);
   }
 });
