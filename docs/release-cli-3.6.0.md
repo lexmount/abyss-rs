@@ -31,3 +31,12 @@ deployment command and service versions. If publication is interrupted,
 retry failed jobs on the same tag without moving it. The previous [3.5.0
 release](https://github.com/lexmount/abyss-rs/releases/tag/v3.5.0) remains
 available for clients that need the earlier binaries.
+
+## Validation results
+
+The [local validation report in PR #174](https://github.com/lexmount/abyss-rs/pull/174)
+records the workspace tests, packaging rehearsal and isolated deployment.
+Eight sample events produced 26 seconds of Agent runtime, including 8 seconds
+of tool execution and excluding one hour of idle time. Filtering by macOS
+left 20 seconds for Codex. See the [cross-platform checks](https://github.com/lexmount/abyss-rs/pull/174/checks)
+for the native builds and archive tests.
