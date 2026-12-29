@@ -15,6 +15,7 @@ from abyss_sdk.plugin import (
     AgentEventStream,
     AgentRequestContext,
     BrokerPlugin,
+    BrokerPluginError,
     ModifyAction,
     RequestDecision,
     ResponseDecision,
@@ -80,6 +81,92 @@ class InspectionTests(unittest.TestCase):
             write_json_frame(peer, {"type": "broker_close", "code": 100, "reason": "done"})
             self.assertIsNone(next(stream, None))
             self.assertEqual(read_json_frame(peer)["decision"]["action"], "block")
+
+    def test_invalid_request_parts_never_trigger_a_decision(self) -> None:
+        from abyss_sdk.plugin.framing import write_json_frame
+        from abyss_sdk.plugin.transport import SocketTransport
+
+        calls = []
+
+        def decide(context):
+            calls.append(context.request_id)
+            return RequestDecision.allow()
+
+        bad_fields = {
+            "numeric_id": {"request_id": 23},
+            "no_path": {"path": None},
+            "bad_headers": {"headers": 4},
+            "bad_pair": {"headers": [["key", 1]]},
+            "bad_ws": {"websocket": "false"},
+            "bad_sequence": {"sequence": 0},
+            "bad_harness": {"harness": {"id": "codex"}},
+            "bad_source": {"source_process": {"pid": 1}},
+            "bad_auth": {"auth_token_writable": "no"},
+            "unexpected": {"unexpected": True},
+        }
+        for invalid in (
+            *bad_fields,
+            "request_id",
+            "path",
+            "utf16",
+            "protocol",
+            "attachments",
+            "item_id",
+            "call_id",
+            "name",
+            "position",
+            "content_base64",
+            "model",
+            "extra",
+            "number",
+            "tools",
+        ):
+            value = json.loads((FIXTURES / "inspect-request.json").read_text())["context"]
+            body = value["body"]["content"].encode()
+            value["body"]["content"] = ""
+            value["json"] = None
+            agent, value["agent"] = value["agent"], None
+            if invalid in bad_fields:
+                value.update(bad_fields[invalid])
+            elif invalid in ("request_id", "path"):
+                del value[invalid]
+            elif invalid == "number":
+                body = b'{"x":NaN}'
+            elif invalid == "tools":
+                agent["tools"] = float("inf")
+            elif invalid == "extra":
+                agent["extra"] = True
+            elif invalid == "protocol":
+                agent["protocol"] = None
+            elif invalid in ("item_id", "name", "call_id"):
+                agent["conversation"]["entries"][0][invalid] = None
+            elif invalid in ("content_base64", "position"):
+                attachment = {
+                    "position": 0,
+                    "media_type": "image/png",
+                    "byte_size": 1,
+                    "sha256": "test",
+                }
+                attachment[invalid] = 2**32 if invalid == "position" else None
+                agent["attachments"] = [attachment]
+            elif invalid == "attachments":
+                agent["attachments"] = {}
+            elif invalid == "model":
+                agent["model"] = 5
+            projection = json.dumps(agent).encode("utf-16" if invalid == "utf16" else "utf-8")
+            sender, receiver = socket.socketpair()
+            with sender, receiver:
+                receiver.settimeout(2)
+                stream = AgentEventStream(SocketTransport(receiver), inspect=decide)
+                write_json_frame(
+                    SocketTransport(sender),
+                    {"type": "inspect_request_stream", "parse_json": True, "context": value},
+                )
+                for part in (body, projection):
+                    sender.sendall(struct.pack(">I", len(part)) + part)
+                with self.assertRaises(BrokerPluginError):
+                    next(stream)
+                self.assertFalse(calls)
 
     def test_context_exposes_token_without_including_it_in_repr(self) -> None:
         value = json.loads((FIXTURES / "inspect-request.json").read_text())["context"]

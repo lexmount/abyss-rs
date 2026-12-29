@@ -69,8 +69,13 @@ class AgentEventStream(Iterator[AgentEvent]):
                 if frame.get("type") == "agent_event":
                     return AgentEvent.from_dict(frame["event"])
                 if frame.get("type") == "inspect_request" and self._inspect is not None:
-                    context = AgentRequestContext.from_dict(frame["context"])
+                    try:
+                        context = AgentRequestContext.from_dict(frame["context"])
+                    except (KeyError, ValueError, TypeError):
+                        raise BrokerPluginError("invalid request context") from None
                     self._reply(context.request_id, self._inspect(context))
+                    # Release the last large request before blocking for the next frame.
+                    del context, frame
                 elif frame.get("type") == "inspect_agent_response" and self._workers:
                     self._workers.submit(
                         self._decide_response, AgentResponseContext.from_dict(frame["context"])
@@ -151,7 +156,7 @@ class BrokerPlugin:
                     "plugin_id": self._plugin_id,
                     "capabilities": (["agent_events"] if self._events else [])
                     + (
-                        ["agent_request", "large_request_frames"]
+                        ["agent_request", "large_request_frames", "request_body_stream"]
                         if self._inspect is not None
                         else []
                     )

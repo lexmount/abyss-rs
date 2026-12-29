@@ -9,6 +9,7 @@ use tokio::{
     sync::{mpsc, oneshot, watch},
     time::{Instant, timeout_at},
 };
+#[cfg(test)]
 use uuid::Uuid;
 
 use super::{
@@ -23,15 +24,15 @@ use super::{
 pub struct PluginClient {
     observed: crate::traffic::ObservedAgents,
     commands: mpsc::Sender<PluginCommand>,
-    participants: watch::Receiver<Arc<[Uuid]>>,
-    responses: watch::Receiver<Arc<[Uuid]>>,
+    participants: watch::Receiver<Arc<[InspectionParticipant]>>,
+    responses: watch::Receiver<Arc<[InspectionParticipant]>>,
 }
 
 impl PluginClient {
     pub(super) const fn new(
         commands: mpsc::Sender<PluginCommand>,
-        participants: watch::Receiver<Arc<[Uuid]>>,
-        responses: watch::Receiver<Arc<[Uuid]>>,
+        participants: watch::Receiver<Arc<[InspectionParticipant]>>,
+        responses: watch::Receiver<Arc<[InspectionParticipant]>>,
         observed: crate::traffic::ObservedAgents,
     ) -> Self {
         Self {
@@ -61,7 +62,7 @@ impl PluginClient {
     /// Submits already parsed context to one selected participant.
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "at most fifteen seconds per live local session cannot exhaust Instant's range"
+        reason = "a bounded per-session timeout fits the monotonic clock"
     )]
     pub(crate) async fn inspect(
         &self,
@@ -94,13 +95,21 @@ impl PluginClient {
 fn decision_timeout(context: &InspectionContext) -> std::time::Duration {
     use abyss_plugin_protocol::inspection::DecodedContent;
 
-    if let InspectionContext::Request(request) = context
-        && let DecodedContent::Utf8(content) | DecodedContent::Base64(content) = &request.body
-        && content.len() > abyss_mitm::DEFAULT_MAX_HTTP1_BODY_BYTES
-    {
-        return std::time::Duration::from_secs(15);
+    let size = match context {
+        InspectionContext::Stream { body, .. } => body.len(),
+        InspectionContext::Request(request) => match &request.body {
+            DecodedContent::Utf8(text) | DecodedContent::Base64(text) => text.len(),
+            _ => 0,
+        },
+        InspectionContext::Response(_) => 0,
+    };
+    if size > 64 * 1024 * 1024 {
+        std::time::Duration::from_secs(60)
+    } else if size > abyss_mitm::DEFAULT_MAX_HTTP1_BODY_BYTES {
+        std::time::Duration::from_secs(15)
+    } else {
+        DECISION_TIMEOUT
     }
-    DECISION_TIMEOUT
 }
 
 impl AgentEventSink for PluginClient {
@@ -136,7 +145,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn large_request_deadline_is_finite_and_includes_queueing() {
         let (commands, mut receiver) = mpsc::channel(1);
-        let (_participants, snapshot) = watch::channel(Arc::from([Uuid::new_v4()]));
+        let (_participants, snapshot) = watch::channel(Arc::from([InspectionParticipant {
+            id: Uuid::new_v4(),
+            stream: false,
+            frame_bytes: abyss_plugin_protocol::MAX_JSON_FRAME_BYTES,
+        }]));
         let client = PluginClient::new(
             commands,
             snapshot.clone(),
@@ -144,7 +157,11 @@ mod tests {
             crate::traffic::ObservedAgents::default(),
         );
         let mut context = request_context();
-        for (size, seconds) in [(16 * 1024 * 1024, 5), (16 * 1024 * 1024 + 1, 15)] {
+        for (size, seconds) in [
+            (16 * 1024 * 1024, 5),
+            (16 * 1024 * 1024 + 1, 15),
+            (64 * 1024 * 1024 + 1, 60),
+        ] {
             Arc::get_mut(&mut context).unwrap().body =
                 abyss_plugin_protocol::inspection::DecodedContent::Utf8("x".repeat(size));
             let participant = client
@@ -172,7 +189,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn event_publication_is_best_effort_and_inspection_queueing_has_a_deadline() {
         let (commands, mut receiver) = mpsc::channel(1);
-        let (_participants, snapshot) = watch::channel(Arc::from([Uuid::new_v4()]));
+        let (_participants, snapshot) = watch::channel(Arc::from([InspectionParticipant {
+            id: Uuid::new_v4(),
+            stream: false,
+            frame_bytes: abyss_plugin_protocol::MAX_JSON_FRAME_BYTES,
+        }]));
         let observed = crate::traffic::ObservedAgents::default();
         let client = PluginClient::new(commands, snapshot.clone(), snapshot, observed.clone());
         for name in ["codex", "hermes"] {

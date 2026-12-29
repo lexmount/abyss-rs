@@ -1,16 +1,20 @@
 //! Request-side parsing and forwarding decisions, using only the plugin channel client.
 //! The plugin service receives prepared context and owns all session interaction.
 
+mod limits;
+
 use std::sync::Arc;
 
-use abyss_agent_hook::{AgentRequestParser, HooksRuntimeConfig, RequestActions};
+use abyss_agent_hook::{AgentRequestParser, HooksRuntimeConfig, InferenceRoute, RequestActions};
 use abyss_mitm::{
     LocalRejection, RequestEditor, RequestForwardingControl, RequestForwardingResult, RequestView,
 };
 use abyss_plugin_protocol::inspection::ModifyAction;
 use axum::http::StatusCode;
 
-use crate::plugin::{InspectionDecision, InspectionError, InspectionPlan, PluginClient};
+use crate::plugin::{
+    InspectionContext, InspectionDecision, InspectionError, InspectionPlan, PluginClient,
+};
 
 #[derive(Clone)]
 pub(super) struct RequestControl {
@@ -51,12 +55,99 @@ fn flow_actions(list: Box<[ModifyAction]>, configured_upstream: bool) -> Box<[Mo
     list
 }
 
+/// Cache one representation across consecutive readers until an edit.
+/// The caller's process identity remains fixed across edits and format changes.
+#[derive(Default)]
+struct Projection {
+    cached: Option<(bool, InspectionContext)>,
+    peer_pid: tokio::sync::OnceCell<Option<u32>>,
+}
+
+impl Projection {
+    async fn context(
+        &mut self,
+        stream: bool,
+        view: &RequestView<'_>,
+        parsed: &abyss_agent_hook::ParsedAgentRequest,
+        config: &abyss_agent_hook::HarnessUsageConfig,
+        request_id: &str,
+        actions: &RequestActions,
+    ) -> InspectionContext {
+        if let Some((previous, context)) = &self.cached
+            && *previous == stream
+        {
+            return context.clone();
+        }
+        let mut projected = AgentRequestParser::for_inspection(
+            parsed,
+            view,
+            config,
+            request_id.to_owned(),
+            actions,
+            stream,
+        );
+        let peer_pid = self
+            .peer_pid
+            .get_or_init(|| async {
+                if projected.harness.is_some()
+                    && projected.source_process.is_none()
+                    && matches!(
+                        view.flow.ingress,
+                        abyss_mitm::FlowIngress::ExplicitProxy { .. }
+                    )
+                {
+                    super::explicit_peer::lookup(view.flow.peer_addr, view.flow.local_addr).await
+                } else {
+                    None
+                }
+            })
+            .await;
+        if let Some(pid) = *peer_pid {
+            projected.source_process = Some(super::explicit_peer::source(pid));
+        }
+        let context = if stream {
+            InspectionContext::Stream {
+                projection: projected.agent.take().map(Arc::new),
+                metadata: Arc::new(projected),
+                body: view.body.bytes_ref().clone(),
+                parse_json: view.body.json().is_some(),
+            }
+        } else {
+            InspectionContext::Request(Arc::new(projected))
+        };
+        self.cached = Some((stream, context.clone()));
+        context
+    }
+}
+
+fn inspection_rejection(error: &InspectionError, request_id: &str) -> LocalRejection {
+    let (status, code) = match error {
+        InspectionError::PayloadTooLarge => {
+            (StatusCode::PAYLOAD_TOO_LARGE, "inspection_body_too_large")
+        }
+        InspectionError::Encoding | InspectionError::Unavailable => {
+            (StatusCode::SERVICE_UNAVAILABLE, "inspection_unavailable")
+        }
+    };
+    LocalRejection::new(status, code, error.to_string(), request_id.to_owned())
+}
+
 impl RequestForwardingControl for RequestControl {
     type Plan = InspectionPlan;
 
     // A compressed conversation and its decoded form must each fit before
     // any participant can decide. Observation alone keeps its smaller budget.
     const HTTP_INSPECTION_BYTES: Option<usize> = Some(64 * 1024 * 1024);
+
+    fn http_inspection_bytes(&self, head: &axum::http::Request<()>) -> Option<usize> {
+        InferenceRoute::http(head)
+            .and_then(limits::inference_bytes)
+            .or(Self::HTTP_INSPECTION_BYTES)
+    }
+
+    fn websocket_request_bytes(&self, head: &axum::http::Request<()>) -> Option<usize> {
+        InferenceRoute::websocket(head).and_then(limits::inference_bytes)
+    }
 
     fn plan(&self) -> Option<Self::Plan> {
         self.plugins.inspection_plan()
@@ -99,30 +190,22 @@ impl RequestForwardingControl for RequestControl {
         let mut actions = RequestActions::new(&request.view());
         let config = self.hooks.snapshot();
         let mut parsed = AgentRequestParser::prepare(&request.view());
-        let mut initial = AgentRequestParser::parse_prepared(
-            &parsed,
-            &request.view(),
-            &config.harness_usage.config,
-            request_id.clone(),
-        );
-        let peer_pid = if initial.harness.is_some()
-            && initial.source_process.is_none()
-            && matches!(
-                request.view().flow.ingress,
-                abyss_mitm::FlowIngress::ExplicitProxy { .. }
-            ) {
-            let flow = request.view().flow;
-            super::explicit_peer::lookup(flow.peer_addr, flow.local_addr).await
-        } else {
-            None
-        };
-        if let Some(pid) = peer_pid {
-            initial.source_process = Some(super::explicit_peer::source(pid));
-        }
-        let mut context = Arc::new(initial);
-        let mut participants = plan.participants().peekable();
-        while let Some(participant) = participants.next() {
-            match self.plugins.inspect(participant, context.clone()).await {
+        let mut projection = Projection::default();
+        for participant in plan.participants() {
+            let view = request.view();
+            let context = projection
+                .context(
+                    participant
+                        .use_body_stream(view.body.bytes())
+                        .map_err(|error| inspection_rejection(&error, &request_id))?,
+                    &view,
+                    &parsed,
+                    &config.harness_usage.config,
+                    &request_id,
+                    &actions,
+                )
+                .await;
+            match self.plugins.inspect(participant, context).await {
                 Ok(InspectionDecision::Allow) => {}
                 Ok(InspectionDecision::Modify(list)) => {
                     let list = flow_actions(list, self.configured_upstream);
@@ -138,19 +221,7 @@ impl RequestForwardingControl for RequestControl {
                         )
                     })?;
                     parsed = AgentRequestParser::prepare(&request.view());
-                    if participants.peek().is_some() {
-                        let mut updated = AgentRequestParser::parse_prepared(
-                            &parsed,
-                            &request.view(),
-                            &config.harness_usage.config,
-                            request_id.clone(),
-                        );
-                        if let Some(pid) = peer_pid {
-                            updated.source_process = Some(super::explicit_peer::source(pid));
-                        }
-                        actions.annotate(&request.view(), &mut updated);
-                        context = Arc::new(updated);
-                    }
+                    projection.cached = None;
                 }
                 Ok(InspectionDecision::Block(reason)) => {
                     return Err(LocalRejection::new(
@@ -168,22 +239,7 @@ impl RequestForwardingControl for RequestControl {
                         request_id,
                     ));
                 }
-                Err(error) => {
-                    let (status, code) = match error {
-                        InspectionError::PayloadTooLarge => {
-                            (StatusCode::PAYLOAD_TOO_LARGE, "inspection_body_too_large")
-                        }
-                        InspectionError::Encoding | InspectionError::Unavailable => {
-                            (StatusCode::SERVICE_UNAVAILABLE, "inspection_unavailable")
-                        }
-                    };
-                    return Err(LocalRejection::new(
-                        status,
-                        code,
-                        error.to_string(),
-                        request_id,
-                    ));
-                }
+                Err(error) => return Err(inspection_rejection(&error, &request_id)),
             }
         }
         Ok(request

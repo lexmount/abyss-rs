@@ -63,6 +63,7 @@ for (const decision of [
         assert.deepEqual(hello.capabilities, [
           "agent_request",
           "large_request_frames",
+          "request_body_stream",
         ]);
         await writeJsonFrame(socket, {
           type: "broker_hello",

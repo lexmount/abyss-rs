@@ -55,9 +55,11 @@ for the selected auth token or model. `auth_token_writable` and `model_writable`
 indicate supported edits. See the [model override example](examples/request_modification.rs). The SDK sends only the decision; it never diffs context.
 Request handlers can read `auth_token`; event subscribers cannot.
 See the [v1 wire contract](https://github.com/lexmount/abyss-rs/tree/main/specs/broker-plugin-protocol/v1).
+Upgrade the broker first. Request handlers advertise `request_body_stream`
+and reconstruct a complete context before calling the handler.
 Broker and SDKs share the updated v1 contract. A selected
 plugin's failure or timeout fails the request. The broker allows five seconds
-per decision, or fifteen when the request's text or Base64 content exceeds 16 MiB.
+per decision, fifteen above 16 MiB and sixty above 64 MiB of UTF-8 or Base64 content.
 Disconnecting the last inspection plugin restores normal streaming for future
 requests. Network policy Block and opaque TLS Passthrough never invoke this callback.
 

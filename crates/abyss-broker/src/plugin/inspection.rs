@@ -1,6 +1,7 @@
 //! Server-owned inspection tasks and connected-session decisions.
 //! Callers submit context through the plugin command channel; sessions never escape it.
 
+mod parts;
 #[cfg(test)]
 mod tests;
 
@@ -33,7 +34,16 @@ const SESSION_CAPACITY: usize = 64;
 /// Encoded context for one selected participant. Oversized contexts fail before writes.
 pub(super) struct InspectionRequest {
     pub(super) request_id: String,
-    pub(super) frame: super::codec::EncodedFrame,
+    frame: super::codec::EncodedFrame,
+    parts: Option<parts::RequestParts>,
+}
+
+fn request_frame_bytes(capabilities: &[PluginCapability]) -> u32 {
+    if capabilities.contains(&PluginCapability::LargeRequestFrames) {
+        abyss_plugin_protocol::MAX_REQUEST_FRAME_BYTES
+    } else {
+        abyss_plugin_protocol::MAX_JSON_FRAME_BYTES
+    }
 }
 
 impl InspectionRequest {
@@ -42,6 +52,27 @@ impl InspectionRequest {
         capabilities: &[PluginCapability],
     ) -> Result<Self, super::codec::PluginFrameError> {
         let (request_id, message) = match context {
+            InspectionContext::Stream {
+                metadata,
+                body,
+                parse_json,
+                projection,
+            } => {
+                let parts = parts::RequestParts::prepare(body, projection.as_deref())?;
+                let request_id = metadata.request_id.clone();
+                let header = BrokerMessage::InspectRequestStream {
+                    context: metadata,
+                    parse_json,
+                };
+                return Ok(Self {
+                    request_id,
+                    frame: super::codec::EncodedFrame::new(
+                        &header,
+                        abyss_plugin_protocol::MAX_JSON_FRAME_BYTES,
+                    )?,
+                    parts: Some(parts),
+                });
+            }
             InspectionContext::Request(context) => (
                 context.request_id.clone(),
                 BrokerMessage::InspectRequest { context },
@@ -53,22 +84,36 @@ impl InspectionRequest {
         };
         // Never send an extended frame to an older participant. Disconnecting
         // it here would also remove its policy from subsequent requests.
-        let maximum = if matches!(message, BrokerMessage::InspectRequest { .. })
-            && capabilities.contains(&PluginCapability::LargeRequestFrames)
-        {
-            abyss_plugin_protocol::MAX_REQUEST_FRAME_BYTES
+        let maximum = if matches!(message, BrokerMessage::InspectRequest { .. }) {
+            request_frame_bytes(capabilities)
         } else {
             abyss_plugin_protocol::MAX_JSON_FRAME_BYTES
         };
         let frame = super::codec::EncodedFrame::new(&message, maximum)?;
-        Ok(Self { request_id, frame })
+        Ok(Self {
+            request_id,
+            frame,
+            parts: None,
+        })
+    }
+
+    /// One session writer owns all three sections, including on cancellation.
+    pub(super) async fn write<W: tokio::io::AsyncWrite + Unpin>(
+        &self,
+        writer: &mut W,
+    ) -> Result<(), super::codec::PluginFrameError> {
+        self.frame.write(writer).await?;
+        if let Some(parts) = &self.parts {
+            parts.write(writer).await?;
+        }
+        Ok(())
     }
 }
 
 pub(super) struct InspectionRegistry {
     sessions: Mutex<Vec<Arc<InspectionSession>>>,
-    participants: watch::Sender<Arc<[Uuid]>>,
-    responses: watch::Sender<Arc<[Uuid]>>,
+    participants: watch::Sender<Arc<[InspectionParticipant]>>,
+    responses: watch::Sender<Arc<[InspectionParticipant]>>,
 }
 
 impl Default for InspectionRegistry {
@@ -95,11 +140,11 @@ pub(super) struct SessionRegistration {
 }
 
 impl InspectionRegistry {
-    pub(super) fn subscribe(&self) -> watch::Receiver<Arc<[Uuid]>> {
+    pub(super) fn subscribe(&self) -> watch::Receiver<Arc<[InspectionParticipant]>> {
         self.participants.subscribe()
     }
 
-    pub(super) fn subscribe_responses(&self) -> watch::Receiver<Arc<[Uuid]>> {
+    pub(super) fn subscribe_responses(&self) -> watch::Receiver<Arc<[InspectionParticipant]>> {
         self.responses.subscribe()
     }
 
@@ -108,7 +153,7 @@ impl InspectionRegistry {
             sessions
                 .iter()
                 .filter(|session| session.capabilities.contains(&capability))
-                .map(|session| session.id)
+                .map(|session| session.participant())
                 .collect()
         };
         self.participants
@@ -182,6 +227,16 @@ impl Drop for PendingDecision<'_> {
 }
 
 impl InspectionSession {
+    fn participant(&self) -> InspectionParticipant {
+        InspectionParticipant {
+            id: self.id,
+            frame_bytes: request_frame_bytes(&self.capabilities),
+            stream: self
+                .capabilities
+                .contains(&PluginCapability::RequestBodyStream),
+        }
+    }
+
     pub(super) fn is_pending(&self, request_id: &str) -> bool {
         self.pending.lock().contains_key(request_id)
     }

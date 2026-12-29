@@ -7,15 +7,33 @@ builds are rejected. There is no legacy decoder or negotiation fallback.
 
 ## Transport and framing
 
-Each frame is a four-byte unsigned big-endian length followed by UTF-8 JSON.
-Every frame has a `type` discriminator. The maximum JSON length is 64 MiB
+Each section begins with a four-byte unsigned big-endian length. Each message
+starts with one section containing UTF-8 JSON with a `type` discriminator. The maximum JSON length is 64 MiB
 except for `inspect_request` frames sent to a connection advertising both
 `agent_request` and `large_request_frames`, which can carry up to 256 MiB.
 This extension covers the decoded body, parsed JSON and normalized projection.
 It never enlarges the broker's input limit or the event and response limits.
 An extension without `agent_request` is an invalid handshake. Update the broker
 first, then request inspectors. Older brokers reject unknown capabilities.
-Current Rust, TypeScript and Python request handlers advertise both automatically.
+
+Current Rust, TypeScript and Python request handlers also advertise
+`request_body_stream`, which requires both capabilities above. For UTF-8
+content over 16 MiB the broker sends three contiguous sections in order.
+
+1. An `inspect_request_stream` JSON message (at most 64 MiB) contains a
+   `context` with empty UTF-8 body content, null `json` and null `agent`,
+   and a top-level `parse_json` boolean.
+2. The unescaped UTF-8 body (at most 512,000,000 bytes) supplies the exact
+   content. When `parse_json` is true, parse the object or array after
+   trimming ASCII whitespace to recover `context.json`. Otherwise keep null.
+3. A UTF-8 JSON object or null (at most 528,000,000 bytes) carries the
+   broker's original `context.agent` projection.
+
+Each section has its own length. The broker verifies all three sizes before
+writing the first byte. Receivers reject incomplete or invalid sequences
+and invoke the usual request handler only after complete reconstruction.
+Replies use the existing decision frame and request ID.
+
 `messages.schema.json` defines frames; `agent-event.schema.json` defines the
 observation payload, and `inspection.schema.json` defines request context.
 
@@ -127,7 +145,8 @@ The first rejection stops evaluation. Replies are correlated on the same session
 Late replies are ignored. A selected session's disconnect, handler failure, queue
 exhaustion or expired decision deadline rejects the current request with
 `inspection_unavailable`. Each session gets five seconds, or fifteen for requests
-whose UTF-8 or Base64 body content exceeds 16 MiB. This includes queueing,
+above 16 MiB and sixty above 64 MiB of UTF-8 or Base64 body content.
+This includes queueing,
 encoding, transfer and reply. Response inspection retains five seconds.
 Waiters are removed on cancellation and disconnect.
 There are no retries or replay. Later requests select the currently connected
@@ -135,10 +154,14 @@ sessions; with none connected, the normal streaming relay remains active.
 
 HTTP/1 and HTTP/2 request inspection retain the complete original wire body.
 The broker limits the wire representation, each decoding layer and the decoded
-request to 64 MiB each. The existing 16 MiB default still applies to response
-capture and ordinary streaming observation. The extended inspection budget
-allows eight seconds for all decoding layers combined. Responses and ordinary
-observation keep two seconds. A client
+request to 64 MiB each by default. For POST requests, Responses API and Chat Completions
+routes allow 512,000,000 bytes, including Codex and compatible gateways.
+DeepSeek keeps 64 MiB. DashScope and Messages routes allow 128 MiB and
+Gemini generateContent, streamGenerateContent and Google Interactions
+allow 100 MiB.
+All decoding layers share eight seconds for the default inspection budget
+or sixty for extended routes. Responses and ordinary streaming observation
+retain their 16 MiB default and two seconds. A client
 must finish its inspected HTTP body within 30 seconds, or receives 408
 `inspection_body_timeout`. Rejected or
 uninspectable requests send no HTTP request head/body bytes to the provider.
@@ -154,8 +177,10 @@ WebSocket inspection runs on complete client data messages; reverse
 traffic can continue while a decision is pending. The final upgrade credential
 is readable but fixed on subsequent message contexts. Model edits preserve text
 or binary message type. Invalid edits close with 1011. Rejection closes with 1008 and
-inspection failure with 1011. Control frames are not inspected. Reassembly keeps
-the relay's existing 64 MiB message and 16 MiB frame limits; exceeding them with
+inspection failure with 1011. Control frames are not inspected. Client frames
+and reassembled messages on Responses upgrades use the original route limit,
+even if an inspector rewrites the upstream path.
+Other traffic keeps 64 MiB per message and 16 MiB per frame. Exceeding limits with
 an inspector connected closes with 1009. These transport limits also apply when
 no inspector is connected. On HTTP or WebSocket, a context that exceeds a
 selected inspector's negotiated frame limit is rejected locally before writing

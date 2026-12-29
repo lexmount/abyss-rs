@@ -479,7 +479,7 @@ produce a model response. A Responses prewarm message can still carry sensitive
 input. Do not reinterpret TLS rules for each message.
 
 Use the WebSocket implementation's message reassembly for fragmented frames and
-retain its existing bounded assembly (64 MiB per message, 16 MiB per frame).
+use the [route-specific bounds](provider-request-limits.md) for client messages.
 Inspect the resulting payload once;
 do not forward fragments while accumulating it. Ping, Pong, and Close remain
 transport control messages rather than model-input checks.
@@ -772,7 +772,7 @@ concurrent request IDs without holding a mutex across I/O or a decision await.
 
 Each selected session has five seconds for queueing, encoding, transmission
 and the reply. A request with more than 16 MiB of UTF-8 or Base64 content
-gets fifteen seconds per session. Server command queueing consumes that same
+gets fifteen seconds per session, rising to sixty above 64 MiB. Server command queueing consumes that same
 budget. Dropping the caller's reply receiver cancels the server inspection task;
 server shutdown drops queued replies and stops active tasks before closing sessions. A
 selected session's full queue, disconnect, timeout, malformed reply, or handler

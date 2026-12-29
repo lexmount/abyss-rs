@@ -145,15 +145,26 @@ mod tests {
     use super::*;
     use abyss_sdk::plugin::AuthTokenScheme;
 
-    fn codex_call() -> AgentRequestContext {
+    fn request(harness: &str, host: &str, path: &str, model_writable: bool) -> AgentRequestContext {
         serde_json::from_value(json!({
             "flow_id": "flow", "request_id": "test", "ingress": "test",
-            "destination": "127.0.0.1:443", "harness": {"id":"codex"},
-            "path": "/v1/responses?keep=1", "authority": "chatgpt.com", "server_name": "chatgpt.com",
+            "destination": "127.0.0.1:443", "destination_host": host,
+            "source_process": null, "proxy_endpoint": null,
+            "harness": {
+                "id": harness, "version": null, "turn_id": null,
+                "subagent_id": null, "parent_subagent_id": null, "purpose": null
+            },
+            "path": path, "authority": host, "server_name": host,
             "method": "POST", "headers": [], "websocket": false, "sequence": 1,
+            "message_type": null, "json": {}, "agent": null, "auth_token": null,
             "body": {"encoding":"utf8","content":"{}"}, "parsing_status": "parsed",
-            "auth_token_writable": true, "model_writable": true
-        })).unwrap()
+            "auth_token_writable": true, "model_writable": model_writable
+        }))
+        .unwrap()
+    }
+
+    fn codex_call() -> AgentRequestContext {
+        request("codex", "chatgpt.com", "/v1/responses?keep=1", true)
     }
 
     fn snapshot(key: &str) -> Value {
@@ -264,16 +275,12 @@ mod tests {
     }
 
     fn anthropic_call(model_writable: bool) -> AgentRequestContext {
-        serde_json::from_value(json!({
-            "flow_id": "flow", "request_id": "test", "ingress": "test",
-            "destination": "127.0.0.1:443", "harness": {"id":"claude-code"},
-            "path": "/v1/messages?beta=true", "authority": "placeholder.invalid",
-            "server_name": "placeholder.invalid", "method": "POST", "headers": [],
-            "websocket": false, "sequence": 1,
-            "body": {"encoding":"utf8","content":"{}"}, "parsing_status": "parsed",
-            "auth_token_writable": true, "model_writable": model_writable
-        }))
-        .unwrap()
+        request(
+            "claude-code",
+            "placeholder.invalid",
+            "/v1/messages?beta=true",
+            model_writable,
+        )
     }
 
     /// Applies a selection written as JSON, as the dashboard and CLI send it.

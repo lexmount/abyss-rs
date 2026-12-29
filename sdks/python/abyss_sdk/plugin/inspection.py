@@ -1,5 +1,6 @@
 """Complete request context and decisions for broker plugin inspection."""
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Optional, Union
@@ -11,6 +12,11 @@ from ..event import (
     ImageAttachment,
     _attachment,
     _conversation,
+    _integer,
+    _list,
+    _mapping,
+    _optional_string,
+    _string,
 )
 from ..process import ProcessEntry
 
@@ -97,6 +103,57 @@ class RequestDecision:
         return {"action": self.action}
 
 
+def _validate_entry(value: Any) -> None:
+    entry = _mapping(value, "entry_point")
+    if entry.get("kind") == "script" and set(entry) == {"kind", "path"} and _string(entry, "path"):
+        return
+    if (
+        set(entry) == {"kind", "runtime", "name"}
+        and entry["kind"] == "module"
+        and entry["runtime"] == "python"
+    ):
+        name = _string(entry, "name")
+        if len(name) <= 255 and re.fullmatch(
+            r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", name
+        ):
+            return
+    raise ValueError("invalid process entry")
+
+
+def _validate_metadata(fields: Mapping[str, Any]) -> None:
+    """Check scalar and collection types. Dataclass constructors enforce field names."""
+    for name in ("flow_id", "request_id", "ingress", "destination", "method", "path"):
+        _string(fields, name)
+    for name in ("destination_host", "server_name", "authority", "proxy_endpoint", "auth_token"):
+        _optional_string(fields, name)
+    for name in ("websocket", "auth_token_writable", "model_writable"):
+        if not isinstance(fields[name], bool):
+            raise TypeError(f"{name} must be a boolean")
+    if _integer(fields, "sequence") < 1 or fields["message_type"] not in ("text", "binary", None):
+        raise ValueError("invalid message metadata")
+    if fields["parsing_status"] not in ("parsed", "unknown_protocol", "invalid_payload"):
+        raise ValueError("invalid request parsing status")
+    for pair in _list(fields["headers"], "headers"):
+        if len(_list(pair, "header")) != 2 or not all(isinstance(item, str) for item in pair):
+            raise TypeError("expected a header pair")
+    if fields["source_process"] is not None:
+        process = _mapping(fields["source_process"], "source_process")
+        for name in ("pid", "pid_version"):
+            if process[name] is not None and _integer(process, name) < 0:
+                raise ValueError("negative process identifier")
+        for name in ("name", "executable_path", "application_id", "working_directory"):
+            _optional_string(process, name)
+        if process["entry_point"] is not None:
+            _validate_entry(process["entry_point"])
+    if fields["harness"] is not None:
+        harness = _mapping(fields["harness"], "harness")
+        _string(harness, "id")
+        for name in ("version", "turn_id", "subagent_id", "parent_subagent_id"):
+            _optional_string(harness, name)
+        if harness["purpose"] not in ("session_title", "compaction", "prewarm", None):
+            raise ValueError("invalid harness purpose")
+
+
 @dataclass(frozen=True)
 class RequestSourceProcess:
     """OS metadata for the source process. Identifiable loopback clients supply a PID."""
@@ -145,8 +202,14 @@ class AgentRequestProjection:
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AgentRequestProjection":
         fields = dict(value)
+        for name in ("protocol", "provider"):
+            _string(fields, name)
+        for name in ("model", "previous_response_id"):
+            _optional_string(fields, name)
         fields["conversation"] = _conversation(fields["conversation"])
-        fields["attachments"] = tuple(_attachment(item) for item in fields["attachments"])
+        fields["attachments"] = tuple(
+            _attachment(item) for item in _list(fields["attachments"], "attachments")
+        )
         return cls(**fields)
 
 
@@ -181,6 +244,7 @@ class AgentRequestContext:
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AgentRequestContext":
         fields = dict(value)
+        _validate_metadata(fields)
         fields["body"] = DecodedContent(**fields["body"])
         if fields["source_process"] is not None:
             fields["source_process"] = RequestSourceProcess(**fields["source_process"])

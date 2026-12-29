@@ -91,7 +91,7 @@ pub enum PluginMessage {
 
 /// Current broker-to-plugin messages on the shared connection.
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum BrokerMessage {
     /// Accepted session handshake.
@@ -109,6 +109,15 @@ pub enum BrokerMessage {
     InspectAgentResponse {
         /// Correlation metadata and normalized events.
         context: std::sync::Arc<crate::inspection::AgentResponseContext>,
+    },
+    /// First of three contiguous sections on a `request_body_stream` connection.
+    /// The next sections are raw UTF-8 and a JSON request projection or null.
+    InspectRequestStream {
+        /// Metadata only. SDKs fill the empty body, JSON and agent fields.
+        #[serde(deserialize_with = "crate::object::required")]
+        context: std::sync::Arc<crate::inspection::AgentRequestContext>,
+        /// Rebuild the JSON view only if the broker parsed an object or array.
+        parse_json: bool,
     },
     /// Full request awaiting a decision before forwarding.
     InspectRequest {

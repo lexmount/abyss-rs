@@ -108,7 +108,7 @@ impl<'a> Http2Request<'a> {
         control: &C,
         plan: C::Plan,
     ) -> Result<RetainedRequest, LocalRejection> {
-        let limit = super::super::forwarding::inspection_limit::<C>(self.limit);
+        let limit = super::super::forwarding::inspection_limit(control, head, self.limit);
         let (mut bytes, mut trailers) = self.retain(source, limit).await?;
         let headers = head.headers().clone();
         // Share the retained DATA buffer with inspection. Decode and parse off

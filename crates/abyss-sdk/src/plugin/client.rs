@@ -407,7 +407,87 @@ where
             "only inspect_request may exceed the default frame limit".to_owned(),
         ));
     }
+    if let BrokerMessage::InspectRequestStream {
+        context,
+        parse_json,
+    } = message
+    {
+        if maximum != MAX_REQUEST_FRAME_BYTES {
+            return Err(BrokerPluginError::Frame(
+                "unexpected request stream".to_owned(),
+            ));
+        }
+        return read_request_parts(stream, context, parse_json).await;
+    }
     Ok(message)
+}
+
+/// Reconstruct the ordinary callback only after every part has arrived.
+async fn read_request_parts<S: AsyncRead + Unpin + ?Sized>(
+    stream: &mut S,
+    context: Arc<AgentRequestContext>,
+    parse_json: bool,
+) -> Result<BrokerMessage, BrokerPluginError> {
+    use abyss_plugin_protocol::{
+        MAX_STREAM_BODY_BYTES, MAX_STREAM_PROJECTION_BYTES,
+        inspection::{AgentRequestProjection, DecodedContent},
+    };
+
+    let mut context = Arc::try_unwrap(context).expect("decoded metadata has one owner");
+    let entry = context
+        .source_process
+        .as_ref()
+        .and_then(|process| process.entry_point.as_ref());
+    let invalid_entry = match entry {
+        Some(abyss_plugin_protocol::process::ProcessEntry::Script { path }) => path.is_empty(),
+        Some(abyss_plugin_protocol::process::ProcessEntry::Module { runtime, name }) => {
+            !runtime.accepts_module_name(name)
+        }
+        _ => false,
+    };
+    if invalid_entry
+        || context.sequence == 0
+        || !matches!(&context.body, DecodedContent::Utf8(text) if text.is_empty())
+        || context.json.is_some()
+        || context.agent.is_some()
+    {
+        return Err(BrokerPluginError::Frame(
+            "invalid request stream metadata".to_owned(),
+        ));
+    }
+    let bytes = codec::read_bounded_payload(stream, MAX_STREAM_BODY_BYTES)
+        .await?
+        .ok_or(BrokerPluginError::UnexpectedEof)?;
+    let body = String::from_utf8(bytes)
+        .map_err(|_| BrokerPluginError::Frame("invalid UTF-8 request body".to_owned()))?;
+    if parse_json {
+        let value: serde_json::Value =
+            serde_json::from_str(body.trim_ascii()).map_err(|source| {
+                BrokerPluginError::Decode {
+                    phase: "request body",
+                    source,
+                }
+            })?;
+        if !value.is_array() && !value.is_object() {
+            return Err(BrokerPluginError::Frame(
+                "expected a JSON object or array".to_owned(),
+            ));
+        }
+        context.json = Some(value);
+    }
+    context.body = DecodedContent::Utf8(body);
+    let projection = codec::read_bounded_payload(stream, MAX_STREAM_PROJECTION_BYTES)
+        .await?
+        .ok_or(BrokerPluginError::UnexpectedEof)?;
+    context.agent = AgentRequestProjection::from_stream_section(&projection).map_err(|source| {
+        BrokerPluginError::Decode {
+            phase: "request projection",
+            source,
+        }
+    })?;
+    Ok(BrokerMessage::InspectRequest {
+        context: Arc::new(context),
+    })
 }
 
 /// Plugin with a typed request handler, using the existing local connection.
@@ -481,6 +561,7 @@ where
         let mut capabilities = vec![self.capability];
         let maximum = if self.capability == PluginCapability::AgentRequest {
             capabilities.push(PluginCapability::LargeRequestFrames);
+            capabilities.push(PluginCapability::RequestBodyStream);
             MAX_REQUEST_FRAME_BYTES
         } else {
             MAX_JSON_FRAME_BYTES
@@ -575,6 +656,228 @@ mod tests {
         assert!(matches!(result, Err(super::BrokerPluginError::Frame(_))));
     }
 
+    #[tokio::test]
+    #[expect(
+        clippy::big_endian_bytes,
+        reason = "Plugin sections carry big-endian lengths"
+    )]
+    async fn request_stream_round_trip_requires_all_parts_and_negotiation() {
+        let request: BrokerMessage = serde_json::from_str(include_str!(
+            "../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-request.json"
+        ))
+        .unwrap();
+        let BrokerMessage::InspectRequest { ref context } = request else {
+            panic!("unexpected fixture")
+        };
+        let metadata = BrokerMessage::InspectRequestStream {
+            context: {
+                let mut header = serde_json::to_value(context).unwrap();
+                header["body"]["content"] = serde_json::json!("");
+                header["agent"] = serde_json::Value::Null;
+                header["json"] = serde_json::Value::Null;
+                std::sync::Arc::new(serde_json::from_value(header).unwrap())
+            },
+            parse_json: true,
+        };
+        let mut invalid = serde_json::to_value(&metadata).unwrap();
+        invalid["context"]["sequence"] = serde_json::json!(0_u64);
+        let mut bad_frame = Vec::new();
+        write_json(&mut bad_frame, &invalid).await.unwrap();
+        assert!(matches!(
+            super::read_stream_message(&mut bad_frame.as_slice(), super::MAX_REQUEST_FRAME_BYTES)
+                .await,
+            Err(super::BrokerPluginError::Frame(_))
+        ));
+        let mut bytes = Vec::new();
+        write_json(&mut bytes, &metadata).await.unwrap();
+        let body = serde_json::to_vec(&context.json).unwrap();
+        bytes.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
+        bytes.extend_from_slice(&body);
+        let limit = super::MAX_REQUEST_FRAME_BYTES;
+        assert!(
+            super::read_stream_message(&mut bytes.as_slice(), limit)
+                .await
+                .is_err()
+        );
+        write_json(&mut bytes, &context.agent).await.unwrap();
+        assert!(
+            super::read_stream_message(
+                &mut bytes.as_slice(),
+                abyss_plugin_protocol::MAX_JSON_FRAME_BYTES
+            )
+            .await
+            .is_err()
+        );
+        let message = super::read_stream_message(&mut bytes.as_slice(), limit)
+            .await
+            .unwrap();
+        let BrokerMessage::InspectRequest { context: received } = message else {
+            panic!("unexpected message")
+        };
+        assert_eq!(received.json, context.json);
+        assert_eq!(
+            received.agent.as_ref().unwrap().model.as_deref(),
+            Some("gpt-test")
+        );
+        assert!(
+            matches!(&received.body, abyss_plugin_protocol::inspection::DecodedContent::Utf8(text) if text.as_bytes() == body)
+        );
+    }
+
+    async fn read_parts(
+        header: &serde_json::Value,
+        body: &serde_json::Value,
+        projection: &serde_json::Value,
+    ) -> Result<BrokerMessage, super::BrokerPluginError> {
+        let mut bytes = Vec::new();
+        for part in [header, body, projection] {
+            write_json(&mut bytes, part).await.unwrap();
+        }
+        super::read_stream_message(&mut bytes.as_slice(), super::MAX_REQUEST_FRAME_BYTES).await
+    }
+
+    fn request_parts() -> (serde_json::Value, serde_json::Value, serde_json::Value) {
+        let mut header: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/broker-plugin-protocol/v1/fixtures/inspect-request.json"
+        ))
+        .unwrap();
+        let projection = header["context"]["agent"].take();
+        let body = header["context"]["json"].take();
+        header["context"]["body"]["content"] = serde_json::json!("");
+        header["type"] = serde_json::json!("inspect_request_stream");
+        header["parse_json"] = serde_json::json!(true);
+
+        (header, body, projection)
+    }
+
+    #[tokio::test]
+    async fn stream_requires_string_enum_names() {
+        let (mut header, body, mut projection) = request_parts();
+        header["context"]["message_type"] = serde_json::json!("text");
+        header["context"]["harness"] = serde_json::json!({
+            "id":"codex", "version":null, "purpose":"prewarm", "turn_id":null,
+            "subagent_id":null, "parent_subagent_id":null
+        });
+        header["context"]["source_process"] = serde_json::json!({
+            "pid":null, "pid_version":null, "name":null, "executable_path":null,
+            "application_id":null, "working_directory":null,
+            "entry_point":{"kind":"module", "runtime":"python", "name":"agent.main"}
+        });
+        projection["attachments"] = serde_json::json!([{
+            "position":0_u32, "media_type":"image/png", "byte_size":1_u64, "sha256":"test"
+        }]);
+        assert!(read_parts(&header, &body, &projection).await.is_ok());
+        for pointer in [
+            "/context/message_type",
+            "/context/parsing_status",
+            "/context/harness/purpose",
+            "/context/body/encoding",
+            "/context/source_process/entry_point/runtime",
+            "/context/source_process/entry_point/kind",
+            "/conversation/completeness",
+            "/conversation/entries/0/role",
+            "/attachments/0/media_type",
+        ] {
+            let mut head = header.clone();
+            let mut part = projection.clone();
+            let field = head
+                .pointer_mut(pointer)
+                .or_else(|| part.pointer_mut(pointer))
+                .unwrap();
+            let name = field.as_str().unwrap();
+            *field = serde_json::json!({(name):null});
+            assert!(read_parts(&head, &body, &part).await.is_err(), "{pointer}");
+        }
+        header["context"]["source_process"]["entry_point"]["kind"] = serde_json::json!(1_u32);
+        assert!(read_parts(&header, &body, &projection).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn stream_rejects_missing_nullable_fields_and_unknown_metadata() {
+        let (header, body, mut projection) = request_parts();
+        assert!(read_parts(&header, &body, &projection).await.is_ok());
+        for name in [
+            "json",
+            "agent",
+            "auth_token",
+            "destination_host",
+            "source_process",
+        ] {
+            let mut bad = header.clone();
+            bad["context"].as_object_mut().unwrap().remove(name);
+            assert!(
+                read_parts(&bad, &body, &projection).await.is_err(),
+                "{name}"
+            );
+        }
+        for (pointer, value) in [
+            ("/context/source_process", serde_json::json!({"pid":1_u32})),
+            ("/context/harness", serde_json::json!({"id":"codex"})),
+            ("/context/headers", serde_json::json!(4_u32)),
+            ("/context/websocket", serde_json::json!("false")),
+            ("/context/path", serde_json::Value::Null),
+        ] {
+            let mut bad = header.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            assert!(
+                read_parts(&bad, &body, &projection).await.is_err(),
+                "{pointer}"
+            );
+        }
+        for pointer in ["", "/context", "/context/body"] {
+            let mut bad = header.clone();
+            bad.pointer_mut(pointer).unwrap()["extra"] = serde_json::json!(true);
+            assert!(
+                read_parts(&bad, &body, &projection).await.is_err(),
+                "{pointer}"
+            );
+        }
+        let positional = serde_json::json!([
+            "openai_responses",
+            "openai",
+            null,
+            projection["conversation"],
+            [],
+            null,
+            null
+        ]);
+        assert!(read_parts(&header, &body, &positional).await.is_err());
+        for (pointer, positional) in [
+            ("/conversation", serde_json::json!([[], "complete"])),
+            (
+                "/conversation/entries",
+                serde_json::json!([["user", "hello"]]),
+            ),
+            (
+                "/attachments",
+                serde_json::json!([[0_u32, "image/png", 1_u64, "test"]]),
+            ),
+        ] {
+            let mut bad = projection.clone();
+            *bad.pointer_mut(pointer).unwrap() = positional;
+            assert!(read_parts(&header, &body, &bad).await.is_err(), "{pointer}");
+        }
+        for key in ["item_id", "name", "call_id"] {
+            let mut bad = projection.clone();
+            bad["conversation"]["entries"][0][key] = serde_json::Value::Null;
+            assert!(read_parts(&header, &body, &bad).await.is_err(), "{key}");
+        }
+        projection["attachments"] = serde_json::json!([{
+            "position": u32::MAX, "media_type": "image/png", "byte_size": 1_u64, "sha256": "test"
+        }]);
+        assert!(read_parts(&header, &body, &projection).await.is_ok());
+        for (key, value) in [
+            ("position", serde_json::json!(u64::from(u32::MAX) + 1)),
+            ("content_base64", serde_json::Value::Null),
+        ] {
+            let mut bad = projection.clone();
+            bad["attachments"][0][key] = value;
+            assert!(read_parts(&header, &body, &bad).await.is_err(), "{key}");
+        }
+        projection.as_object_mut().unwrap().remove("tools");
+        assert!(read_parts(&header, &body, &projection).await.is_err());
+    }
+
     #[cfg(unix)]
     fn handler_decisions() -> [crate::plugin::RequestDecision; 3] {
         use crate::plugin::{AuthTokenScheme, ModifyAction, RequestDecision};
@@ -611,7 +914,8 @@ mod tests {
                 hello.capabilities,
                 vec![
                     abyss_plugin_protocol::inspection::PluginCapability::AgentRequest,
-                    abyss_plugin_protocol::inspection::PluginCapability::LargeRequestFrames
+                    abyss_plugin_protocol::inspection::PluginCapability::LargeRequestFrames,
+                    abyss_plugin_protocol::inspection::PluginCapability::RequestBodyStream
                 ]
             );
             write_json(&mut stream, &BrokerMessage::BrokerHello(BrokerHello::v1()))

@@ -160,16 +160,19 @@ fn plans_include_only_their_capability_in_registration_order() {
     let (last, _rx3) = registry.register(&[PluginCapability::AgentRequest]);
     assert_eq!(
         &**registry.subscribe_responses().borrow(),
-        &[first.session.id, both.session.id]
+        &[first.session.participant(), both.session.participant()]
     );
     assert_eq!(
         &**registry.subscribe().borrow(),
-        &[both.session.id, last.session.id]
+        &[both.session.participant(), last.session.participant()]
     );
     drop(both);
     assert_eq!(
         &**registry.subscribe_responses().borrow(),
-        &[first.session.id]
+        &[first.session.participant()]
     );
-    assert_eq!(&**registry.subscribe().borrow(), &[last.session.id]);
+    assert_eq!(
+        &**registry.subscribe().borrow(),
+        &[last.session.participant()]
+    );
 }

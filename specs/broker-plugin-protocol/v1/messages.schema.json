@@ -22,6 +22,9 @@
       "$ref": "#/$defs/inspectRequest"
     },
     {
+      "$ref": "#/$defs/inspectRequestStream"
+    },
+    {
       "$ref": "#/$defs/inspectResponse"
     },
     {
@@ -57,13 +60,22 @@
             "enum": [
               "agent_events",
               "agent_request",
+              "request_body_stream",
               "large_request_frames",
               "agent_response"
             ]
           },
           "minItems": 1,
-          "if": { "contains": { "const": "large_request_frames" } },
-          "then": { "contains": { "const": "agent_request" } }
+          "allOf": [
+            {
+              "if": { "contains": { "const": "large_request_frames" } },
+              "then": { "contains": { "const": "agent_request" } }
+            },
+            {
+              "if": { "contains": { "const": "request_body_stream" } },
+              "then": { "contains": { "const": "large_request_frames" } }
+            }
+          ]
         }
       }
     },
@@ -159,6 +171,23 @@
         },
         "context": {
           "$ref": "inspection.schema.json"
+        }
+      }
+    },
+    "inspectRequestStream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "context", "parse_json"],
+      "properties": {
+        "type": { "const": "inspect_request_stream" },
+        "parse_json": { "type": "boolean" },
+        "context": {
+          "$ref": "inspection.schema.json",
+          "properties": {
+            "body": { "const": { "encoding": "utf8", "content": "" } },
+            "json": { "type": "null" },
+            "agent": { "type": "null" }
+          }
         }
       }
     },

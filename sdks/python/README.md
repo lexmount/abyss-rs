@@ -20,8 +20,9 @@ plugin.run(lambda event: print(event.event_id))
 ## Request inspection
 
 Update the broker before installing request handlers from this SDK. They
-advertise `large_request_frames` for inspection contexts up to 256 MiB.
-Older brokers reject this capability during the handshake.
+advertise `large_request_frames` and `request_body_stream` to receive
+large request bodies and projections separately. Older brokers reject
+unknown capabilities during the handshake.
 
 A connected request handler enables `agent_request` inspection on the existing
 plugin connection. See the [request inspection example](examples/request_inspection.py). No broker
@@ -40,7 +41,7 @@ Request handlers can read `auth_token`; event subscribers cannot.
 See the [v1 wire contract](https://github.com/lexmount/abyss-rs/tree/main/specs/broker-plugin-protocol/v1).
 Broker and SDKs share the updated v1 contract. A selected
 plugin's failure or timeout fails the request. The broker allows five seconds
-per decision, or fifteen when the request's text or Base64 content exceeds 16 MiB.
+per decision, fifteen above 16 MiB and sixty above 64 MiB of UTF-8 or Base64 content.
 Disconnecting the last inspection plugin restores normal streaming for future
 requests. Network policy Block and opaque TLS Passthrough never invoke this callback.
 

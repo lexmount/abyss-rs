@@ -182,7 +182,7 @@ export function decodeAgentEvent(value: unknown): AgentEvent {
   return event as unknown as AgentEvent;
 }
 
-function decodeConversation(value: unknown): void {
+export function decodeConversation(value: unknown): void {
   const conversation = record(value, "AgentEvent.conversation");
   rejectUnknown(conversation, ["entries", "completeness"], "conversation");
   if (!Array.isArray(conversation.entries)) {
@@ -272,14 +272,16 @@ function decodeTokenUsage(value: unknown): void {
   }
 }
 
-function decodeAttachment(value: unknown): void {
+export function decodeAttachment(value: unknown): void {
   const attachment = record(value, "AgentEvent.attachments[]");
   rejectUnknown(
     attachment,
     ["position", "media_type", "byte_size", "sha256", "content_base64"],
     "attachment",
   );
-  nonNegativeIntegerField(attachment, "position");
+  if (nonNegativeIntegerField(attachment, "position") > 0xffff_ffff) {
+    throw new TypeError("attachment position exceeds uint32");
+  }
   const mediaType = stringField(attachment, "media_type");
   if (
     !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType)
@@ -293,14 +295,17 @@ function decodeAttachment(value: unknown): void {
   optionalStringField(attachment, "content_base64");
 }
 
-function record(value: unknown, label: string): Record<string, unknown> {
+export function record(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError(`${label} must be an object`);
   }
   return value as Record<string, unknown>;
 }
 
-function stringField(value: Record<string, unknown>, field: string): string {
+export function stringField(
+  value: Record<string, unknown>,
+  field: string,
+): string {
   const fieldValue = value[field];
   if (typeof fieldValue !== "string") {
     throw new TypeError(`${field} must be a string`);
@@ -317,7 +322,7 @@ function optionalStringField(
   }
 }
 
-function nonNegativeIntegerField(
+export function nonNegativeIntegerField(
   value: Record<string, unknown>,
   field: string,
 ): number {
@@ -332,7 +337,7 @@ function nonNegativeIntegerField(
   return fieldValue;
 }
 
-function choiceField(
+export function choiceField(
   value: Record<string, unknown>,
   field: string,
   choices: readonly string[],
@@ -357,7 +362,7 @@ function optionalArray(
   return fieldValue;
 }
 
-function rejectUnknown(
+export function rejectUnknown(
   value: Record<string, unknown>,
   allowed: readonly string[],
   label: string,

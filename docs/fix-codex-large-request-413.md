@@ -1,5 +1,8 @@
 # Large Codex requests under synchronous inspection
 
+See [provider request limits](provider-request-limits.md) for the subsequent
+route-specific limits and inspection framing changes.
+
 ## Why two limits matter
 
 A short follow-up can resend a full conversation. A representative Responses
